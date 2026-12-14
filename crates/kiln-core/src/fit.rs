@@ -1,7 +1,7 @@
 use crate::stack::output;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
-use std::{fs, io::Read, path::Path};
+use std::{fs, io::Read};
 use tokio::process::Command;
 
 pub const GIB: f64 = 1073741824.;
@@ -69,11 +69,9 @@ pub fn dimensions(field: impl Fn(&str) -> u64) -> Value {
     json!({"kv":rate,"limit":field("context_length")})
 }
 
-pub fn gguf(path: &Path) -> Result<Value> {
+pub fn gguf(file: &mut fs::File) -> Result<Value> {
     let mut header = vec![];
-    fs::File::open(path)?
-        .take(2 << 20)
-        .read_to_end(&mut header)?;
+    file.take(2 << 20).read_to_end(&mut header)?;
     ensure!(header.starts_with(b"GGUF"), "Expected a GGUF model file");
     Ok(dimensions(|name| {
         let key = format!(".{name}\x04\0\0\0");

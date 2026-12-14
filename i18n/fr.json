@@ -134,6 +134,7 @@
   "pulling": "Téléchargement de la couche",
   "hashing": "Vérification du fichier",
   "uploading": "Import du fichier",
+  "creating": "Création du modèle. En attente de la réponse d’Ollama…",
   "processing": "Préparation du modèle…",
   "replacing": "Strata prépare le modèle…",
   "routing": "Vérification de la route WebUI…",

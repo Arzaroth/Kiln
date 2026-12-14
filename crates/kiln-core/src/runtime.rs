@@ -235,7 +235,7 @@ pub async fn target(identity: &str, action: &str) -> Result<(Endpoint, Value)> {
 pub async fn create(
     spec: &Endpoint,
     model: &str,
-    path: &Path,
+    data: &[u8],
     quantize: Option<&str>,
 ) -> Result<()> {
     let id = spec
@@ -252,7 +252,7 @@ ollama create "$@" -f "$file""#;
     if let Some(q) = quantize {
         cmd.args(["--quantize", q]);
     }
-    output(&mut cmd, &fs::read(path)?, 3600).await?;
+    output(&mut cmd, data, 3600).await?;
     Ok(())
 }
 
@@ -293,7 +293,7 @@ pub async fn manage(
                     .join("models")
                     .join(fallback.context("Provide a Modelfile")?),
             };
-            create(&spec, model, &path, quantize).await?;
+            create(&spec, model, &fs::read(path)?, quantize).await?;
         }
         "pull" => transfer(&spec, model, None, false).await?,
         "remove" => {

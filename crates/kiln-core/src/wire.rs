@@ -3,7 +3,7 @@ use anyhow::{Result, bail, ensure};
 use futures_util::TryStreamExt;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{io, path::Path, pin::Pin, process::Stdio, time::Duration};
+use std::{io, pin::Pin, process::Stdio, time::Duration};
 use tokio::{
     fs::File,
     io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -184,11 +184,11 @@ pub async fn query(endpoint: &Endpoint, path: &str, body: Option<Value>) -> Resu
 pub async fn transfer(
     endpoint: &Endpoint,
     model: &str,
-    file: Option<&Path>,
+    file: Option<std::fs::File>,
     report: bool,
 ) -> Result<()> {
-    let (path, body) = if let Some(path) = file {
-        let mut source = File::open(path).await?;
+    let (path, body) = if let Some(file) = file {
+        let mut source = File::from_std(file);
         let len = source.metadata().await?.len();
         let mut hash = Sha256::new();
         let mut buf = vec![0; 4 << 20];

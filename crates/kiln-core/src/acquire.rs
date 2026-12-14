@@ -13,7 +13,12 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{env, fs, os::unix::fs::MetadataExt, path::PathBuf};
+use std::{
+    env, fs,
+    io::{Read, Seek},
+    os::unix::fs::MetadataExt,
+    path::PathBuf,
+};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
 
@@ -31,7 +36,14 @@ struct Selection {
     #[serde(skip_serializing)]
     token: String,
 }
+enum Input {
+    Registry,
+    Modelfile(String),
+    Gguf(fs::File),
+}
+
 struct Plan {
+    input: Input,
     summary: Value,
     spec: Endpoint,
     edits: Vec<Edit>,
@@ -43,6 +55,56 @@ fn tag(model: &str) -> String {
     } else {
         format!("{model}:latest")
     }
+}
+
+fn modelfile_base(text: &str) -> Result<String> {
+    let mut base = None;
+    let mut quote = None;
+    for line in text.lines().map(str::trim) {
+        if let Some(delimiter) = quote {
+            if line.ends_with(delimiter) {
+                quote = None
+            }
+            continue;
+        }
+        if line.starts_with('#') || line.is_empty() {
+            continue;
+        }
+        let (directive, rest) = line
+            .split_once(char::is_whitespace)
+            .context("Expected a Modelfile directive")?;
+        let value = rest.trim();
+        match directive.to_ascii_uppercase().as_str() {
+            "FROM" => {
+                let name = value.trim_matches('"');
+                ensure!(
+                    base.is_none() && runtime::local_name(name),
+                    "Use one installed FROM tag"
+                );
+                base = Some(tag(name));
+            }
+            "ADAPTER" => bail!("Adapter paths are not supported"),
+            key => {
+                let body = if matches!(key, "MESSAGE" | "PARAMETER") {
+                    value
+                        .split_once(char::is_whitespace)
+                        .map_or("", |(_, s)| s.trim())
+                } else {
+                    value
+                };
+                for delim in ["\"\"\"", "\""] {
+                    if let Some(rest) = body.strip_prefix(delim) {
+                        if !rest.ends_with(delim) {
+                            quote = Some(delim)
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    ensure!(quote.is_none(), "Unterminated quoted value");
+    base.context("Use one installed FROM tag")
 }
 
 impl Selection {
@@ -99,7 +161,7 @@ impl Selection {
         Ok(result)
     }
 
-    async fn local(&self, spec: &Endpoint) -> Result<Value> {
+    async fn local(&self, spec: &Endpoint) -> Result<(Value, Input)> {
         let path = self.file()?;
         ensure!(
             path.is_absolute()
@@ -107,9 +169,13 @@ impl Selection {
                 && (valid(&self.name, "") || valid(&self.name, ":")),
             "Enter an absolute file path and a local name such as demo:latest"
         );
-        let s = fs::metadata(&path)?;
+        let mut file = fs::File::open(&path)?;
+        let s = file.metadata()?;
+        let input;
         let mut item = if self.source == "gguf" {
-            let mut item = fit::gguf(&path)?;
+            let mut item = fit::gguf(&mut file)?;
+            file.rewind()?;
+            input = Input::Gguf(file);
             item["size"] = json!(s.len() as f64 / GIB);
             item
         } else {
@@ -117,20 +183,15 @@ impl Selection {
                 self.source == "file" && spec.container.is_some() && s.len() <= 1048576,
                 "Modelfiles require Compose Ollama and a file under 1 MiB"
             );
-            let text = fs::read_to_string(path)?;
-            let bases = Regex::new(r"(?im)^\s*FROM[ \t]+(\S+)")?
-                .captures_iter(&text)
-                .map(|c| tag(&c[1]))
-                .collect::<Vec<_>>();
-            ensure!(
-                bases.len() == 1 && !Regex::new(r"(?im)^\s*ADAPTER\s")?.is_match(&text),
-                "Use one installed FROM tag and no adapter paths"
-            );
-            let base = &bases[0];
+            let mut text = String::new();
+            file.take(1048577).read_to_string(&mut text)?;
+            ensure!(text.len() <= 1048576, "Modelfile too large");
+            let base = modelfile_base(&text)?;
+            input = Input::Modelfile(text);
             let row = runtime::discover("ollama", spec)
                 .await?
                 .into_iter()
-                .find(|r| r["model"] == *base)
+                .find(|r| r["model"] == base)
                 .context("Install the Modelfile base tag first")?;
             json!({
                 "size": 0,
@@ -148,7 +209,7 @@ impl Selection {
             s.ctime(),
             s.ctime_nsec()
         ]);
-        Ok(item)
+        Ok((item, input))
     }
 
     async fn plan(&self) -> Result<Plan> {
@@ -159,6 +220,7 @@ impl Selection {
         );
         let dir = config()?.join("stack");
         let mut edits = vec![];
+        let mut input = Input::Registry;
         let item = if spec.kind == "strata" {
             let id = spec.service.as_ref().unwrap();
             let item = catalog::strata(id)
@@ -194,7 +256,9 @@ impl Selection {
                 .remote(&self.source, &self.name, &self.variant)
                 .await?
         } else {
-            self.local(&spec).await?
+            let (item, local) = self.local(&spec).await?;
+            input = local;
+            item
         };
         let model = item["model"].as_str().unwrap();
         let mut alias = String::new();
@@ -228,36 +292,25 @@ impl Selection {
         summary["alias"] = json!(alias);
         summary["base"] = json!(item["base"].as_str().unwrap_or_default());
         Ok(Plan {
+            input,
             summary,
             spec,
             edits,
         })
     }
 
-    async fn prepare(&self) -> Result<Vec<Edit>> {
-        let Plan {
-            spec,
-            summary,
-            edits,
-        } = self.plan().await?;
+    async fn prepare(&self) -> Result<Plan> {
+        let plan = self.plan().await?;
+        let summary = &plan.summary;
         ensure!(
-            summary["token"] == self.token && spec == self.endpoint().await?,
+            summary["token"] == self.token && plan.spec == self.endpoint().await?,
             "Selection or deployment changed. Review it again."
         );
         ensure!(
             summary["verdict"] != "diskLow",
             "Not enough disk space for this variant"
         );
-        let model = summary["model"].as_str().unwrap();
-        progress("processing", 0, 0);
-        if spec.kind == "ollama" {
-            match self.source.as_str() {
-                "file" => runtime::create(&spec, model, &self.file()?, None).await?,
-                "gguf" => wire::transfer(&spec, model, Some(&self.file()?), true).await?,
-                _ => wire::transfer(&spec, model, None, true).await?,
-            }
-        }
-        Ok(edits)
+        Ok(plan)
     }
 
     async fn install(&self) -> Result<()> {
@@ -278,10 +331,34 @@ impl Selection {
             }
             notify.cancel();
         });
-        let edits = tokio::select! {
+        let Plan {
+            spec,
+            summary,
+            edits,
+            input,
+        } = tokio::select! {
             result = self.prepare() => result?,
             _ = cancel.cancelled() => bail!("Installation canceled"),
         };
+        let model = summary["model"].as_str().unwrap();
+        progress("processing", 0, 0);
+        if spec.kind == "ollama" {
+            if let Input::Modelfile(text) = input {
+                ensure!(!cancel.is_cancelled(), "Installation canceled");
+                progress("creating", 0, 0);
+                runtime::create(&spec, model, text.as_bytes(), None).await?;
+            } else {
+                let file = if let Input::Gguf(file) = input {
+                    Some(file)
+                } else {
+                    None
+                };
+                tokio::select! {
+                    result = wire::transfer(&spec,model,file,true) => result?,
+                    _ = cancel.cancelled() => bail!("Installation canceled"),
+                }
+            }
+        }
         for edit in edits {
             let result = edit.apply(&cancel).await;
             if edit.service == "litellm" {

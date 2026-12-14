@@ -384,7 +384,7 @@ Item {
         Item { Layout.fillHeight: true; visible: !list.visible }
         Action {
             visible: root.page === "progress"
-            enabled: !root.canceling && (!root.progress || root.progress.stage !== "restoring")
+            enabled: !root.canceling && (!root.progress || !["creating", "restoring"].includes(root.progress.stage))
             text: root.t("cancel")
             onClicked: root.cancel()
         }

@@ -134,6 +134,7 @@
   "pulling": "Downloading layer",
   "hashing": "Checking file",
   "uploading": "Importing file",
+  "creating": "Creating the model. Waiting for Ollama to finish…",
   "processing": "Preparing model…",
   "replacing": "Strata is preparing the model…",
   "routing": "Checking the WebUI route…",
