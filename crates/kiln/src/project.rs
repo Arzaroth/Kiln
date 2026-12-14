@@ -11,7 +11,7 @@ const OMARCHY: Frontend = Frontend {
     version_source: VersionSource::ManifestVersion,
     gsettings_schemas: false,
     compiled: false,
-    restart: Restart::Cheap("omarchy-shell -q shell rescanPlugins"),
+    restart: Restart::Cheap("omarchy-shell shell rescanPlugins"),
 };
 
 pub const KILN: Project = Project {
@@ -77,9 +77,13 @@ pub fn apply() -> Result<()> {
     let installed = OMARCHY.is_installed();
     let result = update::apply(&KILN, &state::update_cache_file(&KILN))?;
     if needs_rescan(installed, &result)? {
-        let _ = Command::new("omarchy-shell")
-            .args(["-q", "shell", "rescanPlugins"])
+        let rescan = Command::new("omarchy-shell")
+            .args(["shell", "rescanPlugins"])
             .status();
+        ensure!(
+            rescan.is_ok_and(|s| s.success()),
+            "Kiln updated. Reload the widget with omarchy-shell shell rescanPlugins."
+        );
     }
     println!("Kiln {}", result.version);
     Ok(())

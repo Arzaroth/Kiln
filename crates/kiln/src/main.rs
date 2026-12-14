@@ -91,7 +91,7 @@ async fn execute(action: &str, args: &ArgMatches) -> Result<i32> {
         "list" => {
             let mut data = runtime::inventory().await?;
             if args.get_flag("json") {
-                data["update"] = project::status(false)?;
+                data["update"] = project::status(false).unwrap_or_default();
                 println!("{data}")
             } else {
                 for (name, service) in data["services"].as_object().unwrap() {
