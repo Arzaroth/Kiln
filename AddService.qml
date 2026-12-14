@@ -202,7 +202,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         selected: root.index === index
-                        text: modelData.name + " · " + root.t(root.catalog.problem ? "unchecked" : modelData.state)
+                        text: modelData.name + " · " + root.t(!root.catalog || root.catalog.problem ? "unchecked" : modelData.state)
                         onClicked: root.select(index)
                     }
                 }
