@@ -5,3 +5,4 @@ singleton I18n 1.0 I18n.qml
 singleton Util 1.0 Util.qml
 WatchedFile 1.0 WatchedFile.qml
 Translations 1.0 Translations.qml
+ShellIpc 1.0 ShellIpc.qml

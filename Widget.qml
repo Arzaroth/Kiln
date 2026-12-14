@@ -18,6 +18,21 @@ Panel {
         onCloseRequested: root.close()
     }
 
+    ShellIpc {
+        target: root.ipcTarget + ".info"
+        function refresh(): void { engine.refresh() }
+        function status(): string {
+            return JSON.stringify({
+                version: engine.version,
+                loading: engine.loading,
+                models: engine.stack ? engine.stack.models.length : null,
+                services: engine.stack ? engine.stack.services.length : null,
+                recipes: engine.recipes.length,
+                rows: engine.rows.length
+            })
+        }
+    }
+
     BarIconButton {
         id: button
         anchors.fill: parent
