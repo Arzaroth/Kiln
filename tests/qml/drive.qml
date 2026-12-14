@@ -276,6 +276,9 @@ Item {
             engine.stack = {models: [], services: [], update: current}
             click("updates")
             check(query("release").command.join(" ").endsWith("kiln --check-update"), "explicit update check")
+            query("release").finish(Object.assign({}, current, {latest: null}))
+            check(find(panel, o => o.text === "noRelease"), "unpublished")
+            click("updates")
             query("release").finish(current)
             check(engine.checked && !engine.confirmation, "no change")
             panel.textKey("u")
