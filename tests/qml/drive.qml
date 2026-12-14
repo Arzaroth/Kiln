@@ -193,7 +193,7 @@ Item {
             click("models")
             panel.moveRequested(0, 1)
             panel.activateRequested(0)
-            check(Util.launch.join(" ") === "omarchy-launch-terminal -e /fake/.local/bin/kiln opencode strata/q", "managed OpenCode")
+            check(Util.launch.join(" ") === "omarchy-launch-terminal --app-id=org.omarchy.agent -e /fake/.local/bin/kiln opencode strata/q", "managed OpenCode")
             console.log("KILN_PASS")
             Qt.quit()
         }

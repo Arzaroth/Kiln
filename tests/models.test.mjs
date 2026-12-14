@@ -175,7 +175,7 @@ test("managed models and services are distinct from native commands and fallback
     assert.equal(data.errors, "offline")
     assert.equal(parse("stack", {models: {}, services: {}}), null)
     const cmd = (row, action) => Array.from(models.managedCommand(row, action, "/kiln"))
-    assert.deepEqual(cmd(data.models[0], "opencode"), ["omarchy-launch-terminal", "-e", "/kiln", "opencode", strata.id])
+    assert.deepEqual(cmd(data.models[0], "opencode"), ["omarchy-launch-terminal", "--app-id=org.omarchy.agent", "-e", "/kiln", "opencode", strata.id])
     assert.deepEqual(cmd(data.models[0], "remove"), [])
     assert.deepEqual(cmd(data.models[1], "load"), ["/kiln", "load", ollama.id])
     assert.deepEqual(cmd(data.models[1], "remove"), ["/kiln", "remove", ollama.id, "--yes"])

@@ -244,7 +244,7 @@ function managedCommand(row, action, cli) {
         return [cli, action === "startService" ? "start" : "stop", row.service, "--expected-id", row.identity]
     }
     if (action === "opencode" || action === "pi")
-        return ["omarchy-launch-terminal", "-e", cli, action, row.external ? row.id : "omarchy/" + row.id]
+        return ["omarchy-launch-terminal", "--app-id=org.omarchy.agent", "-e", cli, action, row.external ? row.id : "omarchy/" + row.id]
     if (row.external) return action === "remove" ? [cli, "remove", row.id, "--yes"] : [cli, action, row.id]
     return command(row, action)
 }
