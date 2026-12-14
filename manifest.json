@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "arzaroth.local-models",
+  "name": "Local Models",
+  "version": "1.0.0",
+  "author": "Arzaroth",
+  "license": "MIT",
+  "description": "Set up coding models, open Pi and manage models shared over Tailscale.",
+  "kinds": ["bar-widget"],
+  "activation": "on-demand",
+  "entryPoints": { "barWidget": "Widget.qml" },
+  "barWidget": {
+    "displayName": "Local Models",
+    "description": "Manage coding models on this computer and your tailnet.",
+    "category": "AI",
+    "defaultSection": "right",
+    "allowMultiple": false
+  }
+}

@@ -1,0 +1,175 @@
+function object(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value)
+}
+
+function clean(value, limit) {
+    return typeof value === "string"
+        ? value.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, limit || 120)
+        : ""
+}
+
+function recipeId(id) {
+    return typeof id === "string" && id.length <= 128 && /^[a-z0-9]+([.-][a-z0-9]+)*$/.test(id)
+}
+
+function hostName(host) {
+    return typeof host === "string" && host.length <= 253 && host.split(".").every(function(part) {
+        return /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(part)
+    })
+}
+
+function amount(value) {
+    return Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER ? value : null
+}
+
+function freeRam(text) {
+    const available = /^MemAvailable:\s+(\d+) kB/m.exec(text)
+    const reclaim = /^GPUReclaim:\s+(\d+) kB/m.exec(text)
+    return available ? (Number(available[1]) + (reclaim ? Number(reclaim[1]) : 0)) / 1048576 : null
+}
+
+function parse(kind, text) {
+    if (!text || text.length > 4194304) return null
+    let data
+    try {
+        data = JSON.parse(text)
+    } catch (e) {
+        return null
+    }
+    if (kind === "list") {
+        if (!Array.isArray(data) || data.length > 512) return null
+        return data.filter(r => object(r) && r.kind === "text" && recipeId(r.id))
+    }
+    if (!object(data)) return null
+    if (kind === "memory") return data
+    if (!object(data.models) || Object.keys(data.models).length > 512) return null
+    const units = ["installing", "active", "activating", "inactive", "failed", "deactivating", "removing"]
+    for (const id of Object.keys(data.models)) {
+        const m = data.models[id]
+        if (!object(m) || !recipeId(m.recipe) || !units.includes(m.unit)) return null
+        if (kind === "network") {
+            if (!hostName(m.host) || !hostName(m.dns || m.host)
+                || id !== m.host + "/" + m.recipe || id !== m.id) return null
+        } else if (id !== m.recipe) return null
+    }
+    return data
+}
+
+function phase(m) {
+    if (m.offline) return "offline"
+    if (m.updating === true) return "updating"
+    if (m.unit === "installing") {
+        const step = (m.install || {}).phase
+        if (step === "failed") return "failed"
+        return step === "downloading" ? "downloading" : "waiting"
+    }
+    if (m.unit === "active") return m.sub_state && m.sub_state !== "running" ? "activating" : "running"
+    if (m.unit === "inactive") return "stopped"
+    return m.unit || "available"
+}
+
+function progress(m) {
+    const p = (m.updating ? m.update_progress : m.install) || {}
+    const total = amount(p.total_bytes)
+    if (!total || p.phase !== "downloading") return null
+    return { fraction: Math.min(1, (amount(p.done_bytes) || 0) / total), rate: amount(p.rate_bytes_s) }
+}
+
+function inventory(recipes, status, network, memory, free, pin, sharing) {
+    const rows = []
+    const models = status ? status.models : {}
+    const catalog = Object.create(null)
+    for (const r of recipes) catalog[r.id] = r
+
+    function add(id, m, r, remote) {
+        const state = phase(m)
+        const installed = !!m.unit
+        const held = !remote && state === "running" ? amount(memory[id]) : null
+        const needs = amount(r.ram_gib) ?? (r.memory_kind === "vram" ? null : amount(r.memory_gib))
+        const setup = !installed || (m.unit === "installing" && state === "failed")
+        const blocked = setup ? free !== null && needs !== null && needs > free : m.fits === false
+        const actions = []
+        if (remote) {
+            if (state === "running") {
+                if (m.paired === true) {
+                    actions.push("launch")
+                    if (pin !== id) actions.push("default")
+                } else actions.push("pair")
+            }
+        } else if (sharing) {
+            if (m.shared === true) actions.push("unshare")
+            else if (network && network.can_share === true && state === "running") actions.push("share")
+        } else if (setup) {
+            if (!blocked && r.available === true) actions.push("setup")
+            if (installed) actions.push("remove")
+        } else if (m.unit === "installing" && !m.updating) {
+            actions.push("remove")
+        } else if (["running", "stopped", "failed"].includes(state)) {
+            if (state === "running") actions.push("launch", "stop")
+            else if (!blocked) actions.push("start")
+            if (pin !== id) actions.push("default")
+            if (m.update) actions.push("update")
+            actions.push("remove")
+        }
+        rows.push({
+            id: id, recipe: remote ? m.recipe : id, host: remote ? m.host : "",
+            dns: remote ? m.dns || m.host : "", paired: m.paired === true,
+            name: clean(m.name) || clean(r.name) || id, installed: installed,
+            recommended: !remote && (r.best === true || status.best === id),
+            pinned: pin === id, shared: m.shared === true, state: state,
+            memory: held ?? amount(r.memory_gib), measured: held !== null,
+            vram: (m.memory_kind || r.memory_kind) === "vram",
+            context: amount(m.ctx) ?? amount(r.context),
+            speed: amount(m.decode_tok_s) ?? amount(r.decode_tok_s),
+            download: setup ? amount(r.download_gib) : (amount((m.update || {}).download_bytes) || 0) / 1073741824,
+            publisher: r.tier === "third-party" ? clean(r.publisher) : "",
+            blocked: blocked, needs: needs, progress: progress(m),
+            error: clean(m.error || (blocked && m.fit_reason) || (m.shared && status && status.share_error), 300),
+            actions: actions
+        })
+    }
+
+    if (status) {
+        for (const id of Object.keys(models)) {
+            const m = models[id]
+            if (m.kind !== "text") continue
+            if (sharing && !m.shared && phase(m) !== "running") continue
+            add(id, m, catalog[id] || {}, false)
+        }
+        if (!sharing) {
+            for (const id of Object.keys(catalog)) {
+                if (!models[id] && catalog[id].available === true) add(id, {}, catalog[id], false)
+            }
+        }
+    }
+    if (sharing && network) {
+        for (const id of Object.keys(network.models)) {
+            const m = network.models[id]
+            if (m.kind === "text") add(id, m, {}, true)
+        }
+    }
+    return rows.sort((a, b) => Number(b.installed) - Number(a.installed)
+        || Number(b.recommended) - Number(a.recommended) || a.id.localeCompare(b.id))
+}
+
+function command(row, action) {
+    if (!row || !row.actions.includes(action) || !recipeId(row.recipe)) return []
+    if (row.host) {
+        if (!hostName(row.host) || !hostName(row.dns) || row.id !== row.host + "/" + row.recipe) return []
+        if (action === "pair") return ["omarchy-models", "pair", row.dns, row.recipe]
+        if (action !== "launch" && action !== "default") return []
+    } else if (row.id !== row.recipe) return []
+
+    switch (action) {
+    case "launch": return ["omarchy-agent", "--local-model", row.id]
+    case "default": return ["omarchy-default-agent", "--select", "local", row.id]
+    case "setup": return ["omarchy-models", "use", "--detach", row.recipe]
+    case "update": return ["omarchy-models", "update", "--detach", row.recipe]
+    case "unshare": return ["omarchy-models", "share", "--off", row.recipe]
+    case "start":
+    case "stop":
+    case "remove":
+    case "share": return ["omarchy-models", action, row.recipe]
+    }
+    return []
+}

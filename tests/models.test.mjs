@@ -1,0 +1,113 @@
+import assert from "node:assert/strict"
+import {readFileSync} from "node:fs"
+import test from "node:test"
+import vm from "node:vm"
+
+const read = file => readFileSync(new URL("../" + file, import.meta.url), "utf8")
+const models = vm.runInNewContext(read("Models.js") + "\n;({parse, inventory, command, freeRam})")
+const parse = (kind, data) => models.parse(kind, JSON.stringify(data))
+const recipe = {kind: "text", id: "qwen-3.8", available: true, memory_gib: 22, ram_gib: 3, memory_kind: "vram"}
+const local = {recipe: recipe.id, kind: "text", unit: "active", sub_state: "running"}
+const remote = {...local, host: "studio", dns: "studio.example", id: "studio/" + recipe.id}
+const listing = (m, free = 8, pin = "") => models.inventory([recipe], {
+    models: m ? {[recipe.id]: m} : {}
+}, null, {[recipe.id]: 16.4}, free, pin, false)[0]
+const network = (m, canShare = true) => models.inventory([], {models: {[recipe.id]: local}},
+    {can_share: canShare, models: {[m.id]: m}}, {}, null, "", true)
+const command = (row, action) => Array.from(models.command(row, action))
+
+test("only compatible coding recipes appear, installed models survive catalog changes", () => {
+    const catalog = parse("list", [recipe, {...recipe, id: "music", kind: "music"},
+        {...recipe, id: "small", best: true}, {...recipe, id: "large", available: false},
+        {...recipe, id: "--help"}, {...recipe, id: "bad/path"}])
+    const rows = models.inventory(catalog, {models: {
+        retired: {...local, recipe: "retired"}, video: {...local, recipe: "video", kind: "video"}
+    }}, null, {}, null, "", false)
+    assert.deepEqual(Array.from(rows, r => r.id), ["retired", "small", recipe.id])
+    assert.equal(rows[1].recommended, true)
+    assert.equal(models.inventory(catalog, null, null, {}, null, "", false).length, 0)
+})
+
+test("memory admission distinguishes host RAM from discrete VRAM", () => {
+    assert.equal(models.freeRam("MemAvailable: 3145728 kB\nGPUReclaim: 1048576 kB"), 4)
+    assert.equal(models.freeRam("MemFree: 0 kB"), null)
+    assert.deepEqual(command(listing(null, 2), "setup"), [])
+    assert.deepEqual(command(listing(null, 3), "setup"), ["omarchy-models", "use", "--detach", recipe.id])
+    const stopped = {...local, unit: "inactive"}
+    assert.deepEqual(command(listing({...stopped, fits: false}), "start"), [])
+    assert.deepEqual(command(listing(stopped), "start"), ["omarchy-models", "start", recipe.id])
+    assert.equal(listing(local).memory, 16.4)
+    assert.equal(listing(stopped).memory, 22)
+})
+
+test("actions target a single recipe in its current state", () => {
+    const running = listing(local)
+    assert.deepEqual(command(running, "stop"), ["omarchy-models", "stop", recipe.id])
+    assert.deepEqual(command(running, "remove"), ["omarchy-models", "remove", recipe.id])
+    assert.deepEqual(command(running, "launch"), ["omarchy-agent", "--local-model", recipe.id])
+    assert.deepEqual(command(running, "default"), ["omarchy-default-agent", "--select", "local", recipe.id])
+    assert.deepEqual(command(listing(local, 8, recipe.id), "default"), [])
+    assert.deepEqual(command(running, "update"), [])
+    assert.deepEqual(command(listing({...local, update: {}}), "update"), ["omarchy-models", "update", "--detach", recipe.id])
+    for (const unit of ["activating", "deactivating", "removing"])
+        assert.equal(listing({...local, unit}).actions.length, 0)
+})
+
+test("setup and update progress use reported bytes and handle failures", () => {
+    const install = {phase: "downloading", done_bytes: 25, total_bytes: 100, rate_bytes_s: 125}
+    const downloading = listing({...local, unit: "installing", install})
+    assert.equal(downloading.progress.fraction, 0.25)
+    assert.equal(downloading.progress.rate, 125)
+    assert.deepEqual(Array.from(downloading.actions), ["remove"])
+    const updating = listing({...local, updating: true, update_progress: {...install, done_bytes: 150}})
+    assert.equal(updating.progress.fraction, 1)
+    assert.equal(updating.actions.length, 0)
+    const failed = listing({...local, unit: "installing", install: {phase: "failed"}, error: "No space"})
+    assert.equal(failed.error, "No space")
+    assert.equal(failed.state, "failed")
+    assert.ok(command(failed, "setup").length > 0)
+})
+
+test("sharing never targets a peer and pairing uses DNS before Pi uses host/recipe", () => {
+    const [own, peer] = network(remote)
+    assert.deepEqual(command(own, "share"), ["omarchy-models", "share", recipe.id])
+    assert.deepEqual(command(network(remote, false)[0], "share"), [])
+    const shared = models.inventory([], {models: {[recipe.id]: {...local, shared: true, unit: "inactive"}}},
+        null, {}, null, "", true)[0]
+    assert.deepEqual(command(shared, "unshare"), ["omarchy-models", "share", "--off", recipe.id])
+    assert.deepEqual(command(peer, "pair"), ["omarchy-models", "pair", remote.dns, recipe.id])
+    assert.deepEqual(command(peer, "launch"), [])
+    const paired = network({...remote, paired: true})[1]
+    assert.deepEqual(command(paired, "launch"), ["omarchy-agent", "--local-model", remote.id])
+    assert.deepEqual(command(paired, "default"), ["omarchy-default-agent", "--select", "local", remote.id])
+    for (const action of ["remove", "stop", "share", "update", "pair"])
+        assert.deepEqual(command(paired, action), [])
+    assert.equal(network({...remote, offline: "unreachable"})[1].actions.length, 0)
+})
+
+test("reject malformed snapshots, host options and substituted identities", () => {
+    assert.equal(models.parse("status", "{"), null)
+    assert.equal(parse("status", {models: {other: local}}), null)
+    assert.equal(parse("status", {models: {[recipe.id]: {...local, unit: "unknown"}}}), null)
+    assert.equal(parse("network", {models: {[remote.id]: remote}}).models[remote.id].host, "studio")
+    for (const dns of ["--help", "x; touch /tmp/x", "a\nb", "host/other", "x".repeat(64)])
+        assert.equal(parse("network", {models: {[remote.id]: {...remote, dns}}}), null)
+    assert.deepEqual(command({...listing(local), id: "other"}, "remove"), [])
+    assert.deepEqual(command({...listing(local), recipe: "--all", id: "--all"}, "stop"), [])
+    assert.equal(listing({...local, name: "x".repeat(150)}).name.length, 120)
+})
+
+test("catalogs match and command output only reaches plain text", () => {
+    const english = JSON.parse(read("i18n/en.json"))
+    const french = JSON.parse(read("i18n/fr.json"))
+    assert.deepEqual(Object.keys(french).sort(), Object.keys(english).sort())
+    for (const [key, value] of Object.entries(english))
+        assert.deepEqual(french[key].match(/%\d/g), value.match(/%\d/g), key)
+    const markup = '<img src="https://invalid.example/">'
+    assert.equal(listing({...local, name: markup}).name, markup)
+    const qml = read("Manager.qml")
+    assert.match(qml, /component Label: Text \{\s*textFormat: Text.PlainText/)
+    assert.equal(qml.match(/\bText \{/g).length, 1)
+    for (const line of (qml + read("Widget.qml")).split("\n").filter(l => l.includes("tooltipText:")))
+        assert.match(line, /(?:labels|strings)\.t\("[a-z]+"\)/)
+})

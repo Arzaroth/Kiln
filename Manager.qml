@@ -1,0 +1,365 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as Controls
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+
+PanelKeyCatcher {
+    id: root
+    required property Engine backend
+    required property Commons.Translations labels
+    signal dismiss()
+    readonly property color ink: Commons.Color.popups.text
+    readonly property color accent: Commons.Color.accent
+    readonly property color muted: Util.alpha(ink, 0.9)
+    readonly property var rows: backend.rows
+    readonly property string order: rows.map(r => r.id).join(" ")
+    readonly property var ids: order ? order.split(" ") : []
+    property string selection: ""
+    readonly property int position: Math.max(0, ids.indexOf(selection))
+    readonly property var current: rows[position] || null
+    readonly property string options: current ? current.actions.join(" ") : ""
+    readonly property var actions: options ? options.split(" ") : []
+    property int cursor: 0
+    readonly property var choice: backend.confirmation
+    implicitHeight: Math.max(Style.space(310), layout.implicitHeight)
+    blocked: !!choice
+
+    onOptionsChanged: cursor = 0
+    onSelectionChanged: cursor = 0
+    onIdsChanged: {
+        if (!ids.includes(selection)) selection = ids[0] || ""
+    }
+    onMoveRequested: function(dx, dy) {
+        if (dy && ids.length) {
+            selection = ids[(position + dy + ids.length) % ids.length]
+            models.positionViewAtIndex(position, ListView.Contain)
+        } else if (dx && actions.length) {
+            cursor = (cursor + dx + actions.length) % actions.length
+        }
+    }
+    onActivateRequested: if (current && actions[cursor]) backend.request(current.id, actions[cursor])
+    onDeleteRequested: if (current) backend.request(current.id, "remove")
+    onCloseRequested: dismiss()
+    onTabRequested: backend.sharing = !backend.sharing
+    onTextKey: function(text) { if (text === "r") reload() }
+
+    function reload() {
+        backend.failure = ""
+        backend.refresh()
+    }
+
+    function number(value, decimals) {
+        return Commons.I18n.formatNumber(value, decimals || 0)
+    }
+
+    function facts(row) {
+        const parts = []
+        if (row.host) parts.push(row.host)
+        else if (backend.sharing) parts.push(labels.t("device"))
+        if (row.memory !== null) {
+            const size = labels.t(row.vram ? "vram" : "ram").arg(number(row.memory, 1))
+            parts.push(row.measured ? labels.t("held").arg(size) : size)
+        }
+        if (row.context) parts.push(labels.t("context").arg(number(row.context / 1024)))
+        if (row.speed && !row.progress) parts.push(labels.t("speed").arg(number(row.speed)))
+        if (row.progress && row.progress.rate) parts.unshift(labels.t("rate").arg(number(row.progress.rate / 1e6, 1)))
+        return parts.join(" · ")
+    }
+
+    function details(row) {
+        if (backend.sharing) return row.host ? row.dns + "/" + row.recipe : row.id
+        const parts = [row.id]
+        if (row.download) {
+            const size = row.download < 0.1 ? labels.t("smallDownload").arg(number(Math.ceil(row.download * 1024)))
+                : labels.t("download").arg(number(row.download, 1))
+            parts.push(row.installed && row.actions.includes("update") ? labels.t("updateSize").arg(size) : size)
+        }
+        if (row.publisher) parts.push(labels.t("thirdParty").arg(row.publisher))
+        return parts.join(" · ")
+    }
+
+    function warning(row) {
+        if (row.error) return row.error
+        if (!row.blocked) return ""
+        if (row.needs && backend.free !== null && row.needs > backend.free)
+            return labels.t("needs").arg(number(row.needs, 1))
+        return labels.t("blocked")
+    }
+
+    component Label: Text {
+        textFormat: Text.PlainText
+        color: root.ink
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+        elide: Text.ElideRight
+    }
+
+    component Action: Button {
+        foreground: root.ink
+        horizontalPadding: Style.space(9)
+        verticalPadding: Style.space(6)
+        opacity: enabled ? 1 : 0.55
+    }
+
+    ColumnLayout {
+        id: layout
+        anchors.fill: parent
+        spacing: Style.space(10)
+
+        RowLayout {
+            Layout.fillWidth: true
+            Column {
+                Layout.fillWidth: true
+                spacing: Style.space(4)
+                Label {
+                    text: root.labels.t("title")
+                    font.pixelSize: Style.font.heading
+                    font.bold: true
+                }
+                Label {
+                    width: parent.width
+                    color: root.muted
+                    visible: text !== ""
+                    text: {
+                        const parts = []
+                        if (root.backend.free !== null) parts.push(root.labels.t("freeRam").arg(root.number(root.backend.free, 1)))
+                        const info = root.backend.status
+                        if (info && Number.isFinite(info.vram_free_gib))
+                            parts.push(root.labels.t("freeVram").arg(root.number(info.vram_free_gib, 1)))
+                        return parts.join(" · ")
+                    }
+                }
+            }
+            Action {
+                iconText: "󰑐"
+                tooltipText: root.labels.t("refresh")
+                iconSpinning: root.backend.loading
+                enabled: !root.backend.loading
+                onClicked: root.reload()
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Style.space(4)
+            Action {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                text: root.labels.t("device")
+                selected: !root.backend.sharing
+                onClicked: root.backend.sharing = false
+            }
+            Action {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                text: root.labels.t("network")
+                selected: root.backend.sharing
+                onClicked: root.backend.sharing = true
+            }
+        }
+
+        Label {
+            Layout.fillWidth: true
+            visible: text !== ""
+            color: root.backend.problem ? Commons.Color.urgent : root.muted
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
+            text: {
+                if (root.backend.problem) return root.backend.problem
+                if (root.backend.pending) return root.labels.t("busy").arg(root.backend.target)
+                if (!root.backend.sharing) return ""
+                if (!root.backend.network) return root.labels.t("loading")
+                return root.labels.t(root.backend.network.can_share ? "networkHint" : "unavailable")
+            }
+        }
+
+        ListView {
+            id: models
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredHeight: Math.max(Style.space(94), Math.min(count, 6) * (rowHeight + spacing))
+            readonly property int rowHeight: Style.space(62)
+            clip: true
+            spacing: Style.space(3)
+            boundsBehavior: Flickable.StopAtBounds
+            model: root.ids
+            currentIndex: root.position
+            highlightMoveDuration: 0
+            Controls.ScrollBar.vertical: Controls.ScrollBar {}
+            Label {
+                anchors.centerIn: parent
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                visible: !models.count && !root.backend.problem
+                color: root.muted
+                text: root.labels.t(root.backend.loading ? "loading" : root.backend.sharing ? "emptyNetwork" : "empty")
+            }
+            delegate: Rectangle {
+                id: tile
+                required property int index
+                readonly property var row: root.rows[index] || null
+                readonly property bool chosen: root.position === index
+                width: models.width - Style.space(6)
+                height: models.rowHeight
+                radius: Style.cornerRadius
+                color: chosen ? Util.alpha(root.accent, 0.14) : hover.hovered ? Util.alpha(root.ink, 0.06) : "transparent"
+                border.width: chosen ? 1 : 0
+                border.color: Util.alpha(root.accent, 0.6)
+                HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+                TapHandler {
+                    onTapped: {
+                        root.selection = tile.row.id
+                        root.cursor = 0
+                    }
+                }
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.margins: Style.space(10)
+                    spacing: Style.space(4)
+                    RowLayout {
+                        width: parent.width
+                        spacing: Style.space(6)
+                        Label {
+                            Layout.fillWidth: true
+                            font.pixelSize: Style.font.subtitle
+                            font.bold: true
+                            text: tile.row ? tile.row.name : ""
+                        }
+                        Label {
+                            color: root.accent
+                            font.pixelSize: Style.font.bodySmall
+                            text: {
+                                const r = tile.row
+                                if (!r) return ""
+                                const tags = []
+                                if (r.pinned) tags.push(root.labels.t("pinned"))
+                                if (r.recommended && !root.backend.sharing) tags.push(root.labels.t("recommended"))
+                                if (r.shared) tags.push(root.labels.t("shared"))
+                                if (r.paired) tags.push(root.labels.t("paired"))
+                                return tags.join(" · ")
+                            }
+                        }
+                    }
+                    RowLayout {
+                        width: parent.width
+                        Label {
+                            Layout.fillWidth: true
+                            font.pixelSize: Style.font.bodySmall
+                            color: root.muted
+                            text: tile.row ? root.facts(tile.row) : ""
+                        }
+                        Rectangle {
+                            implicitWidth: Style.space(6)
+                            implicitHeight: implicitWidth
+                            radius: width / 2
+                            color: stateLabel.color
+                        }
+                        Label {
+                            id: stateLabel
+                            font.pixelSize: Style.font.bodySmall
+                            color: !tile.row ? root.muted : tile.row.state === "failed" || tile.row.blocked ? Commons.Color.urgent
+                                : tile.row.state === "running" || tile.row.progress ? root.accent : root.muted
+                            text: tile.row ? root.labels.t(tile.row.state)
+                                + (tile.row.progress ? " " + root.number(tile.row.progress.fraction * 100) + "%" : "") : ""
+                        }
+                    }
+                }
+                Rectangle {
+                    visible: !!tile.row && !!tile.row.progress
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: Style.space(3)
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width - Style.space(20)
+                    height: Style.space(3)
+                    color: Util.alpha(root.ink, 0.16)
+                    Rectangle {
+                        height: parent.height
+                        anchors.left: parent.left
+                        width: parent.visible && tile.row && tile.row.progress ? parent.width * tile.row.progress.fraction : 0
+                        color: root.accent
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 1
+            color: Util.alpha(root.ink, 0.18)
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: !!root.current
+            text: root.current ? root.details(root.current) : ""
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: root.current ? root.warning(root.current) : ""
+            color: Commons.Color.urgent
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
+        }
+        Flow {
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            spacing: Style.space(4)
+            visible: root.actions.length > 0
+            Repeater {
+                model: root.actions
+                Action {
+                    required property string modelData
+                    required property int index
+                    text: root.labels.t(modelData)
+                    enabled: !root.backend.pending
+                    selected: index === root.cursor
+                    foreground: modelData === "remove" ? Commons.Color.urgent : root.ink
+                    onClicked: root.backend.request(root.current.id, modelData)
+                }
+            }
+        }
+        Label {
+            Layout.fillWidth: true
+            color: root.muted
+            font.pixelSize: Style.font.caption
+            text: root.labels.t("keys")
+        }
+    }
+
+    ConfirmDialog {
+        id: dialog
+        anchors.fill: parent
+        opened: !!root.choice
+        onOpenedChanged: {
+            selectedIndex = 0
+            if (opened) forceActiveFocus()
+            else root.forceActiveFocus()
+        }
+        Keys.onPressed: function(event) {
+            handleKey(event)
+            event.accepted = true
+        }
+        message: {
+            if (!root.choice) return ""
+            const row = root.choice.row
+            const action = root.choice.action
+            const target = row.host ? row.dns + "/" + row.recipe : row.recipe
+            let prompt = root.labels.t("confirm." + action).arg(target)
+            if (action === "remove" && row.pinned) prompt += "\n" + root.labels.t("defaultWarning")
+            return prompt
+        }
+        cancelText: root.labels.t("cancel")
+        confirmText: root.choice ? root.labels.t(root.choice.action) : ""
+        onCanceled: root.backend.confirmation = null
+        onConfirmed: root.backend.confirm()
+    }
+}
