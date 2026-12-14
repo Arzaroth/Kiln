@@ -73,6 +73,14 @@ Item {
             icon.tooltipHovered = true
             check(!widget.opened && engine.sampling && shown.includes("loading"), "hover samples while closed")
             check(!query("network").running && !query("list").running, "no peer or catalog lookup")
+            query("stack").finish({services: {}, models: []})
+            query("status").finish({models: {cold: {kind:"text", recipe:"cold", unit:"active"}}})
+            query("memory").finish({cold: 3})
+            check(query("list").running && engine.sampling, "cold hover awaits missing memory metadata")
+            query("list").finish([{kind:"text", id:"cold", memory_kind:"vram"}])
+            check(!engine.sampling && shown.includes("vram 3.0") && shown.includes("ram ?"), "cold hover classification")
+            icon.tooltipHovered = false
+            icon.tooltipHovered = true
             query("stack").finish({services: {}, models: [{id:"ollama/test", model:"test", runtime:"ollama",
                 loaded:true, ram:1073741824, vram:2147483648}]})
             query("status").finish(status)
@@ -413,6 +421,11 @@ Item {
             find(setup, b => b.clicked && b.text === "retry").clicked()
             fetch.finish(Object.assign({}, services, {problem:"No Docker", gpu:null, nvidia:false}))
             check(!setup.allowed, "Docker prerequisite")
+            setup.start()
+            fetch.finish(Object.assign({}, services, {nvidia:false, settings:{nvidia:true, port:8080, context:"128k"}}))
+            check(!setup.allowed && setup.nvidia, "preserve configured acceleration")
+            click("CPU")
+            check(setup.allowed && !setup.nvidia, "explicit CPU fallback")
             find(setup, b => b.clicked && b.iconSpinning !== undefined && b.iconText).clicked()
             fetch.finish(Object.assign({}, services, {fresh:false, settings:null,
                 rows:serviceRows.map(r => Object.assign({}, r, {state:"healthy"}))}))

@@ -72,7 +72,7 @@ elif cmd == "pi":
 elif cmd == "docker":
     if os.environ.get("CATALOG") and args[0] != "context":
         assert os.environ["DOCKER_HOST"] == "unix:///test.sock"
-        assert "DOCKER_CONTEXT" not in os.environ
+        assert "DOCKER_CONTEXT" not in os.environ and "COMPOSE_PROJECT_NAME" not in os.environ
         assert os.environ["COMPOSE_REMOVE_ORPHANS"] == "false"
     if args[:2] == ["compose", "version"]:
         sys.exit(int(mode == "no-compose"))
@@ -87,13 +87,11 @@ elif cmd == "docker":
             devices = [] if mode == "cpu" else [{"ID": "nvidia.com/gpu=all"}]
             if mode == "malformed":
                 devices = [{}]
-            if args[-1] == "{{json .}}":
-                info = {"ID": "other" if mode == "daemon" else "test"}
-                if mode != "legacy":
-                    info["DiscoveredDevices"] = devices
-                emit(info)
-            else:
-                emit(devices)
+            assert args[-1] == "{{json .}}"
+            info = {"ID": "other" if mode == "daemon" else "test"}
+            if mode != "legacy":
+                info["DiscoveredDevices"] = devices
+            emit(info)
     elif args[0] in ("container", "network", "volume"):
         assert "label=com.docker.compose.project=kiln" in args
         if mode == "collision" and args[0] == "volume":
@@ -116,7 +114,10 @@ elif cmd == "docker":
                     (folder / "litellm.yaml").write_text("private")
                 if mode == "manifest-edited":
                     services["ollama"]["image"] = "other"
-            emit({"name": source.splitlines()[0].split()[1], "services": services})
+            project = source.splitlines()[0].split()[1]
+            if project == "${STACK_NAME}":
+                project = re.search(r"STACK_NAME=(\w+)", (folder / ".env").read_text())[1]
+            emit({"name": project, "services": services})
         elif "ps" in args:
             for name, identity in ids.items():
                 flag = folder / name

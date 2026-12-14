@@ -155,10 +155,23 @@ class Kiln(unittest.TestCase):
         path.write_text(path.read_text().replace("name: kiln", "name: adopted"))
         plan = self.services(COMPOSE_PROJECT_NAME="adopted", DOCKER_CONTEXT="local")
         self.assertIsNone(plan["problem"])
+        path.write_text(path.read_text().replace("name: adopted", "name: ${STACK_NAME}"))
+        with (self.stack / ".env").open("a") as env:
+            env.write("STACK_NAME=adopted\n")
+        plan = self.services(COMPOSE_PROJECT_NAME="adopted")
+        self.assertIsNone(plan["problem"])
+        self.assertIn("COMPOSE_PROJECT_NAME", self.services(COMPOSE_PROJECT_NAME="other")["problem"])
         for mode in ("no-devices", "malformed"):
             self.assertIn("CDI", self.services(MODE=mode)["problem"])
             self.deploy(plan, "ollama", mode=mode, nvidia=False, error=True)
         self.assertNotIn("--no-recreate", self.calls.read_text())
+
+    def test_legacy_device_reporting(self):
+        plan = self.services(MODE="legacy")
+        self.assertIsNone(plan["problem"])
+        self.assertFalse(plan["nvidia"])
+        self.assertEqual(plan["rows"][1]["state"], "needsNvidia")
+        self.deploy(plan, "ollama", mode="legacy", nvidia=False)
 
     def test_service_changes_preserve_reviewed_inputs(self):
         self.cli("init")
