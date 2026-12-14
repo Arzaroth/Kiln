@@ -105,6 +105,11 @@ elif cmd == "docker":
             if source.count("nvidia.com/gpu=all") == 2:
                 services["ollama"]["devices"] = [dict(source="nvidia.com/gpu=all", target="nvidia.com/gpu=all",
                                                       permissions="rwm")]
+            if "CONTEXT: 8k" in source:
+                if mode == "routes-edited":
+                    (folder / "litellm.yaml").write_text("private")
+                if mode == "manifest-edited":
+                    services["ollama"]["image"] = "other"
             emit({"name": source.splitlines()[0].split()[1], "services": services})
         elif "ps" in args:
             for name, identity in ids.items():

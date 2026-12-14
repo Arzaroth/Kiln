@@ -160,6 +160,20 @@ class Kiln(unittest.TestCase):
             self.deploy(plan, "ollama", mode=mode, nvidia=False, error=True)
         self.assertNotIn("--no-recreate", self.calls.read_text())
 
+    def test_service_changes_preserve_reviewed_inputs(self):
+        self.cli("init")
+        source = self.stack / "compose.yaml"
+        template = source.read_text()
+        for mode in ("routes-edited", "manifest-edited"):
+            source.write_text(template)
+            self.assertIn("changed", self.deploy(self.services(), "strata", context="8k", mode=mode, error=True))
+        self.assertNotIn("pull", self.calls.read_text())
+        self.deploy(self.services(), "ollama", nvidia=True)
+        self.assertTrue(self.services()["settings"]["nvidia"])
+        (self.stack / "ollama").unlink()
+        self.deploy(self.services(), "ollama", nvidia=False)
+        self.assertFalse(self.services()["settings"]["nvidia"])
+
     def test_service_rechecks_and_health(self):
         self.cli("init")
         plan = self.services()
