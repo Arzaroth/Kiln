@@ -12,6 +12,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
   build:
     needs: check
+    timeout-minutes: 30
     strategy:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
@@ -22,11 +23,14 @@ jobs:
           persist-credentials: false
       - run: |
           scripts/package.sh
-          (cd dist && sha256sum -c SHA256SUMS)
+          (cd dist && sha256sum -c SHA256SUMS && mv SHA256SUMS "SHA256SUMS-$(uname -m)")
+          KILN_BIN="$PWD/target/release/kiln" python3 -m unittest discover -s tests -p test_binary.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: kiln-${{ matrix.runner }}
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS-*
           if-no-files-found: error
   publish:
     needs: build
@@ -55,7 +59,11 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          sha256sum "kiln-$TAG-linux-x86_64.tar.gz" "kiln-$TAG-linux-aarch64.tar.gz" > SHA256SUMS
+          for arch in x86_64 aarch64; do
+            file="kiln-$TAG-linux-$arch.tar.gz"
+            grep -Fxq "$file" <(cut -c67- "SHA256SUMS-$arch")
+            cat "SHA256SUMS-$arch" >> SHA256SUMS
+          done
           sha256sum -c SHA256SUMS
       - name: Publish
         env:

@@ -12,6 +12,10 @@ permissions:
 jobs:
   coverage:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: kiln-ci-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,12 +34,19 @@ jobs:
           gem install --no-document bashcov -v 4.0.3
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --require-hashes -r tests/requirements.txt
-          "$RUNNER_TEMP/venv/bin/pip" install coverage==7.18.0
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
-      - name: Check Rust and install coverage tools
+      - id: rust
+        run: echo "version=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        id: coverage-tool
+        with:
+          path: ~/.cargo/bin/cargo-llvm-cov
+          key: llvm-cov-0.9.1-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}
+      - if: steps.coverage-tool.outputs.cache-hit != 'true'
+        run: cargo install cargo-llvm-cov --version 0.9.1 --locked
+      - name: Check Rust
         run: |
           rustup component add llvm-tools-preview rustfmt clippy
-          cargo install cargo-llvm-cov --version 0.9.1 --locked
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Check shell scripts
