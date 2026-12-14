@@ -3,7 +3,8 @@ import QtQuick
 QtObject {
     property url directory
     function t(key) {
-        return /^(confirm\.|vram|ram|held|context|speed|rate|smallDownload|download|updateSize|thirdParty|needs|freeRam|freeVram|busy)/.test(key)
+        if (key === "gpuReason") return key + " %1 %2"
+        return /^(runtimeReason|confirm\.|vram|ram|held|context|speed|rate|smallDownload|download|updateSize|thirdParty|needs|freeRam|freeVram|busy)/.test(key)
             ? key + " %1" : key
     }
 }

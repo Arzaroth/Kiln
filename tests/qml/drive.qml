@@ -122,6 +122,27 @@ Item {
         case 4:
             click("launch")
             check(!widget.opened && Util.launch.join(" ") === "omarchy-agent --local-model alpha", "Pi")
+            widget.toggle()
+            query("list").finish([
+                {kind: "text", id: "mini-cuda", runtime: "cuda", available: false,
+                    reason: "needs 23.3 GiB GPU-addressable memory, this GPU has 16.0"},
+                {kind: "text", id: "mini-gufo", runtime: "gufo", available: false,
+                    reason: "runtime gufo can't run on nvidia-rtx4080-super"}
+            ])
+            query("status").finish({models: {}})
+            break
+        case 5:
+            check(panel.noMatch && panel.actions.length === 0, "read-only catalog")
+            check(panel.facts(panel.current) === "cuda", "runtime name")
+            check(panel.details(panel.current) === "gpuReason 23.3 16.0", "total GPU capacity")
+            panel.activateRequested()
+            panel.deleteRequested()
+            check(!engine.pending && !engine.confirmation, "no model operation")
+            panel.moveRequested(0, 1)
+            check(panel.details(panel.current).includes("nvidia-rtx4080-super"), "runtime reason")
+            panel.textKey("r")
+            refresh()
+            check(!panel.noMatch && panel.ids.includes("alpha") && panel.actions.length > 0, "return to available models")
             console.log("KILN_PASS")
             Qt.quit()
         }

@@ -134,3 +134,29 @@ test("free host RAM never overrides the catalog's hardware restrictions", () => 
     assert.deepEqual(commands(catalog), [])
     assert.deepEqual(commands([...catalog, recipe]), ["omarchy-models", "use", "--detach", recipe.id])
 })
+
+test("no match shows read-only reasons with GPU limits before unsupported runtimes", () => {
+    const rows = offers([unsupported, oversized, {...recipe, kind: "image"}])
+    assert.deepEqual(rows.map(row => row.id), [oversized.id, unsupported.id])
+    assert.equal(rows[0].state, "gpuLimit")
+    assert.equal(rows[0].gpuNeeded, 23.3)
+    assert.equal(rows[0].gpuTotal, 16)
+    assert.equal(rows[1].state, "unsupported")
+    assert.equal(rows[1].device, "nvidia-rtx4080-super")
+    for (const row of rows) {
+        assert.equal(row.actions.length, 0)
+        assert.deepEqual(command(row, "remove"), [])
+    }
+    assert.equal(offers([unsupported, recipe]).length, 1)
+    assert.equal(offers([unsupported], {models: {[recipe.id]: local}}).length, 1)
+    assert.deepEqual(offers([unsupported], null), [])
+    assert.deepEqual(offers([unsupported], {models: {}}, true), [])
+    assert.deepEqual(offers([]), [])
+})
+
+test("unrecognized catalog reasons remain bounded plain text", () => {
+    const [row] = offers([{...unsupported, reason: "a\n" + "b".repeat(500)}])
+    assert.equal(row.state, "incompatible")
+    assert.equal(row.reason.length, 300)
+    assert.ok(row.reason.startsWith("a b"))
+})
