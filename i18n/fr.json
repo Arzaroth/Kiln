@@ -80,6 +80,7 @@
   "confirm.stopService": "Arrêter %1 pour tous les clients ? Les requêtes peuvent échouer ou utiliser un fournisseur de secours.",
   "confirm.removeExternal": "Supprimer %1 d’Ollama ? Les applications qui utilisent ce modèle perdront leur accès.",
   "service.ollama": "Héberge les modèles installés. Déchargez un modèle pour libérer de la mémoire sans arrêter Ollama.",
+  "strataFiles": "Modèle géré par Compose. Suppression indisponible.",
   "service.strata": "Héberge le modèle Strata configuré. Arrêter le service libère sa mémoire GPU.",
   "service.open-webui": "Discutez avec les modèles et les fournisseurs configurés dans votre navigateur.",
   "service.litellm": "Achemine les requêtes des autres applications. Les sessions de code utilisent directement le moteur choisi.",

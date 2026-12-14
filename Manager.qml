@@ -88,7 +88,10 @@ PanelKeyCatcher {
             const budget = []
             if (row.budgetVram) budget.push(labels.t("vram").arg(number(row.budgetVram, 1)))
             if (row.budgetRam) budget.push(labels.t("ram").arg(number(row.budgetRam, 1)))
-            return row.id + (budget.length ? "\n" + labels.t("budget").arg(budget.join(" · ")) : "")
+            const lines = [row.id]
+            if (budget.length) lines.push(labels.t("budget").arg(budget.join(" · ")))
+            if (row.runtime === "strata") lines.push(labels.t("strataFiles"))
+            return lines.join("\n")
         }
         if (row.state === "gpuLimit")
             return labels.t("gpuReason").arg(number(row.gpuNeeded, 1)).arg(number(row.gpuTotal, 1))

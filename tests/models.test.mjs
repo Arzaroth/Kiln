@@ -162,7 +162,7 @@ test("unrecognized catalog reasons remain bounded plain text", () => {
 })
 
 test("managed models and services are distinct from native commands and fallback aliases", () => {
-    const ollama = {id: "ollama/demo:latest", runtime: "ollama", model: "demo:latest", kind: "ollama", loaded: false}
+    const ollama = {id: "ollama/demo:latest", runtime: "ollama", model: "demo:latest", kind: "ollama", loaded: false, actions: ["load", "remove"]}
     const strata = {id: "strata/q", runtime: "strata", model: "q", kind: "strata", loaded: false}
     const service = {id: "ab".repeat(6), running: true, health: "healthy"}
     const data = parse("stack", {

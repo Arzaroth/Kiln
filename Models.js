@@ -219,7 +219,12 @@ function parseStack(data) {
             || m.id !== m.runtime + "/" + m.model || seen.has(m.id)) continue
         seen.add(m.id)
         const actions = ["opencode", "pi"]
-        if (m.kind === "ollama") actions.push(m.loaded ? "unload" : "load", "remove")
+        const supported = Array.isArray(m.actions) ? m.actions : []
+        const memoryAction = m.loaded ? "unload" : "load"
+        if (typeof m.loaded === "boolean" && supported.includes(memoryAction)
+            && (m.kind === "ollama" || (m.kind === "strata" && m.runtime === "strata")))
+            actions.push(memoryAction)
+        if (m.kind === "ollama" && supported.includes("remove")) actions.push("remove")
         models.push({
             id: m.id, external: true, runtime: m.runtime, name: clean(m.label) || m.model,
             budgetRam: amount(m.ram_gib), budgetVram: amount(m.vram_gib),

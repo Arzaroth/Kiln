@@ -158,7 +158,7 @@ Item {
             panel.textKey("r")
             query("stack").finish({
                 models: [{id: "strata/q", runtime: "strata", model: "q", loaded: false, context: 131072, vram_gib: 14, ram_gib: 32},
-                         {id: "ollama/demo:latest", runtime: "ollama", model: "demo:latest", kind: "ollama",
+                         {id: "ollama/demo:latest", runtime: "ollama", model: "demo:latest", kind: "ollama", actions: ["unload", "remove"],
                           loaded: true, quant: "Q4", size: 1073741824, vram: 1024, contention: true}],
                 services: {ollama: {id: "aaaaaaaaaaaa", running: true, health: "healthy"},
                            litellm: {id: "bbbbbbbbbbbb", running: true, health: "healthy"}},
