@@ -3,6 +3,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import subprocess
@@ -122,6 +123,78 @@ class Kiln(unittest.TestCase):
         self.assertIn("CONTEXT: 32k", source)
         self.assertEqual(source.count("nvidia.com/gpu=all"), 2)
         self.assertEqual(self.calls.read_text().count("--no-recreate"), 4)
+
+    def image_fixture(self):
+        self.cli("init")
+        self.env.update(CATALOG="1", IMAGE_TEST="1")
+        for key in ["DOCKER_HOST", "DOCKER_CONTEXT", "COMPOSE_PROJECT_NAME"]:
+            self.env.pop(key, None)
+        self.compose = self.stack / "compose.yaml"
+        self.original = self.compose.read_text()
+        self.image_state = self.root / "image-updates.json"
+        services = {}
+        for index, (name, image) in enumerate(re.findall(r"^  ([a-z-]+):\n    image: (.*)$", self.original, re.M)):
+            services[name] = dict(Service=name, ID=str(index + 1) * 12, Image=image, State="running", Health="healthy")
+        (self.home / "containers").write_text(json.dumps(services))
+        data = json.loads(self.cli("images", "check", MODE="offline"))
+        for name, row in data["offers"].items():
+            self.assertEqual(row["problem"], "unsupportedImage")
+            row.update(problem=None, image=services[name]["Image"], versions=["0.41.0", "0.41.0-cuda13"])
+        self.image_state.write_text(json.dumps(data))
+        return data["offers"]["ollama"]["token"]
+
+    def image_job(self, op="update", name="ollama", tag="0.41.0", **options):
+        state = json.loads(self.cli("images", "status"))
+        token = state["offers" if op == "update" else "rollbacks"][name]["token"]
+        return self.cli("images", op, name, tag, "--apply", "--token", token, **options)
+
+    def test_image_preferences(self):
+        self.assertFalse(json.loads(self.cli("images", "status"))["daily"])
+        self.assertTrue(json.loads(self.cli("images", "daily"))["due"])
+        self.assertFalse(json.loads(self.cli("images", "manual"))["due"])
+        token = self.image_fixture()
+        args = ["images", "skip", "ollama", "0.41.0", "--token"]
+        self.cli(*args, "stale", error=True)
+        self.assertEqual(json.loads(self.cli(*args, token))["skipped"]["ollama"], "0.41.0")
+        self.cli("images", "unskip", "ollama", "wrong", error=True)
+        self.assertFalse(json.loads(self.cli("images", "unskip", "ollama", "0.41.0"))["skipped"])
+        self.cli("images", "update", "ollama", "0.41.0", "--token", token, error=True)
+        self.cli("images", "update", "ollama", "0.41.0", "--apply", "--token", "stale", error=True)
+        self.image_job(tag="0.41.0-cuda13", error=True)
+        self.assertNotIn("image pull", self.calls.read_text())
+
+    def test_image_updates_and_rollbacks(self):
+        self.image_fixture()
+        events = [json.loads(line)["stage"] for line in self.image_job().splitlines()]
+        self.assertEqual(events, ["pullImage", "configureService", "startContainer", "healthCheck", "healthy"])
+        self.assertEqual(self.compose.read_text(), self.original.replace("0.40.21", "0.41.0"))
+        self.assertIsNotNone(self.services()["settings"])
+        self.image_job(name="strata", tag="0.41.0-cuda13")
+        self.image_job("rollback", tag="0.40.21", MODE="retagged", error=True)
+        self.image_job("rollback", tag="0.40.21")
+        self.image_job("rollback", "strata", "0.2.27-cuda13")
+        self.assertEqual(self.compose.read_text(), self.original)
+        self.assertFalse(json.loads(self.cli("images", "status"))["rollbacks"])
+        self.assertEqual(self.calls.read_text().count("image pull"), 2)
+
+    def test_image_recovery(self):
+        self.image_fixture()
+        for mode in ["pull-failed", "drift", "replaced"]:
+            self.image_job(MODE=mode, error=True)
+            self.assertEqual(self.compose.read_text(), self.original)
+        self.assertNotIn("--force-recreate", self.calls.read_text())
+
+    def test_image_failed_health(self):
+        self.image_fixture()
+        self.assertIn("health", self.image_job(MODE="unhealthy", error=True))
+        self.image_job("rollback", tag="0.40.21")
+        self.assertEqual(self.compose.read_text(), self.original)
+
+    def test_image_missing_container(self):
+        self.image_fixture()
+        self.assertIn("recreation", self.image_job(MODE="start-failed", error=True))
+        self.image_job("rollback", tag="0.40.21")
+        self.assertEqual(self.compose.read_text(), self.original)
 
     def test_service_prerequisites(self):
         for env in [dict(MODE="no-compose"), dict(MODE="collision"), dict(DOCKER_HOST="ssh://example"),

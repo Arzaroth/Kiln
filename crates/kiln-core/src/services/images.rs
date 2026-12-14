@@ -405,3 +405,6 @@ pub async fn apply(name: &str, tag: &str, token: &str, rollback: bool) -> Result
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

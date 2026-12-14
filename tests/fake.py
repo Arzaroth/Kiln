@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import hashlib
 import json
 import os
 import re
@@ -55,6 +56,50 @@ def session(options):
         assert post(stream=True) == 200
 
 
+def image_command():
+    folder = home / ".config/kiln/stack"
+    containers = home / "containers"
+    current = json.loads(containers.read_text())
+    source = (folder / "compose.yaml").read_text()
+    versions = dict(re.findall(r"^  ([a-z-]+):\n    image: (.*)$", source, re.M))
+
+    def digest(image):
+        return "sha256:" + hashlib.sha256(image.encode()).hexdigest()
+
+    if args[:2] == ["image", "pull"]:
+        assert len(args) == 4 and args[2] == "--quiet"
+        if mode == "pull-failed":
+            sys.exit(1)
+        if mode == "replaced":
+            current["ollama"]["ID"] = "e" * 12
+            containers.write_text(json.dumps(current))
+    elif args[0] == "image":
+        assert args[1:4] == ["inspect", "--format", "{{.Id}}"]
+        print(digest("different" if mode == "retagged" else args[4]))
+    elif args[0] == "container":
+        assert args[1:4] == ["inspect", "--format", "{{.Image}}"]
+        print(digest(next(item["Image"] for item in current.values() if item["ID"] == args[4])))
+    elif "config" in args:
+        if mode == "drift" and "ollama/ollama:0.41.0" in source:
+            versions["strata"] = "other"
+        emit({"name": "kiln", "services": {k: {"image": v} for k, v in versions.items()}})
+    elif "ps" in args:
+        for item in current.values():
+            if mode == "offline":
+                item["Image"] = "custom"
+            emit(item)
+    else:
+        assert args[7:-1] == ["up", "-d", "--no-deps", "--no-build", "--force-recreate", "--pull", "never"]
+        name = args[-1]
+        if mode == "start-failed":
+            current.pop(name)
+            containers.write_text(json.dumps(current))
+            sys.exit(1)
+        current[name] = dict(Service=name, ID=digest(versions[name])[-12:], Image=versions[name],
+                             Health="unhealthy" if mode == "unhealthy" else "healthy", State="running")
+        containers.write_text(json.dumps(current))
+
+
 if cmd == "nvidia-smi":
     print("4096\n8192")
 elif cmd == "omarchy-models":
@@ -92,6 +137,8 @@ elif cmd == "docker":
             if mode != "legacy":
                 info["DiscoveredDevices"] = devices
             emit(info)
+    elif os.environ.get("IMAGE_TEST"):
+        image_command()
     elif args[0] in ("container", "network", "volume"):
         assert "label=com.docker.compose.project=kiln" in args
         if mode == "collision" and args[0] == "volume":
