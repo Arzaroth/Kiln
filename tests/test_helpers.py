@@ -39,6 +39,16 @@ class Helpers(unittest.TestCase):
             self.assertEqual(connection.request.call_args.args[3]["Authorization"], "Bearer test")
 
     @patch("http.client.HTTPConnection")
+    def test_ollama_does_not_receive_a_strata_key(self, http):
+        http.return_value.getresponse.return_value.read1.return_value = b""
+        wire = runpy.run_path(str(HELPERS / "wire.py"))
+        with patch.dict("os.environ", STRATA_API_KEY="test"):
+            wire["request"]("ollama", "/api/tags", b"", io.BytesIO())
+        self.assertNotIn("Authorization", http.return_value.request.call_args.args[3])
+        with self.assertRaises(KeyError):
+            wire["request"]("1234", "/v1/models", b"", io.BytesIO())
+
+    @patch("http.client.HTTPConnection")
     def test_route(self, http):
         for expected, name in [(0, "demo"), (1, "other")]:
             http.return_value.getresponse.return_value = io.BytesIO(b'{"data":[{"id":"demo"}]}')
