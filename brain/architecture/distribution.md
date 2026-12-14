@@ -2,13 +2,13 @@
 
 ## Release layout
 
-Forgejo mirrors commits and tags to GitHub. For a version tag, CI runs the full test suite and builds separate Linux archives on x86_64 and aarch64. Publishing requires the tag, Cargo workspace version, manifest version and changelog heading to match. The release includes both archives and one SHA256SUMS file.
+Forgejo mirrors commits and tags to GitHub. For a version tag, CI runs the full test suite and builds separate Linux archives on x86_64 and aarch64. Publishing requires the tag, Cargo workspace version, manifest version and changelog heading to match. Each builder runs the CLI suite against its release binary and supplies the checksum of its own archive. The publisher verifies both archives against those checksums and includes one combined SHA256SUMS file.
 
 Each `kiln-vX.Y.Z-linux-ARCH.tar.gz` wraps its files in a directory with the same base name. It contains the executable, manifest, installers, README, licence and the staged widget under `frontends/omarchy/arzaroth.local-models`. Cargo embeds generic templates and the private-network helpers. Private configuration, workloads and weights stay outside the archive.
 
 ## Installation
 
-The checkout keeps the manifest and QML at the root for direct Omarchy Git installs. The script installer builds a checkout with Cargo or takes the packaged executable. It replaces `~/.local/bin/kiln` atomically and records ownership in `~/.local/share/kiln/.kiln-install`. When upgrading from Python it recognizes the old symlink only with a matching path and ownership marker. The old core remains inactive. Private files stay under `~/.config/kiln`.
+The checkout keeps the manifest and QML at the root for direct Omarchy Git installs. The script installer builds a checkout with Cargo or takes the packaged executable. It replaces `~/.local/bin/kiln` atomically and records the executable's SHA256 digest in `~/.local/share/kiln/.kiln-install`. When upgrading from Python it recognizes the old symlink only with a matching path and ownership marker. The old core remains inactive. The installers and self-update share an exclusive lock in the binary directory. If a development build has an empty ownership record, use `kiln --update` first. The installer will only adopt an identical executable in that case. Private files stay under `~/.config/kiln`.
 
 The widget installer stages and validates the module, then asks the shell to rescan and enable it. If activation fails, the installer attempts to restore the previous binary and widget. Downloaded archives must match SHA256SUMS before extraction. Both files come from the same release.
 
@@ -18,7 +18,7 @@ The staging script hashes the manifest, module descriptor, QML, JavaScript and t
 
 The CLI supplies Selvedge with the release repository, platform names, binary and Omarchy payload. `kiln list --json` reads the cached status locally. Clicking the version or pressing **u** calls `kiln --check-update` to check GitHub for a matching platform archive. A successful check with no published build returns a null latest version. A failed request reports an error.
 
-`kiln --update` uses Selvedge to replace the executable and refresh an installed widget. A CLI-only install stays CLI-only. Kiln checks the resulting widget version before asking Omarchy to rescan. If the binary updated but the widget failed, rerun the installer. Self-update refuses Git checkouts, symlinked widgets, unmarked plugin directories and externally owned packages. Use the original installation method in those cases.
+`kiln --update` uses Selvedge to replace the executable and refresh an installed widget. A CLI-only install stays CLI-only. After replacement Kiln refreshes the digest for an installer-managed command. Kiln checks the resulting widget version before asking Omarchy to rescan. If the binary updated but the widget failed, rerun the installer. Self-update refuses Git checkouts, symlinked widgets, unmarked plugin directories and externally owned packages. Use the original installation method in those cases.
 
 ## Sources
 

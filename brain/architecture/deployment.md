@@ -1,6 +1,6 @@
 # Private deployment
 
-Kiln uses the current Docker context. Check it before adoption or a service operation. Only use trusted deployment files. The core installer and plugin installer leave the deployment untouched.
+Kiln uses the current Docker context. Check it before adoption or a service operation. Only use trusted deployment files. Kiln ignores one-off Compose jobs and rejects ambiguous service matches. The core installer and plugin installer leave the deployment untouched.
 
 ## Existing project
 
