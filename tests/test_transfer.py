@@ -45,3 +45,43 @@ class TransferTests(Sandbox):
         with patch("os.read", return_value=b""), patch("os._exit") as stop:
             wire.watch_parent()
             stop.assert_called_with(1)
+
+
+class LocalTransferTests(Sandbox):
+    def test_stream_and_blob_over_http(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from threading import Thread
+        import hashlib
+        seen = []
+
+        class Runtime(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                raw = self.rfile.read(int(self.headers["Content-Length"]))
+                seen.append((self.path, raw))
+                blob = self.path.startswith("/api/blobs/")
+                self.send_response(201 if blob else 200)
+                self.end_headers()
+                if not blob:
+                    self.wfile.write(b'{"total":10,"completed":3}\n{"status":"success"}\n')
+
+        model = self.home / "demo.gguf"
+        model.write_bytes(b"GGUF" + b"x" * 65536)
+        spec = {"kind": "ollama"}
+        with ThreadingHTTPServer(("127.0.0.1", 0), Runtime) as server:
+            spec["port"] = server.server_port
+            thread = Thread(target=server.serve_forever, args=(0.05,), daemon=True)
+            thread.start()
+            try:
+                with patch("sys.stdout", new_callable=io.StringIO):
+                    t.stream(spec, "/api/pull", {"model":"demo", "stream":True})
+                    t.import_gguf(spec, "local", model)
+            finally:
+                server.shutdown()
+                thread.join()
+        digest = "sha256:" + hashlib.sha256(model.read_bytes()).hexdigest()
+        self.assertEqual(seen[0][0], "/api/pull")
+        self.assertEqual(seen[1], ("/api/blobs/" + digest, model.read_bytes()))
+        self.assertEqual(json.loads(seen[2][1])["files"], {"model.gguf":digest})
