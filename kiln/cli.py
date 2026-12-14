@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 
 import yaml
 
-from kiln import clients, config, runtime, stack
+from kiln import acquire, clients, config, runtime, stack
 
 
 def parser():
@@ -19,6 +19,9 @@ def parser():
     version = json.loads((ROOT / "manifest.json").read_text())["version"]
     main.add_argument("--version", action="version", version=f"Kiln {version}")
     commands = main.add_subparsers(dest="command", required=True)
+    catalog = commands.add_parser("catalog", help="find, preview or install a model")
+    catalog.add_argument("operation", choices=["engines", "search", "variants", "preview", "install"])
+    catalog.add_argument("--data", default="{}")
     commands.add_parser("init", help="prepare private Compose files without starting services")
     commands.add_parser("adopt", help="move a trusted Compose deployment into Kiln").add_argument("directory", type=Path)
     commands.add_parser("list", help="show runtimes and installed models").add_argument("--json", action="store_true")
@@ -46,7 +49,9 @@ def parser():
 
 def execute(args):
     action = args.command
-    if action == "init":
+    if action == "catalog":
+        acquire.run(args.operation, json.loads(args.data))
+    elif action == "init":
         print(stack.initialize())
     elif action == "adopt":
         print(stack.adopt(args.directory))
