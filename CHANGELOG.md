@@ -2,8 +2,20 @@
 
 ## [Unreleased]
 
-- Check Docker Hub and GHCR for newer service images. Choose a stable version, skip one or opt in to daily checks in Services.
-- Review a single-service image update, follow startup and health checks, and roll back to the previous local image with confirmation.
+## [1.5.0] - 2026-12-14
+
+Kiln can now check for Docker image updates from the **Services** tab. Updating Kiln itself leaves running services and models alone. For script installations, click the version button or run `kiln --update`.
+
+### Added
+
+- Choose **Check images** or press **i** to check Docker Hub and GHCR for Ollama, Strata, LiteLLM and Open WebUI. Hover over a service's arrow to see the newest matching tag.
+- Browse newer stable tags in the same major version and build variant, skip a release or enable daily checks while the panel is open. Image installation always requires confirmation.
+- Follow the pull, recreation and health check for the selected service. Roll back to its previous local image, even if a failed recreation left the container missing.
+- Run `kiln images check` to refresh versions from the CLI or `kiln images status` to read cached results. See the [image update guide](https://github.com/Arzaroth/Kiln/blob/v1.5.0/brain/features/images.md) for commands and recovery.
+
+### Before updating a service
+
+Back up persistent data. A restart can interrupt clients or trigger cloud fallbacks. Rollback requires the previous image to remain available locally and cannot reverse database migrations.
 
 ## [1.4.0] - 2026-12-14
 
