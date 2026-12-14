@@ -24,7 +24,7 @@ cat > "$temp/bin/mock" <<'MOCK'
 set -eu
 case "${0##*/}" in
     omarchy-plugin-validate) test -f "$1/$(jq -er .entryPoints.barWidget "$1/manifest.json")" ;;
-    omarchy-shell) test "$*" = "shell rescanPlugins" ;;
+    omarchy-shell) test "$*" = "shell rescanPlugins" && echo scan >> "$HOME/scans" ;;
     omarchy-plugin-list) [[ ! -f $HOME/hidden ]] || exit 1; echo '[{"id":"arzaroth.local-models"}]' ;;
     omarchy-plugin-enable) test "$*" = "arzaroth.local-models" && test ! -f "$HOME/refuse" ;;
     omarchy-plugin-remove) test "$*" = "arzaroth.local-models --yes" && touch "$HOME/removed" ;;
@@ -55,7 +55,16 @@ KILN_BIN=/usr/bin/true reject
 touch "$HOME/refuse"
 reject
 [[ ! -e $target && ! -e $HOME/.local/bin/kiln ]]
+[[ $(wc -l < "$HOME/scans") == 2 ]]
 rm "$HOME/refuse"
+(
+    exec 8>>"$HOME/.local/bin/.kiln-update.lock"
+    flock -n 8
+    reject
+    grep -q "installation is running" "$temp/rejected"
+    if scripts/install-core.sh 2>"$temp/locked"; then exit 1; fi
+    grep -q "installation is running" "$temp/locked"
+)
 mkdir -p "$HOME/.local/bin"
 touch "$HOME/.local/bin/kiln"
 reject
@@ -63,7 +72,11 @@ rm "$HOME/.local/bin/kiln"
 mkdir -p "$HOME/.local/share/kiln/core/kiln"
 ln -s "$HOME/.local/share/kiln/core/kiln/cli.py" "$HOME/.local/bin/kiln"
 reject
-touch "$HOME/.local/share/kiln/core/.kiln-install"
+touch "$HOME/.local/share/kiln/core/.kiln-install" "$HOME/refuse"
+reject
+[[ $(readlink "$HOME/.local/bin/kiln") == "$HOME/.local/share/kiln/core/kiln/cli.py" ]]
+[[ -f $HOME/.local/share/kiln/core/.kiln-install && ! -e $HOME/.local/share/kiln/.kiln-install ]]
+rm "$HOME/refuse"
 mkdir -p "$target"
 reject
 reject --uninstall
@@ -95,7 +108,11 @@ cmp "$temp/source/Models.js" "$target/$changed/Models.js"
 touch "$target/previous" "$HOME/refuse"
 printf 'old' >> "$HOME/.local/bin/kiln"
 cp "$HOME/.local/bin/kiln" "$temp/old"
-reject --release
+reject
+grep -q "managed separately" "$temp/rejected"
+sha256sum < "$temp/old" | cut -d' ' -f1 > "$HOME/.local/share/kiln/.kiln-install"
+(umask 077; reject --release)
+[[ $(stat -c %a "$HOME/.local/bin/kiln") == 755 ]]
 [[ -e $target/previous ]]
 cmp "$temp/old" "$HOME/.local/bin/kiln"
 rm "$HOME/refuse"

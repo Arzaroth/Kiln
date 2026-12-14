@@ -1,7 +1,8 @@
 use anyhow::{Result, ensure};
 use selvedge::{Frontend, Project, Restart, VersionSource, state, update};
 use serde_json::{Value, json};
-use std::process::Command;
+use sha2::{Digest, Sha256};
+use std::{fs, path::Path, process::Command};
 
 const OMARCHY: Frontend = Frontend {
     id: "omarchy",
@@ -70,12 +71,28 @@ pub fn status(force: bool) -> Result<Value> {
     }))
 }
 
+fn record_binary(home: &Path, exe: &Path) -> Result<()> {
+    let marker = home.join(".local/share/kiln/.kiln-install");
+    if exe == home.join(".local/bin/kiln") && marker.is_file() && !marker.is_symlink() {
+        let mut hash = Sha256::new();
+        std::io::copy(&mut fs::File::open(exe)?, &mut hash)?;
+        kiln_core::stack::write(&marker, format!("{:x}\n", hash.finalize()))?;
+    }
+    Ok(())
+}
+
 pub fn apply() -> Result<()> {
     if let Some(message) = managed_elsewhere()? {
         anyhow::bail!("{message}")
     }
+    let exe = std::env::current_exe()?;
     let installed = OMARCHY.is_installed();
     let result = update::apply(&KILN, &state::update_cache_file(&KILN))?;
+    if result.version != KILN.version
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        record_binary(Path::new(&home), &exe)?;
+    }
     if needs_rescan(installed, &result)? {
         let rescan = Command::new("omarchy-shell")
             .args(["shell", "rescanPlugins"])

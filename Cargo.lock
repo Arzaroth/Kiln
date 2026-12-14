@@ -1078,6 +1078,7 @@ dependencies = [
  "kiln-core",
  "selvedge",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
 ]

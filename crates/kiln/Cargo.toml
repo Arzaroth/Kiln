@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+sha2 = "0.10"
 anyhow.workspace = true
 kiln-core = { path = "../kiln-core" }
 selvedge = { workspace = true, features = ["self-update"] }

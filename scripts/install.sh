@@ -4,6 +4,8 @@ set -euo pipefail
 id=arzaroth.local-models
 plugins=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins
 target=$plugins/$id
+installed=false
+marker=$HOME/.local/share/kiln/.kiln-install
 self=${BASH_SOURCE[0]:-}
 source_dir=""
 if [[ -n $self ]]; then
@@ -31,8 +33,8 @@ download() {
 
 cleanup() {
     local status=$?
-    if [[ $status != 0 && -f $work/installed ]]; then
-        if [[ -f $work/new-marker ]]; then rm -f "$HOME/.local/share/kiln/.kiln-install"; fi
+    if [[ $status != 0 && $installed == true ]]; then
+        if [[ -f $work/marker ]]; then mv -Tf "$work/marker" "$marker"; else rm -f "$marker"; fi
         local bin=$HOME/.local/bin/kiln
         if [[ -e $work/bin || -L $work/bin ]]; then
             mv -Tf "$work/bin" "$bin"
@@ -46,6 +48,8 @@ cleanup() {
             mv -T "$target" "$work/failed"
         fi
         mv -T "$work/old" "$target" || { echo "Backup kept in $work" >&2; return 1; }
+    fi
+    if [[ $status != 0 && $installed == true ]]; then
         omarchy-shell shell rescanPlugins >/dev/null || true
     fi
     rm -rf "$work"
@@ -64,10 +68,10 @@ install_plugin() {
         mv "$target" "$work/old"
     fi
     local bin=$HOME/.local/bin/kiln
-    if [[ -f $bin || -L $bin ]]; then cp -P "$bin" "$work/bin"; fi
-    if [[ ! -f $HOME/.local/share/kiln/.kiln-install ]]; then touch "$work/new-marker"; fi
+    if [[ -f $bin || -L $bin ]]; then cp -a "$bin" "$work/bin"; fi
+    if [[ -f $marker ]]; then cp -a "$marker" "$work/marker"; fi
     "$source_dir/scripts/install-core.sh"
-    touch "$work/installed"
+    installed=true
     mv -T "$work/new" "$target"
     omarchy-shell shell rescanPlugins >/dev/null
     for ((attempt=0; attempt<40; attempt++)); do
@@ -82,6 +86,9 @@ install_plugin() {
 
 main() {
     if [[ ${1:-} != --version && $# -gt 1 ]]; then fail "Unexpected arguments"; fi
+    mkdir -p "$HOME/.local/bin"
+    exec 9>>"$HOME/.local/bin/.kiln-update.lock"
+    flock -n 9 || fail "Another Kiln installation is running"
     case "${1:-}" in
         --uninstall) check_target; omarchy-plugin-remove "$id" --yes; return ;;
         --help|-h) echo "install.sh [--release | --version X.Y.Z | --uninstall]"; return ;;
