@@ -43,19 +43,21 @@ fn managed_elsewhere() -> Result<Option<String>> {
     Ok(None)
 }
 
+fn checked_status(result: Result<state::UpdateStatus>) -> Result<Option<state::UpdateStatus>> {
+    let target = update::arch_target(&KILN)?;
+    Ok(match result {
+        Ok(status) => Some(status),
+        Err(error) if error.to_string() == format!("no release with a {target} asset found") => {
+            None
+        }
+        Err(error) => return Err(error),
+    })
+}
+
 pub fn status(force: bool) -> Result<Value> {
     let path = state::update_cache_file(&KILN);
     let status = if force {
-        let target = update::arch_target(&KILN)?;
-        match update::check_cached(&KILN, &path, true) {
-            Ok(status) => Some(status),
-            Err(error)
-                if error.to_string() == format!("no release with a {target} asset found") =>
-            {
-                None
-            }
-            Err(error) => return Err(error),
-        }
+        checked_status(update::check_cached(&KILN, &path, true))?
     } else {
         state::read_update_status(&path)
     };
@@ -88,15 +90,22 @@ pub fn apply() -> Result<()> {
     let exe = std::env::current_exe()?;
     let installed = OMARCHY.is_installed();
     let result = update::apply(&KILN, &state::update_cache_file(&KILN))?;
+    finish_update(&exe, installed, result, Command::new("omarchy-shell"))
+}
+
+fn finish_update(
+    exe: &Path,
+    installed: bool,
+    result: update::Applied,
+    mut shell: Command,
+) -> Result<()> {
     if result.version != KILN.version
         && let Some(home) = std::env::var_os("HOME")
     {
-        record_binary(Path::new(&home), &exe)?;
+        record_binary(Path::new(&home), exe)?;
     }
     if needs_rescan(installed, &result)? {
-        let rescan = Command::new("omarchy-shell")
-            .args(["shell", "rescanPlugins"])
-            .status();
+        let rescan = shell.args(["shell", "rescanPlugins"]).status();
         ensure!(
             rescan.is_ok_and(|s| s.success()),
             "Kiln updated. Reload the widget with omarchy-shell shell rescanPlugins."
