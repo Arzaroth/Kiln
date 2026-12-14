@@ -12,6 +12,15 @@ fn cli() -> Command {
         .args_conflicts_with_subcommands(true)
         .arg(arg!(--"check-update" "Check for a new Kiln release").conflicts_with("update"))
         .arg(arg!(--update "Update Kiln and its installed widget"))
+        .subcommand(
+            Command::new("catalog")
+                .about("Find, preview or install a model")
+                .arg(
+                    arg!(<operation>)
+                        .value_parser(["engines", "search", "variants", "preview", "install"]),
+                )
+                .arg(arg!(--data <JSON>).default_value("{}")),
+        )
         .subcommand(Command::new("init").about("Prepare private Compose files"))
         .subcommand(
             Command::new("adopt")
@@ -71,6 +80,7 @@ async fn execute(action: &str, args: &ArgMatches) -> Result<i32> {
     };
     let get = |key: &str| optional(key).unwrap();
     match action {
+        "catalog" => kiln_core::acquire::run(get("operation"), get("data")).await?,
         "init" => println!("{}", stack::initialize()?.display()),
         "adopt" => println!(
             "{}",

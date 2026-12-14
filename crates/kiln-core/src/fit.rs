@@ -1,0 +1,127 @@
+use crate::stack::output;
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{fs, io::Read, path::Path};
+use tokio::process::Command;
+
+pub const GIB: f64 = 1073741824.;
+
+pub async fn capacity(kind: &str, container: Option<&str>) -> Result<Value> {
+    let memory = fs::read_to_string("/proc/meminfo")?;
+    let ram = memory
+        .lines()
+        .find(|line| line.starts_with("MemAvailable:"))
+        .and_then(|line| line.split_whitespace().nth(1))
+        .context("Missing system memory")?
+        .parse::<u64>()? as f64
+        / 1048576.;
+    let cards = output(
+        Command::new("nvidia-smi")
+            .args(["--query-gpu=memory.free", "--format=csv,noheader,nounits"]),
+        &[],
+        10,
+    )
+    .await
+    .unwrap_or_default();
+    let gpu = cards
+        .lines()
+        .filter_map(|s| s.trim().parse::<u64>().ok())
+        .max()
+        .map(|n| n as f64 / 1024.);
+    let mut disk = None;
+    if let Some(id) = container {
+        let path = if kind == "strata" {
+            "/data"
+        } else {
+            "/root/.ollama"
+        };
+        if let Ok(stats) = output(
+            Command::new("docker").args(["exec", id, "df", "-Pk", path]),
+            &[],
+            10,
+        )
+        .await
+        {
+            disk = stats
+                .lines()
+                .last()
+                .and_then(|s| s.split_whitespace().rev().nth(2))
+                .and_then(|s| s.parse::<u64>().ok())
+                .map(|n| n as f64 / 1048576.);
+        }
+    }
+    Ok(json!({"ram":ram,"gpu":gpu,"disk":disk}))
+}
+
+pub fn dimensions(field: impl Fn(&str) -> u64) -> Value {
+    let heads = field("attention.head_count");
+    let dim = field("embedding_length").checked_div(heads).unwrap_or(0);
+    let width = |key| {
+        (match field(key) {
+            0 => dim,
+            n => n,
+        }) as f64
+    };
+    let rate = 2.
+        * field("block_count") as f64
+        * field("attention.head_count_kv") as f64
+        * (width("attention.key_length") + width("attention.value_length"));
+    json!({"kv":rate,"limit":field("context_length")})
+}
+
+pub fn gguf(path: &Path) -> Result<Value> {
+    let mut header = vec![];
+    fs::File::open(path)?
+        .take(2 << 20)
+        .read_to_end(&mut header)?;
+    ensure!(header.starts_with(b"GGUF"), "Expected a GGUF model file");
+    Ok(dimensions(|name| {
+        let key = format!(".{name}\x04\0\0\0");
+        header
+            .windows(key.len())
+            .position(|w| w == key.as_bytes())
+            .map(|i| i + key.len())
+            .and_then(|i| header.get(i..i + 4))
+            .map(|b| u32::from_le_bytes(b.try_into().unwrap()) as u64)
+            .unwrap_or(0)
+    }))
+}
+
+pub fn estimate(item: &Value, context: u64, free: Value) -> Value {
+    let size = item["size"].as_f64().unwrap_or_default();
+    let disk = item["disk"].as_f64().unwrap_or(size);
+    let weights = item["weights"].as_f64().unwrap_or(size);
+    let measured = item["kv"].as_f64().filter(|n| *n > 0.);
+    let fallback = if weights <= 6. {
+        128.
+    } else if weights <= 20. {
+        256.
+    } else {
+        512.
+    };
+    let rate = measured.or_else(|| (weights > 0.).then_some(fallback * 1024.));
+    let cache = rate.map(|n| n * context as f64 / GIB);
+    let need = cache
+        .filter(|_| weights > 0.)
+        .map(|n| weights * 1.08 + n + 0.75);
+    let gpu = free["gpu"].as_f64().unwrap_or_default();
+    let verdict = if disk > 0. && free["disk"].as_f64().is_some_and(|n| n < disk + 0.5) {
+        "diskLow"
+    } else if item["limit"].as_u64().is_some_and(|n| n > 0 && context > n) {
+        "contextHigh"
+    } else {
+        match need {
+            None => "unknownFit",
+            Some(n) if gpu >= n => "gpuFit",
+            Some(n) if free["ram"].as_f64().unwrap_or_default() + gpu >= n + 2. => {
+                if gpu > 0. {
+                    "splitFit"
+                } else {
+                    "ramFit"
+                }
+            }
+            _ => "memoryLow",
+        }
+    };
+    json!({"free":free,"cache":cache,"need":need,"heuristic":measured.is_none(),"size":size,"disk":disk,"verdict":verdict,"limit":item["limit"],"quant":item["quant"]})
+}
