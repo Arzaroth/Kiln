@@ -1,0 +1,304 @@
+use crate::{
+    config,
+    stack::{self, GPU, Services, output},
+    wire::{query, transfer},
+};
+use anyhow::{Context, Result, bail, ensure};
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, fs, path::Path, sync::LazyLock};
+use tokio::process::Command;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Endpoint {
+    pub kind: String,
+    #[serde(default)]
+    pub port: u16,
+    pub key_env: Option<String>,
+    pub context: Option<u64>,
+    #[serde(skip_deserializing)]
+    pub container: Option<String>,
+    #[serde(skip_deserializing)]
+    pub service: Option<String>,
+}
+
+pub fn profiles() -> Result<Value> {
+    let p = config()?.join("profiles.json");
+    Ok(if p.exists() {
+        serde_json::from_slice(&fs::read(p)?)?
+    } else {
+        json!({})
+    })
+}
+
+pub fn endpoints(current: &Services) -> Result<BTreeMap<String, Endpoint>> {
+    let file = config()?.join("endpoints.json");
+    let mut result: BTreeMap<String, Endpoint> = if file.exists() {
+        serde_json::from_slice(&fs::read(file)?)?
+    } else {
+        BTreeMap::new()
+    };
+    let name_pattern = Regex::new("^[a-z][a-z0-9-]{0,30}$")?;
+    for (name, spec) in &result {
+        ensure!(
+            name_pattern.is_match(name)
+                && !matches!(name.as_str(), "service" | "omarchy" | "ollama" | "strata")
+                && matches!(
+                    spec.kind.as_str(),
+                    "ollama" | "llama.cpp" | "lmstudio" | "openai"
+                )
+                && spec.port > 0,
+            "Invalid endpoint in endpoints.json"
+        );
+    }
+    if let Some(router) = current.get("litellm").filter(|s| s.running) {
+        for name in GPU {
+            if let Some(service) = current.get(name).filter(|s| s.running) {
+                result.insert(
+                    name.into(),
+                    Endpoint {
+                        kind: name.into(),
+                        port: 0,
+                        key_env: None,
+                        context: None,
+                        container: Some(router.id.clone()),
+                        service: Some(service.id.clone()),
+                    },
+                );
+            }
+        }
+    }
+    Ok(result)
+}
+
+pub fn local_name(model: &str) -> bool {
+    static MODEL: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_./:+-]{0,199}$").unwrap());
+    let lower = model.to_ascii_lowercase();
+    MODEL.is_match(model)
+        && !model.contains("..")
+        && !lower.ends_with(":cloud")
+        && !lower.ends_with("-cloud")
+}
+
+pub async fn discover(name: &str, spec: &Endpoint) -> Result<Vec<Value>> {
+    let mut rows = vec![];
+    match spec.kind.as_str() {
+        "strata" => {
+            let raw = output(
+                Command::new("docker").args([
+                    "exec",
+                    spec.service
+                        .as_deref()
+                        .context("Missing Strata container")?,
+                    "strata",
+                    "status",
+                    "--json",
+                ]),
+                &[],
+                12,
+            )
+            .await?;
+            let data: Value = serde_json::from_str(&raw)?;
+            let info = &data["snapshot"]["model"];
+            ensure!(info["id"].is_string(), "Strata not ready");
+            rows.push(
+                json!({"model":info["id"],"loaded":info["loaded"],"context":info["context"]}),
+            );
+        }
+        "ollama" => {
+            let live = query(spec, "/api/ps", None).await?;
+            let models = live["models"].as_array().context("Missing active models")?;
+            let tags = query(spec, "/api/tags", None).await?;
+            for item in tags["models"].as_array().context("Missing tags")? {
+                if ["remote_host", "remote_model"]
+                    .iter()
+                    .any(|k| item[*k].as_str().is_some_and(|s| !s.is_empty()))
+                {
+                    continue;
+                }
+                let active = models.iter().find(|m| m["name"] == item["name"]);
+                let info = active.unwrap_or(&Value::Null);
+                rows.push(json!({"model":item["name"],"loaded":active.is_some(),"size":item["size"],"quant":item["details"]["quantization_level"],"context":info["context_length"],"vram":info["size_vram"]}));
+            }
+        }
+        _ => {
+            let data = query(spec, "/v1/models", None).await?;
+            for item in data["data"].as_array().context("Missing model list")? {
+                rows.push(json!({"model":item["id"],"loaded":null,"context":spec.context}));
+            }
+        }
+    }
+    let presets = profiles()?;
+    rows.retain(|row| row["model"].as_str().is_some_and(local_name));
+    for row in &mut rows {
+        let id = format!("{name}/{}", row["model"].as_str().unwrap());
+        let profile = &presets[&id];
+        let mut actions = vec!["opencode", "pi"];
+        if GPU.contains(&spec.kind.as_str())
+            && let Some(loaded) = row["loaded"].as_bool()
+        {
+            actions.push(if loaded { "unload" } else { "load" });
+        }
+        if spec.kind == "ollama" {
+            actions.push("remove");
+        }
+        if row["context"].is_null() {
+            row["context"] = profile["context"].clone();
+        }
+        for field in ["label", "ram_gib", "vram_gib"] {
+            row[field] = profile[field].clone();
+        }
+        row["id"] = json!(id);
+        row["kind"] = json!(spec.kind);
+        row["runtime"] = json!(name);
+        row["actions"] = json!(actions);
+    }
+    Ok(rows)
+}
+
+pub async fn inventory() -> Result<Value> {
+    let current = stack::services().await?;
+    let specs = endpoints(&current)?;
+    let mut rows = vec![];
+    let mut errors: Vec<String> = GPU
+        .into_iter()
+        .filter(|n| current.get(*n).is_some_and(|s| s.running) && !specs.contains_key(*n))
+        .map(str::to_string)
+        .collect();
+    let mut tasks = tokio::task::JoinSet::new();
+    for (name, spec) in specs {
+        tasks.spawn(async move {
+            let result = discover(&name, &spec).await;
+            (name, result)
+        });
+    }
+    while let Some(task) = tasks.join_next().await {
+        let (name, result) = task?;
+        match result {
+            Ok(items) => rows.extend(items),
+            Err(_) => errors.push(name),
+        }
+    }
+    rows.sort_by(|a, b| a["runtime"].as_str().cmp(&b["runtime"].as_str()));
+    errors.sort();
+    let loaded: Vec<_> = rows
+        .iter()
+        .filter(|r| r["loaded"] == true)
+        .map(|r| r["runtime"].clone())
+        .collect();
+    for row in &mut rows {
+        row["contention"] = json!(loaded.iter().any(|n| n != &row["runtime"]));
+    }
+    Ok(json!({"models":rows,"services":current,"errors":errors,"routes":stack::routes()?}))
+}
+
+pub async fn target(identity: &str, action: &str) -> Result<(Endpoint, Value)> {
+    let (source, model) = identity.split_once('/').context("Expected RUNTIME/MODEL")?;
+    ensure!(local_name(model), "Unknown model");
+    let spec = endpoints(&stack::services().await?)?
+        .remove(source)
+        .context("Unknown runtime")?;
+    if matches!(action, "pull" | "create") && spec.kind == "ollama" {
+        return Ok((spec, json!({"model":model})));
+    }
+    let item = discover(source, &spec)
+        .await?
+        .into_iter()
+        .find(|item| {
+            item["id"] == identity
+                && item["actions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|a| a == action)
+        })
+        .context("Model unavailable or action no longer allowed")?;
+    Ok((spec, item))
+}
+
+pub async fn create(
+    spec: &Endpoint,
+    model: &str,
+    path: &Path,
+    quantize: Option<&str>,
+) -> Result<()> {
+    let id = spec
+        .service
+        .as_deref()
+        .context("Creation requires a Compose Ollama service")?;
+    let script = r#"set -eu
+file=$(mktemp)
+trap 'rm -f "$file"' EXIT
+cat > "$file"
+ollama create "$@" -f "$file""#;
+    let mut cmd = Command::new("docker");
+    cmd.args(["exec", "-i", id, "sh", "-c", script, "kiln", model]);
+    if let Some(q) = quantize {
+        cmd.args(["--quantize", q]);
+    }
+    output(&mut cmd, &fs::read(path)?, 3600).await?;
+    Ok(())
+}
+
+pub async fn manage(
+    action: &str,
+    identity: &str,
+    file: Option<&Path>,
+    quantize: Option<&str>,
+) -> Result<()> {
+    let (spec, item) = target(identity, action).await?;
+    let model = item["model"].as_str().unwrap();
+    if spec.kind == "strata" {
+        ensure!(
+            matches!(action, "load" | "unload"),
+            "Unsupported Strata operation"
+        );
+        let reply = query(
+            &spec,
+            &format!("/v1/{action}"),
+            Some(json!({"model":model})),
+        )
+        .await?;
+        ensure!(
+            reply["model"] == model && reply["loaded"] == (action == "load"),
+            "Strata did not confirm the requested model state"
+        );
+        return Ok(());
+    }
+    match action {
+        "create" => {
+            let preset = profiles()?;
+            let fallback = preset[identity]["modelfile"]
+                .as_str()
+                .filter(|f| f.starts_with("Modelfile") && !f.contains('/'));
+            let path = match file {
+                Some(p) => p.to_owned(),
+                None => config()?
+                    .join("models")
+                    .join(fallback.context("Provide a Modelfile")?),
+            };
+            create(&spec, model, &path, quantize).await?;
+        }
+        "pull" => transfer(&spec, model, None, false).await?,
+        "remove" => {
+            query(&spec, "/api/delete", Some(json!({"model":model}))).await?;
+        }
+        "load" | "unload" => {
+            let keep = if action == "load" {
+                json!("10m")
+            } else {
+                json!(0)
+            };
+            query(
+                &spec,
+                "/api/generate",
+                Some(json!({"model":model,"keep_alive":keep,"stream":false})),
+            )
+            .await?;
+        }
+        _ => bail!("Unknown model action"),
+    }
+    Ok(())
+}
