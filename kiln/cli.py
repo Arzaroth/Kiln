@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import yaml
+
+from kiln import clients, config, runtime, stack
+
+
+def parser():
+    main = argparse.ArgumentParser(prog="kiln", description="Manage local AI runtimes and coding sessions")
+    commands = main.add_subparsers(dest="command", required=True)
+    commands.add_parser("adopt", help="move a trusted Compose deployment into Kiln").add_argument("directory", type=Path)
+    commands.add_parser("list", help="show runtimes and installed models").add_argument("--json", action="store_true")
+    commands.add_parser("routes", help="show LiteLLM aliases and fallbacks")
+    commands.add_parser("webui", help="open the published Open WebUI address")
+    commands.add_parser("gaming", help="pause GPU services or restore them").add_argument("mode", choices=["on", "off"])
+    commands.add_parser("switch", help="give one runtime exclusive use of the GPU").add_argument("service", choices=["ollama", "strata"])
+    for action in ("start", "stop", "deploy", "update"):
+        command = commands.add_parser(action)
+        command.add_argument("service", choices=stack.SERVICES)
+        if action in ("deploy", "update"):
+            command.add_argument("--apply", required=True, action="store_true")
+    for action in ("opencode", "pi", "load", "unload", "pull", "remove", "create"):
+        command = commands.add_parser(action)
+        command.add_argument("model", metavar="RUNTIME/MODEL")
+        if action == "remove":
+            command.add_argument("--yes", required=True, action="store_true")
+        if action == "create":
+            command.add_argument("file", type=Path)
+            command.add_argument("--quantize")
+    return main
+
+
+def execute(args):
+    action = args.command
+    if action == "adopt":
+        print(stack.adopt(args.directory))
+    elif action == "list":
+        inventory = runtime.inventory()
+        if args.json:
+            print(json.dumps(inventory))
+        else:
+            for name, service in inventory["services"].items():
+                print(name, service["health"])
+            for item in inventory["models"]:
+                print(item["id"], {True: "loaded", False: "idle", None: "available"}[item["loaded"]])
+            for name in inventory["errors"]:
+                print(name, "unreachable", file=sys.stderr)
+    elif action == "routes":
+        print(json.dumps(stack.routes(), indent=2))
+    elif action in ("opencode", "pi"):
+        return clients.launch(action, args.model)
+    elif action in ("deploy", "update"):
+        directory = config() / "stack"
+        stack.manifest(directory)
+        pull = "always" if action == "update" else "missing"
+        stack.compose(directory, "up", "-d", "--pull", pull, "--no-deps", args.service, timeout=3600)
+    elif action in ("gaming", "start", "stop", "switch", "webui"):
+        current = stack.services()
+        if action == "gaming":
+            stack.gaming(args.mode, current)
+        elif action == "switch":
+            other = "ollama" if args.service == "strata" else "strata"
+            if args.service not in current:
+                raise stack.Error("Target is not deployed")
+            if current.get(other, {}).get("running"):
+                stack.control("stop", other, current)
+            if not current[args.service]["running"]:
+                stack.control("start", args.service, current)
+        elif action == "webui":
+            if not current.get("open-webui", {}).get("url"):
+                raise stack.Error("No published WebUI address")
+            return subprocess.call(["xdg-open", current["open-webui"]["url"]])
+        else:
+            stack.control(action, args.service, current)
+    else:
+        runtime.manage(action, args.model, getattr(args, "file", None), getattr(args, "quantize", None))
+    return 0
+
+
+def main(argv=None):
+    try:
+        return execute(parser().parse_args(argv))
+    except stack.Error as error:
+        print(f"Kiln: {error}", file=sys.stderr)
+    except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError):
+        print("Kiln: check deployment files, runtime responses and installed commands", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
