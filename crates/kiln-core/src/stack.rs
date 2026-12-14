@@ -64,11 +64,19 @@ pub async fn output(cmd: &mut Command, input: &[u8], seconds: u64) -> Result<Str
         .context("Command timed out")?
 }
 
-pub(crate) struct Docker;
+#[derive(Default, Serialize)]
+pub(crate) struct Docker(pub Option<String>);
 
 impl Docker {
     pub fn command(&self) -> Command {
-        Command::new("docker")
+        let mut command = Command::new("docker");
+        if let Some(host) = &self.0 {
+            command
+                .env("DOCKER_HOST", host)
+                .env_remove("DOCKER_CONTEXT")
+                .env("COMPOSE_REMOVE_ORPHANS", "false");
+        }
+        command
     }
 
     pub async fn compose(&self, dir: &Path, args: &[&str], seconds: u64) -> Result<String> {
@@ -181,15 +189,15 @@ impl Docker {
 }
 
 pub async fn compose(dir: &Path, args: &[&str], seconds: u64) -> Result<String> {
-    Docker.compose(dir, args, seconds).await
+    Docker::default().compose(dir, args, seconds).await
 }
 
 pub async fn manifest(dir: &Path) -> Result<Value> {
-    Docker.manifest(dir).await
+    Docker::default().manifest(dir).await
 }
 
 pub async fn services() -> Result<Services> {
-    Docker.services().await
+    Docker::default().services().await
 }
 
 pub(crate) fn install_lock() -> Result<fs::File> {

@@ -1,10 +1,10 @@
+use crate::stack::Docker;
 use crate::{config, fit, stack};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{env, fs, path::Path};
-use tokio::process::Command;
 
 #[derive(Serialize)]
 struct Settings {
@@ -50,41 +50,65 @@ impl Settings {
     }
 }
 
-async fn docker(args: &[&str]) -> Result<String> {
-    stack::output(Command::new("docker").args(args), &[], 6).await
+#[derive(Default, Serialize)]
+struct Daemon {
+    docker: Docker,
+    id: String,
 }
 
-async fn local_daemon() -> Result<String> {
+impl Docker {
+    async fn query(&self, args: &[&str]) -> Result<String> {
+        stack::output(self.command().args(args), &[], 6).await
+    }
+
+    async fn id(&self) -> Result<String> {
+        let id = self.query(&["info", "--format", "{{.ID}}"]).await?;
+        ensure!(!id.trim().is_empty(), "Docker unavailable");
+        Ok(id)
+    }
+}
+
+async fn local_daemon() -> Result<Daemon> {
     let host = match (env::var("DOCKER_CONTEXT"), env::var("DOCKER_HOST")) {
         (Err(_), Ok(host)) if !host.is_empty() => host,
         _ => {
-            docker(&[
-                "context",
-                "inspect",
-                "--format",
-                "{{.Endpoints.docker.Host}}",
-            ])
-            .await?
+            Docker::default()
+                .query(&[
+                    "context",
+                    "inspect",
+                    "--format",
+                    "{{.Endpoints.docker.Host}}",
+                ])
+                .await?
         }
     };
     ensure!(host.starts_with("unix://"), "Select a local Docker context");
-    let id = docker(&["info", "--format", "{{.ID}}"]).await?;
-    ensure!(!id.trim().is_empty(), "Docker unavailable");
-    Ok(id)
+    let docker = Docker(Some(host.trim().into()));
+    let id = docker.id().await?;
+    Ok(Daemon { docker, id })
 }
 
-async fn inspect(fresh: bool) -> Result<(String, bool)> {
-    docker(&["compose", "version"])
-        .await
-        .context("Install Docker with Compose v2")?;
-    let id = local_daemon()
+#[derive(Deserialize)]
+struct Device {
+    #[serde(rename = "ID")]
+    id: String,
+}
+
+async fn inspect(fresh: bool, project: Option<&str>) -> Result<(Daemon, bool)> {
+    ensure!(
+        env::var("COMPOSE_PROJECT_NAME")
+            .map_or(true, |v| v.is_empty() || Some(v.as_str()) == project),
+        "Unset COMPOSE_PROJECT_NAME before deploying this project"
+    );
+    let daemon = local_daemon()
         .await
         .context("Check local Docker access and context")?;
+    let docker = &daemon.docker;
+    docker
+        .query(&["compose", "version"])
+        .await
+        .context("Install Docker with Compose v2")?;
     if fresh {
-        ensure!(
-            env::var("COMPOSE_PROJECT_NAME").map_or(true, |v| v.is_empty() || v == "kiln"),
-            "Unset COMPOSE_PROJECT_NAME before creating the Kiln project"
-        );
         for resource in ["container", "network", "volume"] {
             let mut args = vec![
                 resource,
@@ -97,24 +121,30 @@ async fn inspect(fresh: bool) -> Result<(String, bool)> {
                 args.push("-a")
             }
             ensure!(
-                docker(&args).await?.trim().is_empty(),
+                docker.query(&args).await?.trim().is_empty(),
                 "Docker project kiln already exists. Review it before initializing."
             );
         }
     }
-    let devices = docker(&["info", "--format", "{{json .DiscoveredDevices}}"])
+    let diagnostic = "Cannot check GPU devices. Check Docker access and CDI support.";
+    let devices = docker
+        .query(&[
+            "info",
+            "--format",
+            "{{if .DiscoveredDevices}}{{json .DiscoveredDevices}}{{else}}[]{{end}}",
+        ])
         .await
-        .unwrap_or_default();
-    let nvidia = serde_json::from_str::<Vec<Value>>(&devices)
-        .unwrap_or_default()
+        .context(diagnostic)?;
+    let nvidia = serde_json::from_str::<Vec<Device>>(&devices)
+        .context(diagnostic)?
         .iter()
-        .any(|d| d["ID"] == "nvidia.com/gpu=all");
-    Ok((id, nvidia))
+        .any(|d| d.id == "nvidia.com/gpu=all");
+    Ok((daemon, nvidia))
 }
 
 struct Catalog {
     source: String,
-    daemon: String,
+    daemon: Daemon,
     summary: Value,
     digest: String,
     router: Option<String>,
@@ -137,20 +167,26 @@ fn fingerprint(dir: &Path, manifest: &Value, source: &str) -> Result<String> {
 async fn catalog() -> Result<Catalog> {
     let dir = config()?.join("stack");
     let fresh = !dir.try_exists()?;
-    let (machine, capacity) = tokio::join!(inspect(fresh), fit::capacity("ollama", None));
-    let capacity = capacity?;
-    let problem = machine.as_ref().err().map(ToString::to_string);
-    let (daemon, nvidia) = machine.unwrap_or_default();
     let source = if fresh {
         stack::TEMPLATE.to_owned()
     } else {
         fs::read_to_string(dir.join("compose.yaml")).context("Check stack/compose.yaml")?
     };
+    let template = stack::yaml(&source)?;
+    let project = template["name"].as_str();
+    let (machine, capacity) = tokio::join!(inspect(fresh, project), fit::capacity("ollama", None));
+    let capacity = capacity?;
+    let problem = machine.as_ref().err().map(ToString::to_string);
+    let (daemon, nvidia) = machine.unwrap_or_default();
     let settings = Settings::read(&source);
     let (manifest, current) = if fresh || problem.is_some() {
-        (stack::yaml(&source)?, stack::Services::new())
+        (template, stack::Services::new())
     } else {
-        (stack::manifest(&dir).await?, stack::services().await?)
+        let manifest = daemon.docker.manifest(&dir).await?;
+        if let (Some(expected), Some(actual)) = (project, manifest["name"].as_str()) {
+            ensure!(expected == actual, "Compose project name changed");
+        }
+        (manifest, daemon.docker.services().await?)
     };
     let definitions = &manifest["services"];
     let mut rows = vec![];
@@ -256,13 +292,16 @@ fn report(service: &str, stage: &str) {
 
 async fn verify(
     dir: &Path,
-    daemon: &str,
+    daemon: &Daemon,
     digest: &str,
     name: &str,
     router: Option<&str>,
 ) -> Result<()> {
-    ensure!(local_daemon().await? == daemon, "Docker daemon changed");
-    let manifest = stack::manifest(dir).await?;
+    ensure!(
+        daemon.docker.id().await? == daemon.id,
+        "Docker daemon changed"
+    );
+    let manifest = daemon.docker.manifest(dir).await?;
     ensure!(
         fingerprint(
             dir,
@@ -271,7 +310,7 @@ async fn verify(
         )? == digest,
         "Compose configuration changed"
     );
-    let current = stack::services().await?;
+    let current = daemon.docker.services().await?;
     if let Some(id) = router {
         ensure!(
             current.get("litellm").is_some_and(|s| s.id == id
@@ -286,42 +325,46 @@ async fn verify(
 
 async fn deploy(
     dir: &Path,
-    daemon: &str,
+    daemon: &Daemon,
     digest: &str,
     name: &str,
     router: Option<&str>,
 ) -> Result<String> {
     verify(dir, daemon, digest, name, router).await?;
     report(name, "pullImage");
-    stack::compose(dir, &["pull", "--quiet", "--policy", "missing", name], 3600)
+    daemon
+        .docker
+        .compose(dir, &["pull", "--quiet", "--policy", "missing", name], 3600)
         .await
         .with_context(|| {
             format!("Cannot pull the {name} image. Check Docker access and disk space.")
         })?;
     verify(dir, daemon, digest, name, router).await?;
     report(name, "startContainer");
-    stack::compose(
-        dir,
-        &[
-            "up",
-            "-d",
-            "--no-deps",
-            "--no-build",
-            "--no-recreate",
-            "--pull",
-            "never",
-            name,
-        ],
-        300,
-    )
-    .await
-    .with_context(|| format!("Cannot start {name}. Check Docker ports and devices."))?;
+    daemon
+        .docker
+        .compose(
+            dir,
+            &[
+                "up",
+                "-d",
+                "--no-deps",
+                "--no-build",
+                "--no-recreate",
+                "--pull",
+                "never",
+                name,
+            ],
+            300,
+        )
+        .await
+        .with_context(|| format!("Cannot start {name}. Check Docker ports and devices."))?;
     report(name, "healthCheck");
     let limit = if name == "strata" { 1800 } else { 180 };
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(limit);
     let mut identity = None;
     loop {
-        let services = stack::services().await?;
+        let services = daemon.docker.services().await?;
         let entry = services.get(name).context("Container disappeared")?;
         ensure!(
             identity.get_or_insert_with(|| entry.id.clone()) == &entry.id,
@@ -372,7 +415,7 @@ pub async fn install(data: &str) -> Result<()> {
         stack::write(&dir.join("compose.yaml.kiln-backup"), &catalog.source)?;
         stack::write(&path, &source)?;
     }
-    let manifest = stack::manifest(&dir).await?;
+    let manifest = catalog.daemon.docker.manifest(&dir).await?;
     let digest = fingerprint(&dir, &manifest, &source)?;
     if summary["fresh"] == false && source == catalog.source {
         ensure!(digest == catalog.digest, "Compose configuration changed");
