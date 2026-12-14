@@ -14,7 +14,7 @@ To reverse adoption, verify each original link still points to the corresponding
 
 ## Service catalog
 
-Install Docker and Compose v2 with access to a local Unix socket. Select **+ Add service** or press **s** even if the Services tab has never appeared. The catalog checks the Docker daemon, Compose, host RAM and available NVIDIA VRAM. It also checks whether Docker advertises the NVIDIA CDI device. A GPU visible to the host may still be inaccessible to containers. If the device query fails, check `docker info` and CDI support, then retry.
+Install Docker and Compose v2 with access to a local Unix socket. Select **+ Add service** or press **s** even if the Services tab has never appeared. The catalog checks the Docker daemon, Compose, host RAM and available NVIDIA VRAM. It also checks whether Docker advertises the NVIDIA CDI device. A GPU visible to the host may still be inaccessible to containers. Older Docker versions without device reporting can still deploy CPU services. If the stack specifies NVIDIA, choose CPU explicitly to switch. If the device query fails, check `docker info` and CDI support, then retry.
 
 Setup uses the reviewed local Docker socket through startup and health checks. Clear a conflicting `COMPOSE_PROJECT_NAME` before using the catalog. If the daemon, resolved project, credentials or routes change while you are reviewing a service, refresh the catalog and review the new settings.
 
