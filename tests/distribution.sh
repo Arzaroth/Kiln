@@ -42,6 +42,13 @@ reject() {
     fi
 }
 
+cat > "$temp/bin/cargo" <<'MOCK'
+#!/usr/bin/env bash
+echo '{"reason":"build-finished"}'
+echo '{"reason":"compiler-artifact","target":{"name":"kiln"},"executable":"/other/target/kiln"}'
+MOCK
+chmod +x "$temp/bin/cargo"
+[[ $(KILN_BIN="" scripts/build.sh) == /other/target/kiln ]]
 scripts/package.sh "$release"
 scripts/package.sh "$temp/second"
 cmp "$release/SHA256SUMS" "$temp/second/SHA256SUMS"
@@ -98,6 +105,13 @@ tar -xzf "$release/$name.tar.gz" -C "$temp"
 payload=$temp/$name/frontends/omarchy/$id
 cmp "$payload/$ui/Models.js" Models.js
 [[ -x $temp/$name/kiln && -f $payload/.kiln-install ]]
+[[ $("$temp/$name/scripts/build.sh") == "$temp/$name/kiln" ]]
+"$temp/$name/scripts/stage-widget.sh" "$temp/widget"
+diff -r "$payload" "$temp/widget"
+marker=$HOME/.local/share/kiln/.kiln-install
+: > "$marker"
+scripts/install-core.sh
+[[ $(<"$marker") == "$(sha256sum < "$HOME/.local/bin/kiln" | cut -d' ' -f1)" ]]
 mkdir "$temp/source"
 cp -R scripts manifest.json qmldir ./*.qml ./*.js i18n LICENSE "$temp/source/"
 printf '\n' >> "$temp/source/Models.js"
@@ -110,6 +124,10 @@ printf 'old' >> "$HOME/.local/bin/kiln"
 cp "$HOME/.local/bin/kiln" "$temp/old"
 reject
 grep -q "managed separately" "$temp/rejected"
+: > "$marker"
+reject
+grep -q "Unverified Kiln installation" "$temp/rejected"
+cmp "$temp/old" "$HOME/.local/bin/kiln"
 sha256sum < "$temp/old" | cut -d' ' -f1 > "$HOME/.local/share/kiln/.kiln-install"
 (umask 077; reject --release)
 [[ $(stat -c %a "$HOME/.local/bin/kiln") == 755 ]]
