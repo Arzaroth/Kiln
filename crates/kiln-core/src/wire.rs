@@ -3,33 +3,20 @@ use anyhow::{Result, bail, ensure};
 use futures_util::TryStreamExt;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{
-    io,
-    path::Path,
-    pin::Pin,
-    process::Stdio,
-    task::{Context, Poll},
-    time::Duration,
-};
+use std::{io, path::Path, pin::Pin, process::Stdio, time::Duration};
 use tokio::{
     fs::File,
-    io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader, ReadBuf},
-    process::{Child, Command},
+    io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader},
+    process::Command,
 };
 use tokio_util::io::{ReaderStream, StreamReader};
 
-pub struct Reply {
-    body: Pin<Box<dyn AsyncRead + Send>>,
-    _child: Option<Child>,
-}
-impl AsyncRead for Reply {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        self.body.as_mut().poll_read(cx, buf)
-    }
+pub type Reply = Pin<Box<dyn AsyncRead + Send>>;
+
+async fn timed<T>(operation: impl Future<Output = io::Result<T>>) -> io::Result<T> {
+    tokio::time::timeout(Duration::from_secs(600), operation)
+        .await
+        .map_err(io::Error::other)?
 }
 
 pub fn progress(stage: &str, completed: u64, total: u64) {
@@ -93,35 +80,44 @@ pub async fn request(endpoint: &Endpoint, path: &str, payload: Payload) -> Resul
                     if n == 0 {
                         break;
                     }
-                    pipe.write_all(&buf[..n]).await?;
+                    timed(pipe.write_all(&buf[..n])).await?;
                     done += n as u64;
                     progress("uploading", done, len);
                 }
                 ensure!(done == len, "File size changed during upload");
             }
             Payload::Live(value) | Payload::Json(value) => {
-                pipe.write_all(&serde_json::to_vec(&value)?).await?;
+                timed(pipe.write_all(&serde_json::to_vec(&value)?)).await?;
             }
             Payload::Get => {}
         }
         if mode == "live" {
-            pipe.write_all(b"\n").await?;
+            timed(pipe.write_all(b"\n")).await?;
             child.stdin = Some(pipe)
         } else {
             drop(pipe)
         }
         let mut reader = BufReader::new(child.stdout.take().unwrap());
         let mut code = String::new();
-        reader.read_line(&mut code).await?;
+        timed((&mut reader).take(8).read_line(&mut code)).await?;
         check(
             code.trim()
                 .parse()
                 .map_err(|_| anyhow::anyhow!("Runtime API unavailable"))?,
         )?;
-        Ok(Reply {
-            body: Box::pin(reader),
-            _child: Some(child),
-        })
+        let chunks = futures_util::stream::try_unfold(
+            (ReaderStream::new(reader), child),
+            |(mut stream, mut child)| async move {
+                if let Some(chunk) = timed(stream.try_next()).await? {
+                    return Ok(Some((chunk, (stream, child))));
+                }
+                if !timed(child.wait()).await?.success() {
+                    return Err(io::Error::other("Container transport failed"));
+                }
+                Ok(None)
+            },
+        );
+        Ok(Box::pin(StreamReader::new(chunks)))
     } else {
         let client = reqwest::Client::builder()
             .no_proxy()
@@ -160,10 +156,7 @@ pub async fn request(endpoint: &Endpoint, path: &str, payload: Payload) -> Resul
         let response = req.send().await?;
         check(response.status().as_u16())?;
         let body = StreamReader::new(response.bytes_stream().map_err(io::Error::other));
-        Ok(Reply {
-            body: Box::pin(body),
-            _child: None,
-        })
+        Ok(Box::pin(body))
     }
 }
 
@@ -212,12 +205,13 @@ pub async fn transfer(
         let digest = format!("sha256:{:x}", hash.finalize());
         use tokio::io::AsyncSeekExt;
         source.rewind().await?;
-        request(
+        let mut reply = request(
             endpoint,
             &format!("/api/blobs/{digest}"),
             Payload::File(source, len),
         )
         .await?;
+        tokio::io::copy(&mut reply, &mut tokio::io::sink()).await?;
         (
             "/api/create",
             json!({"model":model,"files":{"model.gguf":digest}}),
@@ -225,16 +219,27 @@ pub async fn transfer(
     } else {
         ("/api/pull", json!({"model":model,"stream":true}))
     };
-    let mut lines = BufReader::new(request(endpoint, path, Payload::Live(body)).await?).lines();
+    let mut stream = BufReader::new(request(endpoint, path, Payload::Live(body)).await?);
     let mut last = None;
-    while let Some(line) = lines.next_line().await? {
-        let entry: Value = serde_json::from_str(&line)?;
+    let mut line = Vec::new();
+    let mut success = false;
+    const MAX_LINE: u64 = 1 << 20;
+    while (&mut stream)
+        .take(MAX_LINE + 1)
+        .read_until(b'\n', &mut line)
+        .await?
+        != 0
+    {
+        ensure!(line.len() as u64 <= MAX_LINE, "Oversized transfer record");
+        let entry: Value = serde_json::from_slice(&line)?;
+        line.clear();
         ensure!(
             entry.get("error").is_none(),
             "Ollama could not install this variant"
         );
-        if entry["status"] == "success" {
-            return Ok(());
+        success = entry["status"] == "success";
+        if success {
+            continue;
         }
         let total = entry["total"].as_u64().unwrap_or_default();
         let done = entry["completed"].as_u64().unwrap_or_default();
@@ -251,5 +256,9 @@ pub async fn transfer(
             last = Some(tick);
         }
     }
-    bail!("Transfer ended before Ollama confirmed installation")
+    ensure!(
+        success,
+        "Transfer ended before Ollama confirmed installation"
+    );
+    Ok(())
 }

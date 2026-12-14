@@ -17,9 +17,12 @@ def request(target, path, body, stream, length=None):
         connection.request(method, path, body, headers)
         response = connection.getresponse()
         stream.write(f"{response.status}\n".encode())
+        stream.flush()
         while chunk := response.read1(65536):
             stream.write(chunk)
             stream.flush()
+        if response.length:
+            raise http.client.IncompleteRead(b"", response.length)
     finally:
         connection.close()
 

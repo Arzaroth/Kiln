@@ -17,6 +17,7 @@ class Helpers(unittest.TestCase):
         connection = http.return_value
         response = connection.getresponse.return_value
         response.status = 200
+        response.length = 0
         for method, path, body, mode in [("GET", "/api/tags", b"", ""),
                                          ("DELETE", "/api/delete", b"{}", ""),
                                          ("POST", "/v1/chat/completions", b"{}", ""),
@@ -41,6 +42,7 @@ class Helpers(unittest.TestCase):
     @patch("http.client.HTTPConnection")
     def test_ollama_does_not_receive_a_strata_key(self, http):
         http.return_value.getresponse.return_value.read1.return_value = b""
+        http.return_value.getresponse.return_value.length = 0
         wire = runpy.run_path(str(HELPERS / "wire.py"))
         with patch.dict("os.environ", STRATA_API_KEY="test"):
             wire["request"]("ollama", "/api/tags", b"", io.BytesIO())
