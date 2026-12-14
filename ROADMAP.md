@@ -22,6 +22,7 @@ Kiln manages existing model servers and native Omarchy recipes. See the [glossar
 - [x] List Ollama, Strata and loopback providers. Manage Ollama weights and service lifecycles.
 - [x] Show GPU contention, model budgets and routing fallbacks.
 - [x] Launch OpenCode, Pi and Open WebUI.
+- [x] Browse public and Strata catalogs, estimate capacity, install or import variants and optionally add WebUI routes.
 
 ## M3 - First release
 

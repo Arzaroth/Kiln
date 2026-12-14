@@ -14,6 +14,8 @@ See [development setup](../../README.md#development) for dependencies. Use a dis
 
 Qoverage indexes source using Qt UTF-16 offsets. The test runner escapes supplementary glyphs and restores the position of bound-component pragmas in a temporary instrumented copy. The unmodified Qt run guards against instrumentation changing behavior. Each QML component instance may emit a separate counter array for the same file. Sum those arrays by source line before counting coverage.
 
+Catalog tests simulate metadata and deployment changes. A private loopback HTTP server exercises streaming and binary uploads. The native harness drives a mock CLI through search, selection, progress and SIGTERM cancellation. Keep real replacement, downloads and router changes on a disposable deployment.
+
 ## Sources
 
 [CI](../../.github/workflows/ci.yml), [coverage](../../scripts/coverage.sh), [report](../../tests/report.py), [Qt runner](../../tests/qml/run.sh), [native checks](../../tests/run.sh), [installer checks](../../tests/distribution.sh)

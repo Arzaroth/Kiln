@@ -1,5 +1,6 @@
 # Features
 
+- [Add a model](add-model.md) covers catalogs, capacity estimates, imports and service replacements.
 - [Models](models.md) covers discovery, memory, lifecycle actions and Pi.
 - [Sharing](sharing.md) covers tailnet discovery, trust and peer identity.
 

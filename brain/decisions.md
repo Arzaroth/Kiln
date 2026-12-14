@@ -24,6 +24,10 @@ An alias may have remote fallbacks. The session bridge connects to one chosen ru
 
 A running Quickshell can reuse compiled QML after the installer replaces a file. Omarchy can also reuse the registered widget when its entry point stays the same. The [installer](../scripts/install.sh) changes the directory of the whole module whenever its contents change. This keeps the plugin ID and placement stable and allows upgrades between builds of the same version.
 
+## 0007 - Estimate capacity from the selected artifact
+
+Use [model metadata](../kiln/catalog.py) and [local capacity](../kiln/fit.py) to explain an estimate at a particular context. Keep the assumptions visible. A new model can appear through its runtime's catalog without a Kiln release, a separate fit database or another executable.
+
 ## Sources
 
 [Plugin identity](../manifest.json), [command boundary](../Models.js), [archive](../scripts/package.sh)

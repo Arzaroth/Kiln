@@ -10,6 +10,8 @@ Opening triggers list and status reads. Active models trigger a separate memory 
 
 Models.js validates snapshots, builds rows and converts allowed actions to argument arrays. Confirming looks up the original ID again and checks the DNS target. The command builder checks the action again. A new keyboard selection cannot redirect an earlier confirmation.
 
+[AddModel.qml](../../AddModel.qml) owns explicit catalog queries, install confirmation and progress. The shell retains that content across panel closes. The [CLI](../../kiln/acquire.py) serializes catalog installs under a file lock, rechecks the preview and streams JSON progress. The [transport](../../kiln/wire.py) watches the installer's input pipe for cancellation during a pull. [Deployment changes](../../kiln/reconfigure.py) check the service identity and file contents before replacement.
+
 ## Sources
 
 [Manifest](../../manifest.json), [widget](../../Widget.qml), [panel](../../Manager.qml), [engine](../../Engine.qml), [model logic](../../Models.js)

@@ -79,6 +79,21 @@ providers and fallbacks. Check `kiln routes` before sending private data.
 - **Omarchy** shows the native catalog. **Tailnet** manages native shares.
   Without a deployment or endpoints, the widget shows just the native views.
 
+### Add a model from the bar
+
+Click **+ Add model** or press **+**. Choose a running runtime, then search
+Ollama or Hugging Face, pick a variant and review memory and disk estimates
+before installing. For example, search for `gemma` and select a size or
+quantization tag. Search contacts the selected public catalog. You can also
+import a local GGUF or a trusted Modelfile.
+
+The estimate uses the selected weights, context cache and available hardware.
+An asterisk marks a rough cache estimate. No extra package is required.
+The Strata picker uses its own supported model list. Replacing a Strata model
+recreates that service. Adding a shared WebUI route also restarts LiteLLM.
+See [Add a model](brain/features/add-model.md) for calculation details, limits,
+cancel and retry behavior, deployment recovery and CLI examples.
+
 ### Connect runtimes
 
 Read the [deployment guide](brain/architecture/deployment.md) before

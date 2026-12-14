@@ -10,6 +10,9 @@
 - Display the widget version in the panel header and the CLI version with `kiln --version`.
 - Check the running widget's inventory counts over IPC without opening the panel.
 - Load and unload the configured Strata model from the bar or CLI without restarting its service.
+- Search Ollama and Hugging Face and review context, memory and storage estimates before installing.
+- Import local GGUF files and Modelfiles, track transfer progress, cancel and retry.
+- Replace a Strata variant or add a shared WebUI route with confirmation and configuration recovery.
 
 ### Fixed
 
