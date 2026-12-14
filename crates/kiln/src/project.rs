@@ -1,0 +1,77 @@
+use anyhow::{Result, ensure};
+use selvedge::{Frontend, Project, Restart, VersionSource, state, update};
+use serde_json::{Value, json};
+use std::process::Command;
+
+const OMARCHY: Frontend = Frontend {
+    id: "omarchy",
+    label: "Kiln bar widget",
+    payload: "omarchy/arzaroth.local-models",
+    artifact: "arzaroth.local-models",
+    version_source: VersionSource::ManifestVersion,
+    gsettings_schemas: false,
+    compiled: false,
+    restart: Restart::Cheap("omarchy-shell -q shell rescanPlugins"),
+};
+
+pub const KILN: Project = Project {
+    binaries: &["kiln"],
+    repo: "Arzaroth/Kiln",
+    repo_env: "KILN_REPO",
+    version: env!("CARGO_PKG_VERSION"),
+    frontends: &[OMARCHY],
+    aliases: &[],
+    legacy: &[],
+    targets: selvedge::SHORT_TARGETS,
+    msi_marker_key: None,
+};
+
+fn managed_elsewhere() -> Result<Option<String>> {
+    if let Some(owner) = update::owner(&KILN)? {
+        return Ok(Some(owner.advice(&KILN)));
+    }
+    if let Some(dir) = OMARCHY.dest_dir()
+        && (dir.is_symlink()
+            || dir.join(".git").exists()
+            || (dir.exists() && !dir.join(".kiln-install").is_file()))
+    {
+        return Ok(Some(
+            "Widget managed separately. Update it through its original installer.".into(),
+        ));
+    }
+    Ok(None)
+}
+
+pub fn status(force: bool) -> Result<Value> {
+    let path = state::update_cache_file(&KILN);
+    let status = if force {
+        Some(update::check_cached(&KILN, &path, true)?)
+    } else {
+        state::read_update_status(&path)
+    };
+    let latest = status.and_then(|s| s.latest);
+    let available = latest
+        .as_ref()
+        .is_some_and(|v| update::version_gt(v, KILN.version));
+    Ok(
+        json!({"current":KILN.version,"latest":latest,"available":available,"owner":managed_elsewhere()?}),
+    )
+}
+
+pub fn apply() -> Result<()> {
+    if let Some(message) = managed_elsewhere()? {
+        anyhow::bail!("{message}")
+    }
+    let installed = OMARCHY.is_installed();
+    let result = update::apply(&KILN, &state::update_cache_file(&KILN))?;
+    if installed && result.version != KILN.version {
+        let widget = result.frontends.iter().find(|f| f.id == "omarchy");
+        ensure!(widget.is_some_and(|w|w.error.is_none() && w.version.as_deref()==Some(&result.version)),
+                "CLI updated but the widget did not match. Run the Kiln installer again.");
+        let _ = Command::new("omarchy-shell")
+            .args(["-q", "shell", "rescanPlugins"])
+            .status();
+    }
+    println!("Kiln {}", result.version);
+    Ok(())
+}

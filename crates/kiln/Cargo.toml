@@ -1,0 +1,14 @@
+[package]
+name = "kiln"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+kiln-core = { path = "../kiln-core" }
+selvedge = { workspace = true, features = ["self-update"] }
+serde_json.workspace = true
+tokio.workspace = true
+clap = { version = "4.6", features = ["derive"] }

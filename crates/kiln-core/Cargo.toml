@@ -1,0 +1,22 @@
+[package]
+name = "kiln-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+selvedge.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }
+regex = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
+sha2 = "0.10"
+tempfile = "3"
+tokio-util = { version = "0.7", features = ["io"] }
+futures-util = "0.3"
+urlencoding = "2"
