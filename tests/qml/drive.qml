@@ -456,8 +456,25 @@ Item {
                 query("list").finish([])
                 query("status").finish({models:{}})
             }
+            cache.daily = false
             engine.refresh()
             finishInventory()
+            check(!imageQuery.running, "manual checks stay idle")
+            cache.daily = true
+            cache.due = false
+            engine.refresh()
+            finishInventory()
+            check(!imageQuery.running, "daily check not due")
+            engine.failure = "service failed"
+            cache.due = true
+            engine.refresh()
+            finishInventory()
+            check(engine.failure === "service failed", "automatic check preserves job failure")
+            engine.failure = ""
+            engine.imageAttempt = 0
+            engine.refresh()
+            finishInventory()
+            check(!imageQuery.again, "no duplicate automatic check")
             click("services")
             check(imageQuery.running && imageQuery.command.join(" ").endsWith("images check"), "opted-in check")
             cache.due = false
@@ -498,7 +515,18 @@ Item {
             job.finish("")
             finishInventory()
             imageView.choose(1)
+            offer.versions.unshift("0.42.0")
+            engine.refresh()
+            finishInventory()
+            check(imageView.tag === "0.41.1" && imageView.index === 2, "selection follows tag after refresh")
             imageClick("imageUpdate")
+            engine.imageAttempt = 0
+            cache.daily = true
+            cache.due = true
+            engine.refresh()
+            finishInventory()
+            check(!imageQuery.running, "no scheduled checks during review")
+            cache.due = false
             check(decision.opened && decision.selectedIndex === 0 && decision.message.includes("0.41.1")
                 && decision.message.includes("migrationWarning"), "review selected version and migration risk")
             decision.canceled()
@@ -509,6 +537,9 @@ Item {
             finishInventory()
             decision.confirmed()
             check(!imageJob.running && imageView.failure === "imageChanged", "reject stale confirmation")
+            find(imageView, b => b.clicked && b.tooltipText === "checkImages").clicked()
+            imageQuery.finish(cache)
+            check(!imageView.failure, "clear stale confirmation error on retry")
             imageView.review(false)
             decision.confirmed()
             check(imageJob.command.slice(1).join(" ") === "images update ollama 0.41.1 --token " + offer.token + " --apply",
@@ -524,14 +555,33 @@ Item {
             check(imageView.failure.includes("failed") && engine.servicesPage, "rollback after disappearing container")
             imageClick("previousImage 0.40.21")
             check(decision.selectedIndex === 0 && decision.message.includes("confirm.rollbackImage"), "confirm rollback")
+            inventory.services = {ollama:installed}
+            engine.refresh()
+            finishInventory()
             decision.confirmed()
-            check(imageJob.command.includes("rollback") && imageJob.command.includes("0.40.21"), "rollback command")
+            check(!imageJob.running && imageView.failure === "imageChanged", "rollback identity changed")
+            inventory.services = {}
+            engine.refresh()
+            finishInventory()
+            imageClick("previousImage 0.40.21")
+            decision.confirmed()
+            check(imageJob.command.join(" ") === engine.cli + " images rollback ollama 0.40.21 --token "
+                + cache.rollbacks.ollama.token + " --apply", "exact rollback arguments")
+            imageJob.stdout.read('{"service":"ollama","stage":"healthy"}')
+            imageJob.finish("rollback failed", 1)
+            finishInventory()
+            check(!engine.pending && imageView.failure.includes("failed") && !imageView.stage, "failed rollback supersedes progress")
+            imageClick("previousImage 0.40.21")
+            decision.confirmed()
             imageJob.stdout.read('{"service":"ollama","stage":"healthy"}')
             imageJob.finish("")
             inventory.services = {ollama:installed}
             cache.rollbacks = {}
             finishInventory()
             check(!engine.pending && imageView.stage === "healthy", "rollback complete")
+            find(imageView, b => b.clicked && b.tooltipText === "checkImages").clicked()
+            imageQuery.finish(cache)
+            check(!imageView.stage, "clear terminal progress on recheck")
             imageClick("‹ back")
             check(!panel.updatingImage, "return to services")
             break

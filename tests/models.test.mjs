@@ -281,6 +281,12 @@ test("service image offers follow the exact container and rollback survives a fa
         assert.equal(rows({offers:{strata:{...offer,...change}}})[0].imageOffer, undefined)
     }
     const rollbacks = {strata:{previous:image, token, image:"ghcr.io/niko1221/strata:0.2.31-cuda13"}}
+    const longImage = "custom.registry/" + "a".repeat(150) + ":1.0.0"
+    const long = parse("stack", {models:[],services:{strata:{...service,image:longImage}}}).services
+    const unsupported = {image:longImage, container, token, problem:"unsupportedImage",versions:[]}
+    assert.equal(rows({offers:{strata:unsupported}},long)[0].imageOffer.problem, "unsupportedImage")
+    assert.equal(rows({rollbacks},long)[0].rollback, undefined)
+    assert.equal(rows({rollbacks})[0].rollback.tag,"0.2.27-cuda13")
     const missing = rows({rollbacks}, [])[0]
     assert.equal(missing.state, "failed")
     assert.equal(missing.rollback.tag, "0.2.27-cuda13")
