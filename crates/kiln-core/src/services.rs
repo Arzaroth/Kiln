@@ -10,6 +10,8 @@ use std::{env, fs, path::Path};
 
 #[derive(Serialize)]
 struct Settings {
+    #[serde(skip)]
+    images: Vec<(String, String)>,
     nvidia: bool,
     context: String,
     port: u16,
@@ -19,7 +21,18 @@ impl Settings {
     fn read(source: &str) -> Option<Self> {
         let config = stack::yaml(source).ok()?;
         let services = &config["services"];
+        let template = stack::yaml(stack::TEMPLATE).ok()?;
+        let mut images = vec![];
+        for name in stack::SERVICES {
+            let original = template["services"][name]["image"].as_str()?;
+            let actual = services[name]["image"].as_str()?;
+            if original != actual {
+                registry::split(name, actual)?;
+                images.push((original.into(), actual.into()));
+            }
+        }
         let settings = Self {
+            images,
             nvidia: services["ollama"]["devices"].is_array(),
             context: services["strata"]["environment"]["CONTEXT"]
                 .as_str()?
@@ -42,6 +55,9 @@ impl Settings {
                 "127.0.0.1:8080:8080",
                 &format!("127.0.0.1:{}:8080", self.port),
             );
+        for (original, actual) in &self.images {
+            text = text.replace(original, actual);
+        }
         if self.nvidia {
             text = text.replace(
                 "    healthcheck:",

@@ -1,4 +1,4 @@
-use super::{Catalog, catalog, fingerprint, registry};
+use super::{Catalog, catalog, fingerprint, health, registry, report};
 use crate::{config, stack};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,15 @@ struct State {
     checked: u64,
     skipped: BTreeMap<String, String>,
     offers: BTreeMap<String, Offer>,
+    rollbacks: BTreeMap<String, Rollback>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Rollback {
+    previous: String,
+    original_id: String,
+    image: String,
+    token: String,
 }
 
 fn now() -> Result<u64> {
@@ -168,4 +177,231 @@ async fn discover(
         offers.insert(name, offer);
     }
     Ok(offers)
+}
+
+fn replace_image(plan: &mut Catalog, name: &str, from: &str, to: &str) -> Result<()> {
+    let mut before = stack::yaml(&plan.source)?;
+    ensure!(
+        before["services"][name]["image"] == from && plan.source.matches(from).count() == 1,
+        "Expected a unique literal image in compose.yaml"
+    );
+    let source = plan.source.replacen(from, to, 1);
+    before["services"][name]["image"] = json!(to);
+    ensure!(
+        stack::yaml(&source)? == before,
+        "Image is shared by other services"
+    );
+    plan.source = source;
+    plan.manifest["services"][name]["image"] = json!(to);
+    Ok(())
+}
+
+impl Catalog {
+    async fn image_id(&self, image: &str) -> Result<String> {
+        let id = self
+            .daemon
+            .docker
+            .query(&["image", "inspect", "--format", "{{.Id}}", image])
+            .await
+            .context("Image unavailable locally. Check Docker images.")?;
+        let id = id.trim();
+        ensure!(
+            id.starts_with("sha256:")
+                && id.len() == 71
+                && id[7..].bytes().all(|c| c.is_ascii_hexdigit()),
+            "Invalid image ID"
+        );
+        Ok(id.into())
+    }
+
+    async fn check_container(&self, name: &str, id: &str) -> Result<()> {
+        let entry = self.current.get(name).context("Container disappeared")?;
+        let running = self
+            .daemon
+            .docker
+            .query(&["container", "inspect", "--format", "{{.Image}}", &entry.id])
+            .await?;
+        ensure!(running.trim() == id, "Container image changed");
+        Ok(())
+    }
+}
+
+impl State {
+    fn rebind(
+        &mut self,
+        plan: &Catalog,
+        changed: &str,
+        before: &BTreeMap<&str, String>,
+    ) -> Result<()> {
+        for (&service, token) in before {
+            if service == changed {
+                continue;
+            }
+            if let Some(offer) = self.offers.get_mut(service)
+                && offer.token == *token
+            {
+                offer.token = review(plan, service)?;
+            }
+            if let Some(undo) = self.rollbacks.get_mut(service)
+                && undo.token == *token
+            {
+                undo.token = review(plan, service)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub async fn apply(name: &str, tag: &str, token: &str, rollback: bool) -> Result<()> {
+    ensure!(stack::SERVICES.contains(&name), "Select a service");
+    let _lock = stack::install_lock()?;
+    let mut state = State::read()?;
+    let mut plan = snapshot().await?;
+    ensure!(
+        token == review(&plan, name)?,
+        "Deployment changed. Check for updates again."
+    );
+    let from = plan.manifest["services"][name]["image"]
+        .as_str()
+        .context("Missing image")?
+        .to_owned();
+    let (repo, current) = registry::split(name, &from).context("Unsupported service image")?;
+    let (to, previous_id) = if rollback {
+        let undo = state.rollbacks.get(name).context("No previous image")?;
+        let (_, previous) =
+            registry::split(name, &undo.previous).context("Invalid rollback image")?;
+        ensure!(
+            undo.token == token
+                && undo.image == from
+                && tag == previous
+                && registry::newer(tag, &current),
+            "Rollback target changed"
+        );
+        (undo.previous.clone(), undo.original_id.clone())
+    } else {
+        let offer = state.offer(name, tag, token)?;
+        ensure!(
+            offer.image == from && registry::newer(&current, tag),
+            "Incompatible image"
+        );
+        ensure!(
+            plan.current
+                .get(name)
+                .is_some_and(|s| s.running && s.image == from && s.id == offer.container),
+            "Start the configured service before updating"
+        );
+        let previous = plan.image_id(&from).await?;
+        plan.check_container(name, &previous).await?;
+        (format!("{repo}:{tag}"), previous)
+    };
+    let dir = config()?.join("stack");
+    let path = dir.join("compose.yaml");
+    let original = plan.source.clone();
+    let before = stack::SERVICES
+        .into_iter()
+        .map(|n| Ok((n, review(&plan, n)?)))
+        .collect::<Result<BTreeMap<_, _>>>()?;
+    replace_image(&mut plan, name, &from, &to)?;
+    if !rollback {
+        report(name, "pullImage");
+        stack::output(
+            plan.daemon
+                .docker
+                .command()
+                .args(["image", "pull", "--quiet", &to]),
+            &[],
+            3600,
+        )
+        .await
+        .context("Image pull failed. The service was left unchanged.")?;
+    }
+    let target_id = plan.image_id(&to).await?;
+    if rollback {
+        ensure!(
+            target_id == previous_id,
+            "The saved image tag no longer points to the original image"
+        );
+    } else {
+        ensure!(
+            plan.image_id(&from).await? == previous_id,
+            "Previous image changed"
+        );
+    }
+    ensure!(
+        review(&snapshot().await?, name)? == token
+            && !path.is_symlink()
+            && fs::read_to_string(&path)? == original,
+        "Deployment changed while preparing image"
+    );
+    report(name, "configureService");
+    stack::write(&path, &plan.source)?;
+    let checked = async {
+        ensure!(
+            review(&snapshot().await?, name)? == review(&plan, name)?
+                && plan.image_id(&to).await? == target_id,
+            "Compose configuration or image changed"
+        );
+        state.rebind(&plan, name, &before)?;
+        state.offers.remove(name);
+        if !rollback {
+            state.rollbacks.insert(
+                name.into(),
+                Rollback {
+                    previous: from,
+                    original_id: previous_id,
+                    image: to.clone(),
+                    token: review(&plan, name)?,
+                },
+            );
+        }
+        state.save()
+    }
+    .await;
+    if let Err(error) = checked {
+        if !path.is_symlink() && fs::read_to_string(&path)? == plan.source {
+            stack::write(&path, &original)?;
+        }
+        return Err(error);
+    }
+    report(name, "startContainer");
+    let started = plan
+        .daemon
+        .docker
+        .compose(
+            &dir,
+            &[
+                "up",
+                "-d",
+                "--no-deps",
+                "--no-build",
+                "--force-recreate",
+                "--pull",
+                "never",
+                name,
+            ],
+            300,
+        )
+        .await;
+    plan.current = plan.daemon.docker.services().await?;
+    if !rollback {
+        if let Some(entry) = plan.current.get(name)
+            && entry.image == to
+        {
+            plan.check_container(name, &target_id).await?;
+        }
+        state.rollbacks.get_mut(name).unwrap().token = review(&plan, name)?;
+        state.save()?;
+    }
+    started.context("Service recreation failed. Inspect Docker logs before recovery.")?;
+    plan.check_container(name, &target_id).await?;
+    let id = health(&plan.daemon, name).await?;
+    ensure!(
+        id == plan.current[name].id,
+        "Container changed during health check"
+    );
+    if rollback {
+        state.rollbacks.remove(name);
+        state.save()?;
+    }
+    Ok(())
 }

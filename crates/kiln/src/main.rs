@@ -30,13 +30,13 @@ fn cli() -> Command {
         .subcommand(
             Command::new("images")
                 .about("Check and manage service image versions")
-                .arg(
-                    arg!(<operation>)
-                        .value_parser(["status", "check", "daily", "manual", "skip", "unskip"]),
-                )
+                .arg(arg!(<operation>).value_parser([
+                    "status", "check", "daily", "manual", "skip", "unskip", "update", "rollback",
+                ]))
                 .arg(arg!([service]).value_parser(stack::SERVICES))
                 .arg(arg!([tag]))
-                .arg(arg!(--token <TOKEN>)),
+                .arg(arg!(--token <TOKEN>))
+                .arg(arg!(--apply)),
         )
         .subcommand(Command::new("init").about("Prepare private Compose files"))
         .subcommand(
@@ -103,6 +103,15 @@ async fn execute(action: &str, args: &ArgMatches) -> Result<i32> {
             let tag = optional("tag").unwrap_or_default();
             let token = optional("token").unwrap_or_default();
             match get("operation") {
+                action @ ("update" | "rollback") => {
+                    anyhow::ensure!(
+                        args.get_flag("apply"),
+                        "Review the service and pass --apply. Rollback cannot undo database migrations."
+                    );
+                    return images::apply(name, tag, token, action == "rollback")
+                        .await
+                        .map(|_| 0);
+                }
                 "check" => images::check().await?,
                 "status" => (),
                 op => images::preferences(op, name, tag, token)?,
