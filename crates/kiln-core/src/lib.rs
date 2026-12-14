@@ -13,6 +13,7 @@ pub fn private_dir() -> Result<PathBuf> {
         .create(&path)?;
     Ok(path)
 }
+pub mod clients;
 pub mod runtime;
 pub mod stack;
 pub mod wire;
