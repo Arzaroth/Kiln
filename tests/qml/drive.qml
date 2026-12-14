@@ -42,7 +42,7 @@ Item {
         const panel = find(widget, o => "backend" in o)
         const engine = panel.backend
         const info = find(widget, o => o.target === "arzaroth.local-models.info")
-        const dialog = find(panel, o => "confirmText" in o)
+        const dialog = find(panel, o => "confirmText" in o && o.parent === panel)
         const query = kind => find(engine, o => o.kind === kind)
         const job = find(engine, o => "lastLine" in o)
         const progress = find(engine, o => o.watchChanges === true)

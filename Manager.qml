@@ -26,8 +26,14 @@ PanelKeyCatcher {
     readonly property var actions: options ? options.split(" ") : []
     property int cursor: 0
     readonly property var choice: backend.confirmation
-    implicitHeight: Math.max(Style.space(310), layout.implicitHeight)
-    blocked: !!choice
+    property bool adding: false
+    implicitHeight: adding ? add.implicitHeight : Math.max(Style.space(310), layout.implicitHeight)
+    blocked: !!choice || adding
+    Keys.onEscapePressed: adding ? add.back() : dismiss()
+    Connections {
+        target: root.backend
+        function onOpenedChanged() { add.confirming = false }
+    }
 
     onOptionsChanged: cursor = 0
     onSelectionChanged: cursor = 0
@@ -46,7 +52,16 @@ PanelKeyCatcher {
     onDeleteRequested: if (current) backend.request(current.id, "remove")
     onCloseRequested: dismiss()
     onTabRequested: direction => backend.nextPage(direction)
-    onTextKey: function(text) { if (text === "r") reload() }
+    onTextKey: function(text) {
+        if (text === "r") reload()
+        if (text === "+" && backend.stack && !backend.pending) openCatalog()
+    }
+
+    function openCatalog() {
+        adding = true
+        add.start()
+        add.forceActiveFocus()
+    }
 
     function reload() {
         backend.failure = ""
@@ -134,6 +149,7 @@ PanelKeyCatcher {
 
     ColumnLayout {
         id: layout
+        visible: !root.adding
         anchors.fill: parent
         spacing: Style.space(10)
 
@@ -174,6 +190,12 @@ PanelKeyCatcher {
                         return parts.join(" · ")
                     }
                 }
+            }
+            Action {
+                visible: !!root.backend.stack
+                enabled: !root.backend.pending
+                text: "+ " + root.labels.t("addModel")
+                onClicked: root.openCatalog()
             }
             Action {
                 iconText: "󰑐"
@@ -392,6 +414,18 @@ PanelKeyCatcher {
             color: root.muted
             font.pixelSize: Style.font.caption
             text: root.labels.t(root.noMatch ? "browseKeys" : "keys")
+        }
+    }
+
+    AddModel {
+        id: add
+        visible: root.adding
+        anchors.fill: parent
+        backend: root.backend
+        labels: root.labels
+        onLeave: {
+            root.adding = false
+            root.forceActiveFocus()
         }
     }
 

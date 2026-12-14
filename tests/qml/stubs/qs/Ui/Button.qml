@@ -9,6 +9,7 @@ Item {
     property string tooltipText
     property bool iconSpinning
     property bool selected
+    property bool focusable
     implicitHeight: 28
     implicitWidth: 80
     signal clicked()
