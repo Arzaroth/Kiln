@@ -45,13 +45,17 @@ reject --version
 reject --version ../bad
 reject --bogus
 reject --release extra
-mkdir -p "$target"
+mkdir -p "$target" "$HOME/.local/bin"
+touch "$HOME/.local/bin/kiln"
+reject
+rm "$HOME/.local/bin/kiln"
 reject
 reject --uninstall
 rmdir "$target"
 scripts/install.sh
 [[ ! -e $target/scripts && ! -e $target/tests ]]
 cmp Widget.qml "$target/Widget.qml"
+"$HOME/.local/bin/kiln" list --json | jq -e '.models == []'
 touch "$target/previous" "$HOME/refuse"
 reject --release
 [[ -e $target/previous ]]

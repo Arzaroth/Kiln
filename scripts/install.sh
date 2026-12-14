@@ -83,6 +83,7 @@ main() {
         local v=${2:-}
         download "${v:+v${v#v}}"
     fi
+    "$source_dir/scripts/install-core.sh"
     install_plugin
 }
 
