@@ -7,7 +7,10 @@
 - Browse installed models, load or unload Ollama tags and manage service health from the bar.
 - Launch OpenCode and Pi with temporary providers and open the configured Open WebUI.
 - Show memory estimates, contention warnings and LiteLLM fallback aliases.
+- Display the widget version in the panel header and the CLI version with `kiln --version`.
+- Check the running widget's inventory counts over IPC without opening the panel.
 
 ### Fixed
 
+- Refresh cached widget code after a script upgrade so newly supported models and services appear.
 - Ship a `qmldir`, so the shell no longer warns that the plugin folder is outside its config folder.

@@ -40,7 +40,17 @@ extracting it. It refuses to overwrite an installation managed by Git.
 
 Click the memory chip on the bar or run
 `omarchy-shell arzaroth.local-models toggle`. The interface follows the
-shell language, with English and French translations.
+shell language, with English and French translations. The header shows the
+widget version even when the list is empty. Compare it with `kiln --version`
+to check that the CLI and widget match.
+
+To inspect the running widget without opening the panel, run
+`omarchy-shell arzaroth.local-models.info refresh` once, then
+`omarchy-shell arzaroth.local-models.info status`. Wait for `loading` to
+be false before reading the model, service and native recipe counts.
+If a Git-managed widget still shows an old version after an update,
+restart the Omarchy shell when convenient. The script installer gives
+changed widget files fresh paths so the running shell can load them.
 
 ## Start here
 

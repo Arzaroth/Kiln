@@ -20,6 +20,10 @@ The Python CLI works without a graphical shell. The bar is one client. Retain th
 
 An alias may have remote fallbacks. The session bridge connects to one chosen runtime for the lifetime of the client. Open WebUI and other existing applications retain their routing policy.
 
+## 0006 - Give each installed widget build its own component URLs
+
+A running Quickshell can reuse compiled QML after the installer replaces a file. Omarchy can also reuse the registered widget when its entry point stays the same. The [installer](../scripts/install.sh) changes the directory of the whole module whenever its contents change. This keeps the plugin ID and placement stable and allows upgrades between builds of the same version.
+
 ## Sources
 
 [Plugin identity](../manifest.json), [command boundary](../Models.js), [archive](../scripts/package.sh)
