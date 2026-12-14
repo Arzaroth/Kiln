@@ -398,6 +398,10 @@ async fn deploy(
         )
         .await
         .with_context(|| format!("Cannot start {name}. Check Docker ports and devices."))?;
+    health(daemon, name).await
+}
+
+async fn health(daemon: &Daemon, name: &str) -> Result<String> {
     report(name, "healthCheck");
     let limit = if name == "strata" { 1800 } else { 180 };
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(limit);
