@@ -5,16 +5,13 @@ import threading
 
 
 def request(target, path, body, stream, length=None):
-    ports = {"ollama": 11434, "strata": 8080}
-    host = target if target in ports else "127.0.0.1"
-    port = ports[target] if target in ports else int(target)
-    key = os.getenv("STRATA_API_KEY" if host == "strata" else "KILN_UPSTREAM_KEY")
+    port = {"ollama": 11434, "strata": 8080}[target]
     headers = {"Content-Type": "application/json"}
-    if host != "ollama" and key:
+    if target == "strata" and (key := os.getenv("STRATA_API_KEY")):
         headers["Authorization"] = "Bearer " + key
     if length is not None:
         headers.update({"Content-Length": length, "Content-Type": "application/octet-stream"})
-    connection = http.client.HTTPConnection(host, port, timeout=600 if body else 5)
+    connection = http.client.HTTPConnection(target, port, timeout=600 if body else 5)
     try:
         method = "DELETE" if path == "/api/delete" else "POST" if body else "GET"
         connection.request(method, path, body, headers)
