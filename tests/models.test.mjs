@@ -216,3 +216,23 @@ test("widget accepts only structured update reports and keeps owner messages pla
     assert.equal(parse("release", {...update, available: "yes"}), null)
     assert.equal(parse("stack", {models: [], services: {}, update}).update.latest, "1.4.0")
 })
+
+test("bar memory totals count live local allocations once per endpoint", () => {
+    const gib = 2 ** 30
+    const model = {kind: "ollama", model: "demo", loaded: true, ram: gib, vram: 2 * gib,
+        size: 100 * gib, ram_gib: 80, vram_gib: 42, port: 11434}
+    const row = (runtime, extra = {}) => ({...model, runtime, id: runtime + "/demo", ...extra})
+    const readings = (items, status = {}, memory = {}, errors = []) =>
+        ({...models.modelMemory(parse("stack", {models: items, services: {}, errors}), {models: status}, memory)})
+    const items = [row("one"), row("alias"), row("two", {port: 11435, vram: 0}), row("idle", {loaded: false, port: 1})]
+    assert.deepEqual(readings(items), {ram: 2, vram: 2, partial: false})
+    assert.deepEqual(readings([]), {ram: null, vram: null, partial: false})
+    const native = {a: {...local, recipe: "a"}, b: {...local, recipe: "b", memory_kind: "vram"},
+        c: {...local, recipe: "c", unit: "inactive"}, d: {...local, recipe: "d", kind: "image"}}
+    assert.deepEqual(readings(items, native, {a: 4, b: 3, c: 100, d: 200}),
+        {ram: 6, vram: 5, partial: true})
+    assert.deepEqual(readings([row("one", {vram: -1, ram: "invalid"})]), {ram: null, vram: null, partial: true})
+    assert.deepEqual(readings([row("one", {loaded: null})]), {ram: null, vram: null, partial: true})
+    assert.deepEqual(readings(items, {}, {}, ["offline"]), {ram: 2, vram: 2, partial: true})
+    assert.equal(models.modelMemory(null, null, {}).partial, true)
+})

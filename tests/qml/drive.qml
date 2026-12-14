@@ -67,9 +67,39 @@ Item {
             manifest.loaded()
             check(find(panel, o => o.text === "v2.3.4"), "version in empty header")
             check(JSON.parse(info.status()).version === "2.3.4", "running version")
+            const icon = find(widget, o => "tooltipHovered" in o)
+            let shown = ""
+            widget.bar = {showTooltip: (item, text) => { shown = text }}
+            icon.tooltipHovered = true
+            check(!widget.opened && engine.sampling && shown.includes("loading"), "hover samples while closed")
+            check(!query("network").running && !query("list").running, "no peer or catalog lookup")
+            query("stack").finish({services: {}, models: [{id:"ollama/test", model:"test", runtime:"ollama",
+                loaded:true, ram:1073741824, vram:2147483648}]})
+            query("status").finish(status)
+            check(shown.includes("loading"), "await native measurement")
+            query("memory").finish({alpha: 2})
+            check(shown.includes("ram 3.0") && shown.includes("vram 2.0") && shown.includes("partialMemory"), "hover totals")
+            icon.tooltipHovered = false
+            icon.tooltipHovered = true
+            query("stack").finish({services: {}, models: []})
+            query("status").finish({models: {}})
+            check(shown.includes("noLoadedModels"), "clear idle display")
+            icon.tooltipHovered = false
+            icon.tooltipHovered = true
+            query("stack").finish({services: {}, models: [{id:"ollama/test", model:"test", runtime:"ollama",
+                loaded:true, vram:1024}]})
+            query("status").finish({models: {}})
+            check(shown.includes("ram ?") && shown.includes("vram <0.1"), "unknown and tiny readings")
+            icon.tooltipHovered = false
+            icon.tooltipHovered = true
+            query("stack").finish(null, 127)
+            query("status").finish(null, 1)
+            check(shown.includes("memoryUnknown"), "failed probes")
+            icon.tooltipHovered = false
             info.refresh()
             check(engine.loading && !widget.opened, "refresh without opening")
             refresh()
+            check(shown.includes("memoryUnknown"), "hover ended")
             find(widget, o => "pressed" in o).pressed()
             check(engine.loading, "open starts discovery")
             panel.textKey("r")
