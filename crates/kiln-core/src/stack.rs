@@ -64,40 +64,132 @@ pub async fn output(cmd: &mut Command, input: &[u8], seconds: u64) -> Result<Str
         .context("Command timed out")?
 }
 
-pub async fn compose(dir: &Path, args: &[&str], seconds: u64) -> Result<String> {
-    output(
+pub(crate) struct Docker;
+
+impl Docker {
+    pub fn command(&self) -> Command {
         Command::new("docker")
-            .args(["compose", "--project-directory"])
-            .arg(dir)
-            .arg("-f")
-            .arg(dir.join("compose.yaml"))
-            .args(["--profile", "*"])
-            .args(args),
-        &[],
-        seconds,
-    )
-    .await
+    }
+
+    pub async fn compose(&self, dir: &Path, args: &[&str], seconds: u64) -> Result<String> {
+        output(
+            self.command()
+                .args(["compose", "--project-directory"])
+                .arg(dir)
+                .arg("-f")
+                .arg(dir.join("compose.yaml"))
+                .args(["--profile", "*"])
+                .args(args),
+            &[],
+            seconds,
+        )
+        .await
+    }
+
+    pub async fn manifest(&self, dir: &Path) -> Result<Value> {
+        let text = self
+            .compose(dir, &["config", "--format", "json"], 15)
+            .await?;
+        let mut config: Value = serde_json::from_str(&text)?;
+        for service in config["services"]
+            .as_object_mut()
+            .context("Invalid Compose file")?
+            .values_mut()
+        {
+            if let Some(vols) = service.get_mut("volumes").and_then(Value::as_array_mut) {
+                for vol in vols.iter_mut().filter(|v| v["type"] == "bind") {
+                    ensure!(
+                        vol["source"].as_str().map(Path::new) == Some(&dir.join("litellm.yaml")),
+                        "Unexpected bind mount in deployment"
+                    );
+                    vol["source"] = json!("litellm.yaml");
+                }
+            }
+        }
+        Ok(config)
+    }
+
+    pub async fn services(&self) -> Result<Services> {
+        let folder = config()?.join("stack");
+        let mut result = Services::new();
+        if !folder.exists() {
+            return Ok(result);
+        }
+        for line in self
+            .compose(&folder, &["ps", "-a", "--format", "json"], 15)
+            .await?
+            .lines()
+            .filter(|l| !l.is_empty())
+        {
+            let row: Value = serde_json::from_str(line)?;
+            let field = |key: &str| row[key].as_str().unwrap_or_default();
+            let (name, id) = (field("Service"), field("ID"));
+            if !SERVICES.contains(&name)
+                || !(12..=64).contains(&id.len())
+                || !id.bytes().all(|c| c.is_ascii_hexdigit())
+            {
+                continue;
+            }
+            if field("Labels").split(',').any(|label| {
+                label
+                    .trim()
+                    .eq_ignore_ascii_case("com.docker.compose.oneoff=true")
+            }) {
+                continue;
+            }
+            ensure!(
+                !result.contains_key(name),
+                "Multiple containers for service {name}"
+            );
+            let mut url = None;
+            for port in row["Publishers"].as_array().into_iter().flatten() {
+                if name == "open-webui"
+                    && port["TargetPort"] == 8080
+                    && let Some(n) = port["PublishedPort"]
+                        .as_u64()
+                        .filter(|p| (1..=65535).contains(p))
+                {
+                    let host = match port["URL"].as_str().unwrap_or_default() {
+                        "" | "0.0.0.0" | "::" => "127.0.0.1",
+                        other => other,
+                    };
+                    let addr: std::net::IpAddr = host.parse()?;
+                    url = Some(format!(
+                        "http://{}",
+                        std::net::SocketAddr::new(addr, n as u16)
+                    ));
+                }
+            }
+            let health = if field("Health").is_empty() {
+                field("State")
+            } else {
+                field("Health")
+            };
+            result.insert(
+                name.to_owned(),
+                Service {
+                    id: id.into(),
+                    running: field("State") == "running",
+                    image: field("Image").into(),
+                    health: health.into(),
+                    url,
+                },
+            );
+        }
+        Ok(result)
+    }
+}
+
+pub async fn compose(dir: &Path, args: &[&str], seconds: u64) -> Result<String> {
+    Docker.compose(dir, args, seconds).await
 }
 
 pub async fn manifest(dir: &Path) -> Result<Value> {
-    let text = compose(dir, &["config", "--format", "json"], 15).await?;
-    let mut config: Value = serde_json::from_str(&text)?;
-    for service in config["services"]
-        .as_object_mut()
-        .context("Invalid Compose file")?
-        .values_mut()
-    {
-        if let Some(vols) = service.get_mut("volumes").and_then(Value::as_array_mut) {
-            for vol in vols.iter_mut().filter(|v| v["type"] == "bind") {
-                ensure!(
-                    vol["source"].as_str().map(Path::new) == Some(&dir.join("litellm.yaml")),
-                    "Unexpected bind mount in deployment"
-                );
-                vol["source"] = json!("litellm.yaml");
-            }
-        }
-    }
-    Ok(config)
+    Docker.manifest(dir).await
+}
+
+pub async fn services() -> Result<Services> {
+    Docker.services().await
 }
 
 pub(crate) fn install_lock() -> Result<fs::File> {
@@ -233,75 +325,6 @@ pub fn routes() -> Result<Vec<Value>> {
         }));
     }
     Ok(routes)
-}
-
-pub async fn services() -> Result<Services> {
-    let folder = config()?.join("stack");
-    let mut result = Services::new();
-    if !folder.exists() {
-        return Ok(result);
-    }
-    for line in compose(&folder, &["ps", "-a", "--format", "json"], 15)
-        .await?
-        .lines()
-        .filter(|l| !l.is_empty())
-    {
-        let row: Value = serde_json::from_str(line)?;
-        let field = |key: &str| row[key].as_str().unwrap_or_default();
-        let (name, id) = (field("Service"), field("ID"));
-        if !SERVICES.contains(&name)
-            || !(12..=64).contains(&id.len())
-            || !id.bytes().all(|c| c.is_ascii_hexdigit())
-        {
-            continue;
-        }
-        if field("Labels").split(',').any(|label| {
-            label
-                .trim()
-                .eq_ignore_ascii_case("com.docker.compose.oneoff=true")
-        }) {
-            continue;
-        }
-        ensure!(
-            !result.contains_key(name),
-            "Multiple containers for service {name}"
-        );
-        let mut url = None;
-        for port in row["Publishers"].as_array().into_iter().flatten() {
-            if name == "open-webui"
-                && port["TargetPort"] == 8080
-                && let Some(n) = port["PublishedPort"]
-                    .as_u64()
-                    .filter(|p| (1..=65535).contains(p))
-            {
-                let host = match port["URL"].as_str().unwrap_or_default() {
-                    "" | "0.0.0.0" | "::" => "127.0.0.1",
-                    other => other,
-                };
-                let addr: std::net::IpAddr = host.parse()?;
-                url = Some(format!(
-                    "http://{}",
-                    std::net::SocketAddr::new(addr, n as u16)
-                ));
-            }
-        }
-        let health = if field("Health").is_empty() {
-            field("State")
-        } else {
-            field("Health")
-        };
-        result.insert(
-            name.to_owned(),
-            Service {
-                id: id.into(),
-                running: field("State") == "running",
-                image: field("Image").into(),
-                health: health.into(),
-                url,
-            },
-        );
-    }
-    Ok(result)
 }
 
 pub async fn control(
