@@ -4,7 +4,7 @@ from urllib.parse import quote
 from urllib.request import urlopen
 
 from kiln import stack
-from kiln.fit import GIB
+from kiln.fit import GIB, dimensions
 from kiln.runtime import local_name
 from kiln.stack import Error
 
@@ -52,6 +52,31 @@ def variants(source, name):
     raise Error("Invalid model name")
 
 
+def metadata(name, tag, digest, hub):
+    try:
+        if hub:
+            data = json.loads(fetch(HUB + "/" + name + "/resolve/main/config.json"))
+            conf = data.get("text_config", data)
+            fields = {
+                "block_count": conf.get("num_hidden_layers"),
+                "attention.head_count": conf.get("num_attention_heads"),
+                "attention.head_count_kv": conf.get("num_key_value_heads"),
+                "embedding_length": conf.get("hidden_size"),
+                "attention.key_length": conf.get("head_dim"),
+                "attention.value_length": conf.get("head_dim"),
+                "context_length": conf.get("max_position_embeddings")
+            }
+            return dimensions(lambda key: int(fields[key] or 0))
+        if not re.fullmatch("sha256:[0-9a-f]{64}", digest):
+            return {}
+        page = fetch("https://ollama.com/library/" + name + ":" + tag + "/blobs/" + digest[7:19])
+        fields = dict(re.findall(r">([\w.-]+)</div>\s*<div [^>]+>\s*([\w.-]+)</div>", page))
+        prefix = fields.get("general.architecture", "") + "."
+        return dict(dimensions(lambda key: int(fields.get(prefix + key, 0))), quant=fields.get("general.file_type"))
+    except (OSError, ValueError, TypeError, AttributeError, Error):
+        return {}
+
+
 def remote(source, name, tag):
     if tag not in variants(source, name):
         raise Error("Variant unavailable. Refresh the catalog.")
@@ -59,10 +84,11 @@ def remote(source, name, tag):
     base = HUB + "/v2/" if hub else "https://registry.ollama.ai/v2/library/"
     ref = ("hf.co/" if hub else "") + name + ":" + tag
     layers = json.loads(fetch(base + name + "/manifests/" + tag))["layers"]
-    if not local_name(ref) or not any(layer["mediaType"] == "application/vnd.ollama.image.model" for layer in layers):
+    model = next((layer for layer in layers if layer["mediaType"] == "application/vnd.ollama.image.model"), None)
+    if not local_name(ref) or not model:
         raise Error("No local weights in this variant")
     return dict(model=ref, size=sum(int(layer["size"]) for layer in layers) / GIB,
-                files=[layer["digest"] for layer in layers])
+                files=[layer["digest"] for layer in layers], **metadata(name, tag, model["digest"], hub))
 
 
 STRATA_CATALOG = """

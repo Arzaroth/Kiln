@@ -26,21 +26,27 @@ def capacity(service=None, container=None):
     return dict(ram=ram, gpu=gpu, disk=disk)
 
 
-def gguf_cache(path):
+def dimensions(field):
+    layers = field("block_count")
+    heads = field("attention.head_count")
+    kv = field("attention.head_count_kv")
+    dim = field("embedding_length") // heads if heads else 0
+    width = (field("attention.key_length") or dim) + (field("attention.value_length") or dim)
+    return dict(kv=2 * layers * kv * width, limit=field("context_length"))
+
+
+def gguf_metadata(path):
     with path.open("rb") as file:
         header = file.read(2 << 20)
     if header[:4] != b"GGUF":
         raise Error("Expected a GGUF model file")
+
     def field(name):
-        key = b"." + name + b"\x04\x00\x00\x00"
+        key = b"." + name.encode() + b"\x04\x00\x00\x00"
         i = header.find(key)
         return struct.unpack_from("<I", header, i + len(key))[0] if 0 <= i <= len(header) - len(key) - 4 else 0
-    layers = field(b"block_count")
-    heads = field(b"attention.head_count")
-    kv = field(b"attention.head_count_kv")
-    dim = field(b"embedding_length") // heads if heads else 0
-    width = (field(b"attention.key_length") or dim) + (field(b"attention.value_length") or dim)
-    return 2 * layers * kv * width
+
+    return dimensions(field)
 
 
 def estimate(item, context, free):
@@ -55,6 +61,8 @@ def estimate(item, context, free):
     gpu = free["gpu"] or 0
     if disk and free["disk"] is not None and free["disk"] < disk + 0.5:
         verdict = "diskLow"
+    elif item.get("limit") and context > item["limit"]:
+        verdict = "contextHigh"
     elif not need:
         verdict = "unknownFit"
     elif gpu >= need:
@@ -64,4 +72,4 @@ def estimate(item, context, free):
     else:
         verdict = "memoryLow"
     return dict(free=free, cache=cache, need=need, heuristic=not bool(item.get("kv")),
-                size=size, disk=disk, verdict=verdict)
+                size=size, disk=disk, verdict=verdict, limit=item.get("limit"), quant=item.get("quant"))

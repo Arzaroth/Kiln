@@ -41,7 +41,7 @@ def local(data, spec):
     item = dict(model=model if ":" in model else model + ":latest",
                 stamp=[stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns])
     if data["source"] == "gguf":
-        return dict(item, size=stat.st_size / fit.GIB, kv=fit.gguf_cache(path))
+        return dict(item, size=stat.st_size / fit.GIB, **fit.gguf_metadata(path))
     if data["source"] != "file" or "container" not in spec or stat.st_size > 1048576:
         raise Error("Modelfiles require Compose Ollama and a file under 1 MiB")
     text = path.read_text()

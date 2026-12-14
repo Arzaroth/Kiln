@@ -333,7 +333,7 @@ Item {
             Layout.fillWidth: true
             spacing: Style.space(10)
             Label {
-                color: root.review && ["diskLow", "memoryLow"].includes(root.review.verdict) ? Commons.Color.urgent : root.accent
+                color: root.review && ["diskLow", "memoryLow", "contextHigh"].includes(root.review.verdict) ? Commons.Color.urgent : root.accent
                 text: root.review ? root.t(root.review.verdict) : ""
                 font.bold: true
             }
@@ -347,6 +347,8 @@ Item {
                         root.t("diskNeed") + "  " + root.gib(r.disk) + " / " + root.gib(r.free.disk),
                         root.t("freeMemory") + "  " + root.gib(r.free.ram) + " RAM · " + root.gib(r.free.gpu) + " VRAM"
                     ]
+                    if (r.limit) lines.push(root.t("contextLimit") + "  " + r.limit)
+                    if (r.quant) lines.push(root.t("quant") + "  " + r.quant)
                     if (r.base) lines.push("FROM " + r.base)
                     if (r.heuristic) lines.push(root.t("roughCache"))
                     return lines.join("\n")

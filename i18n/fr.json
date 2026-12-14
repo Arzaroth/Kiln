@@ -135,5 +135,8 @@
   "complete": "Modèle disponible",
   "canceling": "Annulation…",
   "retry": "Réessayer",
-  "catalogFailed": "Échec. Vérifiez le moteur et réessayez."
+  "catalogFailed": "Échec. Vérifiez le moteur et réessayez.",
+  "contextHigh": "Contexte supérieur à la limite annoncée",
+  "contextLimit": "Limite de contexte",
+  "quant": "Quantification"
 }

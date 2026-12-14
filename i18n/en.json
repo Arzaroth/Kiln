@@ -135,5 +135,8 @@
   "complete": "Model ready",
   "canceling": "Canceling…",
   "retry": "Retry",
-  "catalogFailed": "Could not finish. Check the runtime and retry."
+  "catalogFailed": "Could not finish. Check the runtime and retry.",
+  "contextHigh": "Above the published context limit",
+  "contextLimit": "Context limit",
+  "quant": "Quantization"
 }
