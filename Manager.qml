@@ -45,7 +45,7 @@ PanelKeyCatcher {
     onActivateRequested: if (current && actions[cursor]) backend.request(current.id, actions[cursor])
     onDeleteRequested: if (current) backend.request(current.id, "remove")
     onCloseRequested: dismiss()
-    onTabRequested: backend.nextPage()
+    onTabRequested: direction => backend.nextPage(direction)
     onTextKey: function(text) { if (text === "r") reload() }
 
     function reload() {

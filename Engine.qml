@@ -47,10 +47,10 @@ Item {
         sharing = name === "network"
     }
 
-    function nextPage() {
+    function nextPage(direction) {
         const pages = managed ? ["models", "services", "native", "network"] : ["native", "network"]
         const index = pages.indexOf(sharing ? "network" : managed ? page : "native")
-        selectPage(pages[(index + 1) % pages.length])
+        selectPage(pages[(index + direction + pages.length) % pages.length])
     }
 
     WatchedFile { id: agent; path: root.home + "/.config/omarchy/defaults/agent" }

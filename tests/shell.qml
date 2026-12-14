@@ -67,7 +67,13 @@ ShellRoot {
                 break
             case 4:
                 check(engine.failure.includes("mock refusal"), "action failure")
+                check(panel.current.id === "strata/test-q" && panel.actions[0] === "opencode", "runtime model")
+                panel.tabRequested(1)
+                check(engine.servicesPage && panel.current.service === "strata", "service page")
+                panel.activateRequested(0)
+                check(engine.confirmation.action === "stopService" && !engine.pending, "service confirmation")
                 engine.opened = false
+                check(!engine.confirmation && engine.modelsPage, "reset on close")
                 console.log("MANAGER_PASS")
                 Qt.quit()
             }

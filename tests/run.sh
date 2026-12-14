@@ -24,7 +24,19 @@ case "$*" in
     *) printf '%s\n' "$*" >> "$HOME/actions"; echo "mock refusal" >&2; exit 1 ;;
 esac
 MOCK
-chmod +x "$work/bin/omarchy-models"
+mkdir -p "$work/home/.local/bin"
+cat > "$work/home/.local/bin/kiln" <<'MOCK'
+#!/bin/bash
+if [[ $* != "list --json" ]]; then
+    echo "$*" >> "$HOME/actions"
+    exit 1
+elif [[ -f $HOME/actions ]]; then
+    echo '{"models":[{"runtime":"strata","model":"test-q","id":"strata/test-q","loaded":false}],"services":{"strata":{"id":"aabbccddeeff","running":true,"health":"healthy"}}}'
+else
+    echo '{"models":[],"services":{}}'
+fi
+MOCK
+chmod +x "$work/bin/omarchy-models" "$work/home/.local/bin/kiln"
 qs=$(command -v quickshell)
 HOME="$work/home" PATH="$work/bin" /usr/bin/timeout 15 "$qs" -p "$work/config" --no-color > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
 if ! grep -q 'MANAGER_PASS' "$work/log" || grep -Eq 'MANAGER_FAIL|ERROR|WARN scene' "$work/log"; then

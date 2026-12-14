@@ -49,6 +49,9 @@ mkdir -p "$target" "$HOME/.local/bin"
 touch "$HOME/.local/bin/kiln"
 reject
 rm "$HOME/.local/bin/kiln"
+mkdir -p "$HOME/.local/share/kiln/core"
+reject
+rmdir "$HOME/.local/share/kiln/core"
 reject
 reject --uninstall
 rmdir "$target"
@@ -69,6 +72,8 @@ scripts/install.sh --version "$version"
 [[ ! -e $target/previous ]]
 bash < scripts/install.sh
 cmp Models.js "$target/Models.js"
+"$HOME/.local/bin/kiln" init
+[[ -s $HOME/.config/kiln/stack/compose.yaml && -s $HOME/.config/kiln/stack/litellm.yaml ]]
 printf 'corrupt\n' >> "$release/kiln-$version.tar.gz"
 reject --version "$tag"
 grep -q 'checksum mismatch' "$temp/rejected"
