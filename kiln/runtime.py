@@ -55,6 +55,8 @@ def query(spec, path, data=None, timeout=10):
             proc.kill()
             raise Error("Runtime timed out") from exc
     status, _, body = raw.partition(b"\n")
+    if status == b"409" and spec.get("kind") == "strata":
+        raise Error("Strata is busy. Retry when outstanding requests finish.")
     if proc.returncode or status != b"200" or len(body) > 4_194_304:
         raise Error("Runtime API unavailable")
     return json.loads(body or b"{}")
@@ -92,8 +94,10 @@ def discover(name, spec, current):
         if not local_name(model):
             continue
         actions = ["opencode", "pi"]
+        if kind in ("ollama", "strata") and isinstance(item["loaded"], bool):
+            actions.append("unload" if item["loaded"] else "load")
         if kind == "ollama":
-            actions += ["unload" if item["loaded"] else "load", "remove"]
+            actions.append("remove")
         identity = name + "/" + model
         preset = presets.get(identity, {})
         item["context"] = item.get("context") or preset.get("context")
@@ -136,7 +140,14 @@ def target(identity, action):
 def manage(action, identity, modelfile=None, quantize=None):
     spec, item = target(identity, action)
     model = item["model"]
-    if action == "create":
+    if spec["kind"] == "strata":
+        if action not in ("load", "unload"):
+            raise Error("Strata only supports loading and unloading its configured model")
+        reply = query(spec, "/v1/" + action, {"model": model}, timeout=600)
+        expected = action == "load"
+        if not isinstance(reply, dict) or reply.get("model") != model or reply.get("loaded") is not expected:
+            raise Error("Strata did not confirm the requested model state")
+    elif action == "create":
         if not modelfile:
             filename = profiles().get(identity, {}).get("modelfile", "")
             if re.fullmatch(r"Modelfile[.a-zA-Z0-9_-]*", filename):
