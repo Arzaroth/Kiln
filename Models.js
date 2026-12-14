@@ -75,6 +75,19 @@ function progress(m) {
     return { fraction: Math.min(1, (amount(p.done_bytes) || 0) / total), rate: amount(p.rate_bytes_s) }
 }
 
+function unavailableRecipe(r) {
+    const reason = clean(r.reason, 300)
+    const memory = /^needs (\d+(?:\.\d+)?) GiB GPU-addressable memory, this GPU has (\d+(?:\.\d+)?)$/.exec(reason)
+    const runtime = /^runtime \S+ can't run on (\S+)$/.exec(reason)
+    return {
+        incompatible: true, id: r.id, name: clean(r.name) || r.id, runtime: clean(r.runtime) || r.id,
+        state: memory ? "gpuLimit" : runtime ? "unsupported" : "incompatible",
+        gpuNeeded: memory ? Number(memory[1]) : null,
+        gpuTotal: memory ? Number(memory[2]) : null,
+        device: runtime ? runtime[1] : "", reason: reason, actions: []
+    }
+}
+
 function inventory(recipes, status, network, memory, free, pin, sharing) {
     const rows = []
     const models = status ? status.models : {}
@@ -139,6 +152,13 @@ function inventory(recipes, status, network, memory, free, pin, sharing) {
         if (!sharing) {
             for (const id of Object.keys(catalog)) {
                 if (!models[id] && catalog[id].available === true) add(id, {}, catalog[id], false)
+            }
+            if (!rows.length) {
+                return Object.keys(catalog)
+                    .filter(id => !models[id] && catalog[id].available === false)
+                    .map(id => unavailableRecipe(catalog[id]))
+                    .sort((a, b) => (a.gpuNeeded ?? Infinity) - (b.gpuNeeded ?? Infinity)
+                        || Number(!!a.device) - Number(!!b.device) || a.id.localeCompare(b.id))
             }
         }
     }

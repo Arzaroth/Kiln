@@ -21,6 +21,7 @@ PanelKeyCatcher {
     property string selection: ""
     readonly property int position: Math.max(0, ids.indexOf(selection))
     readonly property var current: rows[position] || null
+    readonly property bool noMatch: !!current && !!current.incompatible
     readonly property string options: current ? current.actions.join(" ") : ""
     readonly property var actions: options ? options.split(" ") : []
     property int cursor: 0
@@ -57,6 +58,7 @@ PanelKeyCatcher {
     }
 
     function facts(row) {
+        if (row.incompatible) return row.runtime
         const parts = []
         if (row.host) parts.push(row.host)
         else if (backend.sharing) parts.push(labels.t("device"))
@@ -71,6 +73,10 @@ PanelKeyCatcher {
     }
 
     function details(row) {
+        if (row.state === "gpuLimit")
+            return labels.t("gpuReason").arg(number(row.gpuNeeded, 1)).arg(number(row.gpuTotal, 1))
+        if (row.state === "unsupported") return labels.t("runtimeReason").arg(row.device)
+        if (row.state === "incompatible") return row.reason || labels.t("unknownReason")
         if (backend.sharing) return row.host ? row.dns + "/" + row.recipe : row.id
         const parts = [row.id]
         if (row.download) {
@@ -171,6 +177,7 @@ PanelKeyCatcher {
             text: {
                 if (root.backend.problem) return root.backend.problem
                 if (root.backend.pending) return root.labels.t("busy").arg(root.backend.target)
+                if (root.noMatch) return root.labels.t("noMatch")
                 if (!root.backend.sharing) return ""
                 if (!root.backend.network) return root.labels.t("loading")
                 return root.labels.t(root.backend.network.can_share ? "networkHint" : "unavailable")
@@ -331,7 +338,7 @@ PanelKeyCatcher {
             Layout.fillWidth: true
             color: root.muted
             font.pixelSize: Style.font.caption
-            text: root.labels.t("keys")
+            text: root.labels.t(root.noMatch ? "browseKeys" : "keys")
         }
     }
 
