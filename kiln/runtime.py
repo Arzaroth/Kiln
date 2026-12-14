@@ -35,7 +35,7 @@ def endpoints(current):
     return result
 
 
-def transport(spec, path):
+def transport(spec, path, *options):
     if "container" in spec:
         cmd = ["docker", "exec", "-i", spec["container"], "python", "-c",
                WIRE.read_text(), spec["kind"], path]
@@ -43,7 +43,7 @@ def transport(spec, path):
     else:
         cmd = [sys.executable, "-I", str(WIRE), str(spec["port"]), path]
         env = {"KILN_UPSTREAM_KEY": os.getenv(spec.get("key_env") or "", "")}
-    return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    return subprocess.Popen([*cmd, *options], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, env=env)
 
 
