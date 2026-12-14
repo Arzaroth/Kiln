@@ -57,6 +57,14 @@ class Kiln(unittest.TestCase):
         self.cli("deploy", "ollama", error=True)
         self.cli("webui", error=True)
 
+    def test_private_directory(self):
+        for home in ("", "relative"):
+            self.assertIn("absolute", self.cli("init", HOME=home, error=True))
+        self.root.mkdir(parents=True)
+        self.root.chmod(0o775)
+        self.assertIn("writable", self.cli("init", error=True))
+        self.assertFalse(self.stack.exists())
+
     def test_adopt(self):
         source = self.home / "old"
         source.mkdir()
@@ -77,6 +85,7 @@ class Kiln(unittest.TestCase):
         self.cli("stop", "ollama", "--expected-id", "changed", error=True)
         self.cli("stop", "ollama", "--expected-id", "1" * 12)
         self.cli("start", "strata")
+        self.cli("start", "ollama", MODE="duplicate", error=True)
         self.cli("switch", "ollama")
         self.cli("switch", "strata", OFF="strata")
         self.cli("gaming", "on", OFF="strata")
@@ -118,7 +127,8 @@ class Kiln(unittest.TestCase):
         self.cli("create", "ollama/idle:2", "--quantize", "Q4")
         self.cli("create", "ollama/custom", self.root / "models/Modelfile.demo")
         self.cli("pull", "ollama/demo")
-        for mode in ("error", "short"):
+        self.cli("load", "ollama/idle:2", MODE="broken", error=True)
+        for mode in ("error", "short", "huge", "broken"):
             self.cli("pull", "ollama/demo", MODE=mode, error=True)
         self.cli("load", "strata/demo-q", MODE="idle")
         self.cli("unload", "strata/demo-q")
@@ -131,6 +141,9 @@ class Kiln(unittest.TestCase):
         self.cli("init")
         for client in ("opencode", "pi"):
             self.cli(client, "omarchy/demo")
+            self.cli(client, "omarchy/box.local/demo-cloud")
+            for invalid in ("host/a/b", "demo:tag", "-bad/demo", "demo..bad"):
+                self.cli(client, "omarchy/" + invalid, error=True)
             self.cli(client, "ollama/demo:latest")
         self.cli("opencode", "ollama/demo:latest", MODE="busy")
         self.assertIn("omarchy-agent --local-model demo", self.calls.read_text())
@@ -241,6 +254,8 @@ class Kiln(unittest.TestCase):
             Thread(target=server.serve_forever, args=(.05,), daemon=True).start()
             try:
                 self.assertIn("studio/demo available", self.cli("list"))
+                for client in ("opencode", "pi"):
+                    self.cli(client, "studio/demo", MODE="key")
                 self.cli("remove", "local/demo", "--yes")
                 self.cli("pull", "local/demo")
                 file = self.home / "demo.gguf"

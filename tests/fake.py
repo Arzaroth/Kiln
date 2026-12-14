@@ -4,6 +4,9 @@ import os
 from pathlib import Path
 import sys
 
+if not __debug__:
+    raise RuntimeError("Tests require Python assertions")
+
 home = Path(os.environ["HOME"])
 cmd = Path(sys.argv[0]).name
 args = sys.argv[1:]
@@ -18,17 +21,27 @@ def emit(value):
 
 
 def session(options):
-    from urllib.request import urlopen, Request
+    from urllib.request import build_opener, ProxyHandler, Request
+    from urllib.parse import urlsplit
     from urllib.error import HTTPError
     url = options.get("baseURL") or options["baseUrl"]
+
+    assert urlsplit(url).hostname == "127.0.0.1"
+    if mode == "key":
+        assert "KILN_KEY" not in os.environ
+        return
+    opener = build_opener(ProxyHandler({}))
 
     def post(path="/chat/completions", model="selected", token=options["apiKey"], stream=False):
         data = json.dumps(dict(model=model, stream=stream)).encode()
         request = Request(url + path, data=data, headers={"Authorization": "Bearer " + token})
         try:
-            with urlopen(request, timeout=5) as response:
+            with opener.open(request, timeout=5) as response:
                 assert response.headers["Content-Type"] == ("text/event-stream" if stream else "application/json")
-                assert json.load(response)["model"] == "demo:latest"
+                if stream:
+                    assert response.read().splitlines() == [b'data: demo:latest', b'', b'data: second', b'', b'data: [DONE]', b'']
+                else:
+                    assert json.load(response)["model"] == "demo:latest"
                 return response.status
         except HTTPError as e:
             return e.code
@@ -66,6 +79,9 @@ elif cmd == "docker":
             emit({"services": {"ollama": {"volumes": [{"type": "bind", "source": str(source)}]}}})
         elif "ps" in args:
             emit(dict(Service="unknown", ID="bad"))
+            emit(dict(Service="ollama", ID="a"*12, Labels="com.docker.compose.oneoff=True"))
+            if mode == "duplicate":
+                emit(dict(Service="ollama", ID="b"*12))
             for k, id in ids.items():
                 state = "exited" if k in os.environ.get("OFF", "").split() else "running"
                 health = "unhealthy" if mode == "unhealthy" else ""
@@ -98,6 +114,11 @@ elif cmd == "docker":
             print("409")
             sys.exit()
         print("200")
+        if mode == "broken" and path in ("/api/generate", "/api/pull"):
+            sys.exit(1)
+        if mode == "huge":
+            print("x" * (2 << 20))
+            sys.exit()
         if path == "/api/ps":
             emit(dict(models=[dict(name="demo:latest", size_vram=1024, context_length=8192)]))
         elif path == "/api/tags":
@@ -110,7 +131,11 @@ elif cmd == "docker":
                 emit(dict(total=20, completed=5))
                 emit(dict(status="success"))
         elif path == "/v1/chat/completions":
-            emit(json.loads(data))
+            body = json.loads(data)
+            if body.get("stream"):
+                print("data: " + body["model"] + "\n\ndata: second\n\ndata: [DONE]\n")
+            else:
+                emit(body)
         elif path.startswith("/v1/"):
             emit(dict(model="wrong" if mode == "wait" else "demo-q", loaded=path == "/v1/load"))
         else:

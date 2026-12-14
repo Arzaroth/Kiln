@@ -1,5 +1,6 @@
 from contextlib import redirect_stdout
 import io
+from http.client import IncompleteRead
 import json
 from pathlib import Path
 import runpy
@@ -47,6 +48,9 @@ class Helpers(unittest.TestCase):
         with patch.dict("os.environ", STRATA_API_KEY="test"):
             wire["request"]("ollama", "/api/tags", b"", io.BytesIO())
         self.assertNotIn("Authorization", http.return_value.request.call_args.args[3])
+        http.return_value.getresponse.return_value.length = 5
+        with self.assertRaises(IncompleteRead):
+            wire["request"]("ollama", "/api/tags", b"", io.BytesIO())
         with self.assertRaises(KeyError):
             wire["request"]("1234", "/v1/models", b"", io.BytesIO())
 
