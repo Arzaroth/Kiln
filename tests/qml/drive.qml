@@ -24,13 +24,14 @@ Item {
     }
 
     Timer {
+        id: driver
         interval: 30
         running: true
-        repeat: true
         property int stage: 0
         onTriggered: {
             try {
                 root.drive(stage++)
+                Qt.callLater(driver.start)
             } catch (error) {
                 console.error(error, error.stack)
                 Qt.exit(1)
