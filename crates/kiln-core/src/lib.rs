@@ -13,3 +13,4 @@ pub fn private_dir() -> Result<PathBuf> {
         .create(&path)?;
     Ok(path)
 }
+pub mod stack;
