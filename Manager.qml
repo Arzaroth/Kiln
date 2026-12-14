@@ -82,6 +82,10 @@ PanelKeyCatcher {
         return Commons.I18n.formatNumber(value, decimals || 0)
     }
 
+    function inlineAction(action) {
+        return action === "load" || action === "unload"
+    }
+
     function facts(row) {
         if (row.incompatible) return row.runtime
         if (row.service) return row.image || row.health
@@ -331,10 +335,27 @@ PanelKeyCatcher {
                         root.cursor = 0
                     }
                 }
+                Action {
+                    id: memoryButton
+                    readonly property string action: tile.row ? tile.row.actions.find(root.inlineAction) || "" : ""
+                    anchors.right: parent.right
+                    anchors.rightMargin: Style.space(6)
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !!action
+                    enabled: !root.backend.pending
+                    selected: tile.chosen && root.actions[root.cursor] === action
+                    iconText: action === "load" ? "" : ""
+                    tooltipText: action === "load" ? root.labels.t("load") : root.labels.t("unload")
+                    foreground: action === "load" ? root.accent : root.ink
+                    onClicked: {
+                        root.selection = tile.row.id
+                        root.backend.request(tile.row.id, action)
+                    }
+                }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
-                    anchors.right: parent.right
+                    anchors.right: memoryButton.visible ? memoryButton.left : parent.right
                     anchors.margins: Style.space(10)
                     spacing: Style.space(4)
                     RowLayout {
@@ -433,6 +454,7 @@ PanelKeyCatcher {
                 Action {
                     required property string modelData
                     required property int index
+                    visible: !root.inlineAction(modelData)
                     text: root.labels.t(modelData)
                     enabled: !root.backend.pending
                     selected: index === root.cursor
