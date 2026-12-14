@@ -52,6 +52,7 @@ rmdir "$target"
 scripts/install.sh
 [[ ! -e $target/scripts && ! -e $target/tests ]]
 cmp Widget.qml "$target/Widget.qml"
+cmp qmldir "$target/qmldir"
 touch "$target/previous" "$HOME/refuse"
 reject --release
 [[ -e $target/previous ]]
