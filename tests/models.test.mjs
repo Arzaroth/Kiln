@@ -160,3 +160,26 @@ test("unrecognized catalog reasons remain bounded plain text", () => {
     assert.equal(row.reason.length, 300)
     assert.ok(row.reason.startsWith("a b"))
 })
+
+test("managed models and services are distinct from native commands and fallback aliases", () => {
+    const ollama = {id: "ollama/demo:latest", runtime: "ollama", model: "demo:latest", kind: "ollama", loaded: false}
+    const strata = {id: "strata/q", runtime: "strata", model: "q", kind: "strata", loaded: false}
+    const service = {id: "ab".repeat(6), running: true, health: "healthy"}
+    const data = parse("stack", {
+        models: [ollama, strata, ollama, null, {...strata, model: "--help"}, {...ollama, id: "other"}],
+        services: {ollama: service, strata: {...service, running: false}, "open-webui": {...service, url: "http://example"}},
+        routes: [{name: "translate", fallbacks: ["cloud"]}], errors: ["offline"]
+    })
+    assert.deepEqual(Array.from(data.models, m => m.id), [strata.id, ollama.id])
+    assert.equal(data.fallback, "translate")
+    assert.equal(data.errors, "offline")
+    assert.equal(parse("stack", {models: {}, services: {}}), null)
+    const cmd = (row, action) => Array.from(models.managedCommand(row, action, "/kiln"))
+    assert.deepEqual(cmd(data.models[0], "opencode"), ["omarchy-launch-terminal", "-e", "/kiln", "opencode", strata.id])
+    assert.deepEqual(cmd(data.models[0], "remove"), [])
+    assert.deepEqual(cmd(data.models[1], "load"), ["/kiln", "load", ollama.id])
+    assert.deepEqual(cmd(data.models[1], "remove"), ["/kiln", "remove", ollama.id, "--yes"])
+    assert.deepEqual(cmd(data.services[1], "startService"), ["/kiln", "start", "strata"])
+    assert.deepEqual(cmd(data.services[2], "webui"), ["/kiln", "webui"])
+    assert.deepEqual(cmd(listing(local), "launch"), ["omarchy-agent", "--local-model", recipe.id])
+})

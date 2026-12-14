@@ -36,6 +36,7 @@ function parse(kind, text) {
     } catch (e) {
         return null
     }
+    if (kind === "stack") return parseStack(data)
     if (kind === "list") {
         if (!Array.isArray(data) || data.length > 512) return null
         return data.filter(r => object(r) && r.kind === "text" && recipeId(r.id))
@@ -192,4 +193,56 @@ function command(row, action) {
     case "share": return ["omarchy-models", action, row.recipe]
     }
     return []
+}
+
+function parseStack(data) {
+    if (!object(data) || !Array.isArray(data.models) || data.models.length > 512 || !object(data.services)) return null
+    const models = []
+    const services = []
+    const known = ["ollama", "strata", "litellm", "open-webui"]
+    for (const name of known) {
+        const s = data.services[name]
+        if (!object(s) || typeof s.running !== "boolean" || !/^[a-f0-9]{12,64}$/.test(s.id)) continue
+        const actions = s.running ? ["stopService"] : ["startService"]
+        if (name === "open-webui" && s.running && s.url) actions.unshift("webui")
+        services.push({
+            id: "service/" + name, service: name, identity: s.id, name: name,
+            state: s.running ? (s.health === "healthy" ? "healthy" : "running") : "stopped",
+            health: clean(s.health), actions: actions
+        })
+    }
+    const seen = new Set()
+    for (const m of data.models) {
+        if (!object(m) || typeof m.model !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,199}$/.test(m.model)
+            || m.model.includes("..") || !/^[a-z][a-z0-9-]{0,30}$/.test(m.runtime) || ["service", "omarchy"].includes(m.runtime)
+            || m.id !== m.runtime + "/" + m.model || seen.has(m.id)) continue
+        seen.add(m.id)
+        const actions = ["opencode", "pi"]
+        if (m.kind === "ollama") actions.push(m.loaded ? "unload" : "load", "remove")
+        models.push({
+            id: m.id, external: true, runtime: m.runtime, name: m.model,
+            state: m.loaded === true ? "loaded" : m.loaded === false ? "idle" : "available",
+            memory: amount(m.vram) === null ? null : m.vram / 1073741824,
+            measured: true, vram: true, context: amount(m.context), quant: clean(m.quant, 24),
+            size: amount(m.size), contention: m.contention === true, actions: actions
+        })
+    }
+    models.sort((a, b) => Number(b.state === "loaded") - Number(a.state === "loaded")
+        || Number(b.runtime === "strata") - Number(a.runtime === "strata") || a.name.localeCompare(b.name))
+    const errors = Array.isArray(data.errors) ? data.errors.slice(0, 16).map(s => clean(s, 32)).join(", ") : ""
+    const fallback = Array.isArray(data.routes) ? data.routes.filter(r => object(r) && Array.isArray(r.fallbacks)
+        && r.fallbacks.length).map(r => clean(r.name, 48)).join(", ").slice(0, 160) : ""
+    return { models: models, services: services, errors: errors, fallback: fallback }
+}
+
+function managedCommand(row, action, cli) {
+    if (!row || !row.actions.includes(action)) return []
+    if (row.service) {
+        if (action === "webui") return [cli, "webui"]
+        return [cli, action === "startService" ? "start" : "stop", row.service]
+    }
+    if (action === "opencode" || action === "pi")
+        return ["omarchy-launch-terminal", "-e", cli, action, row.external ? row.id : "omarchy/" + row.id]
+    if (row.external) return action === "remove" ? [cli, "remove", row.id, "--yes"] : [cli, action, row.id]
+    return command(row, action)
 }
