@@ -81,9 +81,12 @@ function unavailableRecipe(r) {
     const reason = clean(r.reason, 300)
     const memory = /^needs (\d+(?:\.\d+)?) GiB GPU-addressable memory, this GPU has (\d+(?:\.\d+)?)$/.exec(reason)
     const runtime = /^runtime \S+ can't run on (\S+)$/.exec(reason)
+    let state = "incompatible"
+    if (memory) state = "gpuLimit"
+    else if (runtime) state = "unsupported"
     return {
         incompatible: true, id: r.id, name: clean(r.name) || r.id, runtime: clean(r.runtime) || r.id,
-        state: memory ? "gpuLimit" : runtime ? "unsupported" : "incompatible",
+        state: state,
         gpuNeeded: memory ? Number(memory[1]) : null,
         gpuTotal: memory ? Number(memory[2]) : null,
         device: runtime ? runtime[1] : "", reason: reason, actions: []
@@ -203,6 +206,17 @@ function parseRelease(data) {
     return { current: clean(data.current, 40), available: data.available, latest: latest, owner: clean(data.owner, 240) }
 }
 
+function serviceState(service) {
+    if (!service.running) return "stopped"
+    if (service.health === "healthy") return "healthy"
+    return service.health === "unhealthy" ? "failed" : "running"
+}
+
+function modelState(loaded) {
+    if (typeof loaded !== "boolean") return "available"
+    return loaded ? "loaded" : "idle"
+}
+
 function parseStack(data) {
     if (!object(data) || !Array.isArray(data.models) || data.models.length > 512 || !object(data.services)) return null
     const models = []
@@ -211,19 +225,19 @@ function parseStack(data) {
     const names = {ollama: "Ollama", strata: "Strata", litellm: "LiteLLM", "open-webui": "Open WebUI"}
     for (const name of known) {
         const s = data.services[name]
-        if (!object(s) || typeof s.running !== "boolean" || !/^[a-f0-9]{12,64}$/.test(s.id)) continue
+        if (!object(s) || typeof s.running !== "boolean" || typeof s.id !== "string" || !/^[a-f0-9]{12,64}$/.test(s.id)) continue
         const actions = s.running ? ["stopService"] : ["startService"]
         if (name === "open-webui" && s.running && s.url) actions.unshift("webui")
         services.push({
             id: "service/" + name, service: name, identity: s.id, name: names[name], image: clean(s.image),
-            state: s.running ? (s.health === "healthy" ? "healthy" : s.health === "unhealthy" ? "failed" : "running") : "stopped",
+            state: serviceState(s),
             health: clean(s.health), actions: actions
         })
     }
     const seen = new Set()
     for (const m of data.models) {
         if (!object(m) || typeof m.model !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,199}$/.test(m.model)
-            || m.model.includes("..") || !/^[a-z][a-z0-9-]{0,30}$/.test(m.runtime) || ["service", "omarchy"].includes(m.runtime)
+            || m.model.includes("..") || typeof m.runtime !== "string" || !/^[a-z][a-z0-9-]{0,30}$/.test(m.runtime) || ["service", "omarchy"].includes(m.runtime)
             || m.id !== m.runtime + "/" + m.model || seen.has(m.id)) continue
         seen.add(m.id)
         const actions = ["opencode", "pi"]
@@ -236,7 +250,7 @@ function parseStack(data) {
         models.push({
             id: m.id, external: true, runtime: m.runtime, name: clean(m.label) || m.model,
             budgetRam: amount(m.ram_gib), budgetVram: amount(m.vram_gib),
-            state: m.loaded === true ? "loaded" : m.loaded === false ? "idle" : "available",
+            state: modelState(m.loaded),
             memory: amount(m.vram) === null ? null : m.vram / 1073741824,
             measured: true, vram: true, context: amount(m.context), quant: clean(m.quant, 24),
             size: amount(m.size), contention: m.contention === true, actions: actions
