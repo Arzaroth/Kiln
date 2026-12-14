@@ -1,0 +1,246 @@
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from threading import Thread
+import unittest
+
+BIN = Path(os.environ.get("KILN_BIN", "target/debug/kiln")).resolve()
+STRATA = dict(runtime="strata", source="strata", name="demo · Coding", context=8192, variant="Q2")
+LOCAL = dict(runtime="ollama", source="gguf", name="local", context=8192, path="~/demo.gguf")
+
+
+class Kiln(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        self.root = self.home / ".config/kiln"
+        self.stack = self.root / "stack"
+        self.calls = self.home / "calls"
+        self.env = dict(os.environ, HOME=temp.name, PATH=temp.name,
+                        XDG_CONFIG_HOME=str(self.home / ".config"), XDG_CACHE_HOME=str(self.home / ".cache"),
+                        MODE="", OFF="", KILN_KEY="secret")
+        for cmd in "docker nvidia-smi xdg-open opencode pi omarchy-agent omarchy-models".split():
+            (self.home / cmd).symlink_to(Path(__file__).with_name("fake.py").resolve())
+        (self.home / "python3").symlink_to(sys.executable)
+
+    def cli(self, *args, error=False, **env):
+        result = subprocess.run([BIN, *args], env={**self.env, **env}, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode != 0, error, (args, result.stderr, result.stdout))
+        self.assertNotIn("private", result.stderr)
+        return result.stderr if error else result.stdout
+
+    def catalog(self, operation, data, **kw):
+        raw = self.cli("catalog", operation, "--data", json.dumps(data), **kw)
+        return raw if kw.get("error") or operation == "install" else json.loads(raw)
+
+    def test_idle_and_updates(self):
+        self.assertEqual(self.cli("list"), "")
+        self.assertFalse(self.root.exists())
+        path = self.home / ".cache/kiln/update.json"
+        path.parent.mkdir(parents=True)
+        path.write_text('{"latest":"9.0.0"}')
+        status = json.loads(self.cli("list", "--json"))["update"]
+        self.assertTrue(status["available"])
+        self.assertEqual(self.cli("--version").strip(), "Kiln " + status["current"])
+        plugin = self.home / ".config/omarchy/plugins/arzaroth.local-models"
+        (plugin / ".git").mkdir(parents=True)
+        self.assertIn("managed separately", self.cli("--update", error=True))
+        self.cli("remove", "ollama/demo", error=True)
+        self.cli("deploy", "ollama", error=True)
+        self.cli("webui", error=True)
+
+    def test_adopt(self):
+        source = self.home / "old"
+        source.mkdir()
+        for name in (".env", "compose.yaml", "litellm.yaml"):
+            (source / name).write_text("private")
+        for mode in ("mount", "rollback"):
+            self.cli("adopt", source, MODE=mode, error=True)
+            self.assertFalse((source / ".env").is_symlink())
+            self.assertFalse(self.stack.exists())
+        self.cli("adopt", source)
+        self.assertEqual((source / ".env").resolve(), self.stack / ".env")
+        self.cli("adopt", source, error=True)
+
+    def test_services(self):
+        self.cli("init")
+        self.cli("init", error=True)
+        self.assertEqual((self.stack / ".env").stat().st_mode & 0o777, 0o600)
+        self.cli("stop", "ollama", "--expected-id", "changed", error=True)
+        self.cli("stop", "ollama", "--expected-id", "1" * 12)
+        self.cli("start", "strata")
+        self.cli("switch", "ollama")
+        self.cli("switch", "strata", MODE="fail", OFF="strata", error=True)
+        self.assertIn("docker start " + "1" * 12, self.calls.read_text())
+        self.cli("gaming", "on")
+        self.cli("gaming", "on", error=True)
+        self.cli("gaming", "off", OFF="ollama strata")
+        self.assertFalse((self.root / "paused.json").exists())
+        self.cli("update", "strata", "--apply")
+        self.cli("deploy", "open-webui", "--apply")
+        self.cli("webui")
+        for expected in ["--pull always", "--pull missing", "xdg-open http://127.0.0.1:3456"]:
+            self.assertIn(expected, self.calls.read_text())
+        (self.stack / "litellm.yaml").write_text(json.dumps({
+            "model_list": [{"model_name": "demo"}, {"model_name": "hidden", "model_info": {"hidden": True}}],
+            "router_settings": {"fallbacks": [{"demo": ["remote"]}]}}))
+        self.assertEqual(json.loads(self.cli("routes")), [dict(name="demo", model=None, fallbacks=["remote"])])
+
+    def test_models(self):
+        self.cli("init")
+        preset = {"ollama/idle:2": dict(label="Mine", modelfile="Modelfile.demo", context=4096)}
+        (self.root / "profiles.json").write_text(json.dumps(preset))
+        (self.root / "models").mkdir()
+        (self.root / "models/Modelfile.demo").write_text("FROM demo")
+        rows = json.loads(self.cli("list", "--json"))["models"]
+        self.assertEqual([x["id"] for x in rows], ["ollama/demo:latest", "ollama/idle:2", "strata/demo-q"])
+        self.assertEqual(rows[1]["label"], "Mine")
+        self.assertTrue(rows[0]["contention"])
+        self.assertIn("idle:2 idle", self.cli("list"))
+        self.assertIn("ollama", json.loads(self.cli("list", "--json", OFF="litellm"))["errors"])
+        self.cli("load", "ollama/idle:2")
+        self.cli("unload", "ollama/demo:latest")
+        self.cli("remove", "ollama/demo:latest", "--yes")
+        self.cli("create", "ollama/idle:2", "--quantize", "Q4")
+        self.cli("pull", "ollama/demo")
+        for mode in ("error", "short"):
+            self.cli("pull", "ollama/demo", MODE=mode, error=True)
+        self.cli("load", "strata/demo-q", MODE="idle")
+        self.cli("unload", "strata/demo-q")
+        self.cli("unload", "strata/demo-q", MODE="busy", error=True)
+        for action, model in [("load", "strata/demo-q"), ("pull", "ollama/demo:cloud"),
+                              ("create", "ollama/other"), ("pull", "strata/demo-q"), ("load", "bad")]:
+            self.cli(action, model, error=True)
+
+    def test_clients(self):
+        self.cli("init")
+        for client in ("opencode", "pi"):
+            self.cli(client, "omarchy/demo")
+            self.cli(client, "ollama/demo:latest")
+        self.cli("opencode", "ollama/demo:latest", MODE="busy")
+        self.assertIn("omarchy-agent --local-model demo", self.calls.read_text())
+
+    def test_strata(self):
+        self.cli("init")
+        self.assertEqual(self.catalog("engines", {}), ["ollama", "strata"])
+        self.assertEqual(self.catalog("search", dict(STRATA, query="coding")), ["demo · Coding"])
+        self.assertEqual(self.catalog("variants", STRATA), ["Q2"])
+        for change in (dict(context=123), dict(variant="x"), dict(context=2048), dict(runtime="bad")):
+            self.catalog("preview", dict(STRATA, **change), error=True)
+        data = dict(STRATA, webui=True)
+        plan = self.catalog("preview", data)
+        self.assertEqual(plan["alias"], "kiln-demo-q")
+        data["token"] = plan["token"]
+        path = self.stack / "compose.yaml"
+        text = path.read_text()
+        self.catalog("install", data, error=True, MODE="full")
+        self.catalog("install", data, error=True, MODE="fail")
+        self.assertEqual(path.read_text(), text)
+        self.catalog("install", data, error=True, MODE="unhealthy")
+        self.assertEqual(path.read_text(), text)
+        self.assertIn("complete", self.catalog("install", data))
+        self.assertIn('MODEL: "Q2"', path.read_text())
+        self.assertEqual(path.with_suffix(".yaml.kiln-backup").read_text(), text)
+        self.assertIn("kiln-demo-q", self.cli("routes"))
+        self.catalog("preview", data, error=True)
+        path.write_text(text.replace("MODEL:", "MODEL_PATH:"))
+        self.catalog("preview", STRATA, error=True)
+
+    def test_cancel(self):
+        self.cli("init")
+        data = dict(STRATA, token=self.catalog("preview", STRATA)["token"])
+        path = self.stack / "compose.yaml"
+        before = path.read_bytes()
+        with subprocess.Popen([BIN, "catalog", "install", "--data", json.dumps(data)], env=dict(self.env, MODE="wait"),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+            try:
+                for _ in range(150):
+                    if "/v1/status" in self.calls.read_text():
+                        break
+                    import time
+                    time.sleep(.04)
+                proc.terminate()
+                out, err = proc.communicate(timeout=6)
+                self.assertIn("restoring", out)
+                self.assertIn("canceled", err)
+                self.assertEqual(path.read_bytes(), before)
+            finally:
+                proc.kill()
+
+    def test_import(self):
+        self.cli("init")
+        file = self.home / "demo.gguf"
+        for content in [b"oops", b"GGUF"]:
+            file.write_bytes(content)
+            if content == b"oops":
+                self.catalog("preview", LOCAL, error=True)
+        plan = self.catalog("preview", LOCAL)
+        data = dict(LOCAL, token=plan["token"])
+        with (self.root / "install.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertIn("Another", self.catalog("install", data, error=True))
+        self.assertIn("uploading", self.catalog("install", data))
+        file.write_bytes(b"GGUF changed")
+        self.assertIn("changed", self.catalog("install", data, error=True))
+        data = dict(LOCAL, source="file", webui=True)
+        for content in ["FROM demo\nADAPTER local", "FROM other"]:
+            file.write_text(content)
+            self.catalog("preview", data, error=True)
+        file.write_text("FROM demo\nSYSTEM test")
+        plan = self.catalog("preview", data)
+        self.assertEqual(plan["base"], "demo:latest")
+        data["token"] = plan["token"]
+        self.assertIn("Model installed", self.catalog("install", data, error=True, MODE="unhealthy"))
+        self.assertIn("complete", self.catalog("install", data))
+
+    def test_loopback(self):
+        seen = []
+
+        class Runtime(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                seen.append((self.path, raw, self.headers.get("Authorization")))
+                self.send_response(200)
+                self.end_headers()
+                if self.path in ["/api/create", "/api/pull"]:
+                    self.wfile.write(b'{"total":10,"completed":3}\n{"status":"success"}\n')
+                elif self.path == "/v1/models":
+                    self.wfile.write(b'{"data":[{"id":"demo"}]}')
+                elif self.path in ["/api/ps", "/api/tags"]:
+                    self.wfile.write(b'{"models":[{"name":"demo"}]}')
+            do_POST = do_DELETE = do_GET
+
+        self.root.mkdir(parents=True)
+        with ThreadingHTTPServer(("127.0.0.1", 0), Runtime) as server:
+            spec = dict(kind="ollama", port=server.server_port, key_env="KILN_KEY")
+            path = self.root / "endpoints.json"
+            path.write_text(json.dumps({"local": spec, "studio": dict(spec, kind="lmstudio")}))
+            Thread(target=server.serve_forever, args=(.05,), daemon=True).start()
+            try:
+                self.assertIn("studio/demo available", self.cli("list"))
+                self.cli("remove", "local/demo", "--yes")
+                self.cli("pull", "local/demo")
+                file = self.home / "demo.gguf"
+                file.write_bytes(b"GGUF" + b"x" * 65536)
+                data = dict(LOCAL, runtime="local")
+                data["token"] = self.catalog("preview", data)["token"]
+                self.assertIn("pulling", self.catalog("install", data))
+            finally:
+                server.shutdown()
+        self.assertIn("local", json.loads(self.cli("list", "--json"))["errors"])
+        self.cli("list")
+        digest = "sha256:" + hashlib.sha256(file.read_bytes()).hexdigest()
+        self.assertIn(("/api/blobs/" + digest, file.read_bytes(), "Bearer secret"), seen)
+        self.assertEqual(json.loads(seen[-1][1])["files"], {"model.gguf":digest})
+        path.write_text(json.dumps({"omarchy": spec}))
+        self.cli("list", error=True)

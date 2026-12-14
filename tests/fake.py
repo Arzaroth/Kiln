@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import sys
+
+home = Path(os.environ["HOME"])
+cmd = Path(sys.argv[0]).name
+args = sys.argv[1:]
+mode = os.environ.get("MODE", "")
+ids = {name: str(digit) * 12 for digit, name in enumerate(("ollama", "strata", "litellm", "open-webui"), 1)}
+with (home / "calls").open("a") as log:
+    print(cmd, *[x for x in args if "\n" not in x], file=log)
+
+
+def emit(value):
+    print(json.dumps(value))
+
+
+def session(options):
+    from urllib.request import urlopen, Request
+    from urllib.error import HTTPError
+    url = options.get("baseURL") or options["baseUrl"]
+
+    def post(path="/chat/completions", model="selected", token=options["apiKey"], stream=False):
+        data = json.dumps(dict(model=model, stream=stream)).encode()
+        request = Request(url + path, data=data, headers={"Authorization": "Bearer " + token})
+        try:
+            with urlopen(request, timeout=5) as response:
+                assert response.headers["Content-Type"] == ("text/event-stream" if stream else "application/json")
+                assert json.load(response)["model"] == "demo:latest"
+                return response.status
+        except HTTPError as e:
+            return e.code
+    assert post("/models") == 404
+    assert post(model="other") == 400
+    assert post(token="other") == 401
+    assert post() == (502 if mode == "busy" else 200)
+    if not mode:
+        assert post(stream=True) == 200
+
+
+if cmd == "nvidia-smi":
+    print("4096\n8192")
+elif cmd == "omarchy-models":
+    print("overlay.json\nprovider\nmodel")
+elif cmd == "opencode":
+    assert args == ["--standalone"]
+    config = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])
+    if "provider" in config:
+        session(config["provider"]["kiln"]["options"])
+    else:
+        assert config["model"] == "provider/model" and os.environ["OPENCODE_CONFIG"] == "overlay.json"
+elif cmd == "pi":
+    src = Path(args[1]).read_text()
+    session(json.loads(src.split('registerProvider("kiln", ')[1].split('); }')[0]))
+elif cmd == "docker":
+    if args[0] == "compose":
+        folder = Path(args[2])
+        if "config" in args:
+            source = folder / "litellm.yaml"
+            if mode == "rollback" and source.is_symlink():
+                sys.exit(1)
+            if mode == "mount":
+                source = folder / "unsafe"
+            emit({"services": {"ollama": {"volumes": [{"type": "bind", "source": str(source)}]}}})
+        elif "ps" in args:
+            emit(dict(Service="unknown", ID="bad"))
+            for k, id in ids.items():
+                state = "exited" if k in os.environ.get("OFF", "").split() else "running"
+                health = "unhealthy" if mode == "unhealthy" else ""
+                emit(dict(Service=k, ID=id, State=state, Health=health, Image="fake",
+                          Publishers=[dict(TargetPort=8080, PublishedPort=3456, URL="0.0.0.0")]))
+        elif "up" in args and mode == "fail" and not (home / "failed").exists():
+            (home / "failed").touch()
+            sys.exit(1)
+    elif args[0] == "start" and args[1] == ids["strata"] and mode == "fail":
+        sys.exit(1)
+    elif "status" in args:
+        emit(dict(snapshot=dict(model=dict(id="demo-q", loaded=mode != "idle", context=8192))))
+    elif "df" in args:
+        print("vol 1 1", 0 if mode == "full" else 83886080, "5% /data")
+    elif "-w" in args:
+        emit([dict(family="demo", variant="Q2", title="Coding", contexts=[8192], model="demo-q",
+                   size=5, disk=6, weights=5, kv=1234)])
+    elif "sh" in args:
+        assert sys.stdin.read().startswith("FROM demo")
+    elif "-i" in args:
+        path, wire = args[-2:]
+        data = sys.stdin.buffer.readline() if wire == "live" else sys.stdin.buffer.read()
+        if path.startswith("/api/blobs"):
+            assert data.startswith(b"GGUF") and int(wire) == len(data)
+            print("201")
+            sys.exit()
+        if mode == "busy" and path in ("/v1/chat/completions", "/v1/unload"):
+            print("409")
+            sys.exit()
+        print("200")
+        if path == "/api/ps":
+            emit(dict(models=[dict(name="demo:latest", size_vram=1024, context_length=8192)]))
+        elif path == "/api/tags":
+            emit(dict(models=[dict(name="demo:latest", size=2**31), dict(name="idle:2"),
+                              dict(name="skip:cloud"), dict(name="remote", remote_host="remote")]))
+        elif path in ["/api/create", "/api/pull"]:
+            if mode == "error":
+                emit(dict(error="private"))
+            elif mode != "short":
+                emit(dict(total=20, completed=5))
+                emit(dict(status="success"))
+        elif path == "/v1/chat/completions":
+            emit(json.loads(data))
+        elif path.startswith("/v1/"):
+            emit(dict(model="wrong" if mode == "wait" else "demo-q", loaded=path == "/v1/load"))
+        else:
+            emit({})

@@ -23,12 +23,12 @@ pub fn valid(name: &str, separator: &str) -> bool {
             .is_match(name)
 }
 
-pub struct Catalog {
-    pub library: &'static str,
-    pub hub: &'static str,
-    pub registry: &'static str,
+pub struct Catalog<'a> {
+    pub library: &'a str,
+    pub hub: &'a str,
+    pub registry: &'a str,
 }
-pub const PUBLIC: Catalog = Catalog {
+pub const PUBLIC: Catalog<'static> = Catalog {
     library: "https://ollama.com",
     hub: "https://huggingface.co",
     registry: "https://registry.ollama.ai/v2/library",
@@ -75,7 +75,7 @@ fn links(html: &str, prefix: &str) -> Result<Vec<String>> {
     Ok(names)
 }
 
-impl Catalog {
+impl Catalog<'_> {
     pub async fn search(&self, source: &str, term: &str) -> Result<Vec<String>> {
         ensure!(
             Regex::new(r"^[a-zA-Z0-9_ ./+-]{0,90}$")?.is_match(term),

@@ -21,3 +21,6 @@ mod reconfigure;
 pub mod runtime;
 pub mod stack;
 pub mod wire;
+
+#[cfg(test)]
+mod tests;

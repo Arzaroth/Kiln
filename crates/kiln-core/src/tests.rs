@@ -1,0 +1,98 @@
+use crate::{catalog::Catalog, fit, reconfigure};
+use axum::{Router, http::Uri};
+use serde_json::json;
+use tokio::net::TcpListener;
+
+async fn fixture(uri: Uri) -> String {
+    match uri.path(){
+        "/search"=>r#"<a href="/library/demo"><a href="/library/demo"><a href="/library/demo-cloud">"#.into(),
+        "/library/demo/tags"=>r#"<a href="/library/demo:4b"><a href="/library/demo:cloud">"#.into(),
+        "/api/models"=>json!([{"id":"org/model"},{"id":"org/gated","gated":true},{"id":"org/model"}]).to_string(),
+        "/api/models/org/model"=>json!({"siblings":[{"rfilename":"x.gguf"},{"rfilename":"mmproj.gguf"},{"rfilename":"x-01-of-02.gguf"},{"rfilename":"README"}]}).to_string(),
+        "/org/model/resolve/main/config.json"=>json!({"text_config":{"num_hidden_layers":12,"num_attention_heads":8,"num_key_value_heads":4,"hidden_size":1024,"max_position_embeddings":4096}}).to_string(),
+        "/library/demo:4b/blobs/aaaaaaaaaaaa"=>">general.architecture</div><div class=x>test</div>>general.file_type</div><div class=x>Q4</div>>test.context_length</div><div class=x>16384</div>".into(),
+        "/v2/org/model/manifests/x.gguf"|"/demo/manifests/4b"=>json!({"layers":[{"digest":format!("sha256:{}","a".repeat(64)),"mediaType":"application/vnd.ollama.image.model","size":2147483648u64}]}).to_string(),
+        _=>String::new()
+    }
+}
+
+#[tokio::test]
+async fn catalogs() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let catalog = Catalog {
+        library: &url,
+        hub: &url,
+        registry: &url,
+    };
+    tokio::spawn(async move {
+        axum::serve(listener, Router::new().fallback(fixture))
+            .await
+            .unwrap()
+    });
+    assert_eq!(catalog.search("ollama", "demo").await.unwrap(), ["demo"]);
+    assert_eq!(catalog.search("hf", "demo").await.unwrap(), ["org/model"]);
+    assert_eq!(catalog.variants("ollama", "demo").await.unwrap(), ["4b"]);
+    assert_eq!(
+        catalog.variants("hf", "org/model").await.unwrap(),
+        ["x.gguf"]
+    );
+    let item = catalog.remote("ollama", "demo", "4b").await.unwrap();
+    assert_eq!(item["quant"], "Q4");
+    assert_eq!(item["limit"], 16384);
+    assert_eq!(item["size"], 2.);
+    let item = catalog.remote("hf", "org/model", "x.gguf").await.unwrap();
+    assert_eq!(item["model"], "hf.co/org/model:x.gguf");
+    assert_eq!(item["kv"], 24576.);
+    assert!(
+        catalog
+            .remote("hf", "org/model", "mmproj.gguf")
+            .await
+            .is_err()
+    );
+    assert!(catalog.search("unknown", "").await.is_err());
+    assert!(catalog.search("hf", "?secret").await.is_err());
+    assert!(catalog.variants("ollama", "../").await.is_err());
+}
+
+#[test]
+fn memory() {
+    for (size, gpu, ram, limit, verdict) in [
+        (0, 0, 0, 0, "unknownFit"),
+        (2, 8, 1, 0, "gpuFit"),
+        (2, 1, 8, 0, "splitFit"),
+        (10, 0, 32, 0, "ramFit"),
+        (24, 8, 4, 0, "memoryLow"),
+        (2, 8, 4, 2048, "contextHigh"),
+    ] {
+        let plan = fit::estimate(
+            &json!({"size":size,"limit":limit}),
+            8192,
+            json!({"gpu":gpu,"ram":ram}),
+        );
+        assert_eq!(plan["verdict"], verdict);
+        assert_eq!(plan["heuristic"], true)
+    }
+}
+
+#[test]
+fn edits() {
+    let text = "services:\n  strata:\n    environment:\n      # comment\n      MODEL: old # keep\n      FAMILY: demo\n      CONTEXT: 8k\n";
+    assert!(
+        reconfigure::select(text, "other", "Q4", 8192)
+            .unwrap()
+            .contains("MODEL: \"Q4\" # keep")
+    );
+    assert!(
+        reconfigure::select(
+            &text.replace("MODEL: old", "MODEL: &anchor old"),
+            "q",
+            "Q4",
+            8192
+        )
+        .is_err()
+    );
+    for text in ["model_list: []", "model_list:\n  []", "model_list: {}"] {
+        assert!(reconfigure::route(text, "x", "strata", "model").is_err())
+    }
+}
