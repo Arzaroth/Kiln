@@ -123,6 +123,8 @@
   "unknownFit": "Memory requirements unknown",
   "memoryNeed": "Estimated memory",
   "kvCache": "Context cache",
+  "diskMax": "Disk maximum / free",
+  "diskWarning": "Space may be tight. Ollama can reuse cached layers.",
   "diskNeed": "Disk needed / free",
   "freeMemory": "Free",
   "roughCache": "* Rough cache estimate based on weight size.",

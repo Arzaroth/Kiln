@@ -15,9 +15,15 @@ pub async fn capacity(kind: &str, container: Option<&str>) -> Result<Value> {
         .context("Missing system memory")?
         .parse::<u64>()? as f64
         / 1048576.;
-    let cards = output(
+    let mut probe = if let Some(id) = container {
+        let mut cmd = Command::new("docker");
+        cmd.args(["exec", id, "nvidia-smi"]);
+        cmd
+    } else {
         Command::new("nvidia-smi")
-            .args(["--query-gpu=memory.free", "--format=csv,noheader,nounits"]),
+    };
+    let cards = output(
+        probe.args(["--query-gpu=memory.free", "--format=csv,noheader,nounits"]),
         &[],
         10,
     )
@@ -103,24 +109,26 @@ pub fn estimate(item: &Value, context: u64, free: Value) -> Value {
         .filter(|_| weights > 0.)
         .map(|n| weights * 1.08 + n + 0.75);
     let gpu = free["gpu"].as_f64().unwrap_or_default();
-    let verdict = if disk > 0. && free["disk"].as_f64().is_some_and(|n| n < disk + 0.5) {
-        "diskLow"
-    } else if item["limit"].as_u64().is_some_and(|n| n > 0 && context > n) {
-        "contextHigh"
-    } else {
-        match need {
-            None => "unknownFit",
-            Some(n) if gpu >= n => "gpuFit",
-            Some(n) if free["ram"].as_f64().unwrap_or_default() + gpu >= n + 2. => {
-                if gpu > 0. {
-                    "splitFit"
-                } else {
-                    "ramFit"
+    let upper_bound = item["files"].is_array();
+    let verdict =
+        if !upper_bound && disk > 0. && free["disk"].as_f64().is_some_and(|n| n < disk + 0.5) {
+            "diskLow"
+        } else if item["limit"].as_u64().is_some_and(|n| n > 0 && context > n) {
+            "contextHigh"
+        } else {
+            match need {
+                None => "unknownFit",
+                Some(n) if gpu >= n => "gpuFit",
+                Some(n) if free["ram"].as_f64().unwrap_or_default() + gpu >= n + 2. => {
+                    if gpu > 0. {
+                        "splitFit"
+                    } else {
+                        "ramFit"
+                    }
                 }
+                _ => "memoryLow",
             }
-            _ => "memoryLow",
-        }
-    };
+        };
     json!({
         "free": free,
         "cache": cache,
@@ -128,6 +136,7 @@ pub fn estimate(item: &Value, context: u64, free: Value) -> Value {
         "heuristic": measured.is_none(),
         "size": size,
         "disk": disk,
+        "diskUpperBound": upper_bound,
         "verdict": verdict,
         "limit": item["limit"],
         "quant": item["quant"]

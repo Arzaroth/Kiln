@@ -344,9 +344,10 @@ Item {
                     const lines = [
                         root.t("memoryNeed") + "  " + root.gib(r.need) + " · " + root.contextSize / 1024 + "K",
                         root.t("kvCache") + "  " + root.gib(r.cache) + (r.heuristic ? " *" : ""),
-                        root.t("diskNeed") + "  " + root.gib(r.disk) + " / " + root.gib(r.free.disk),
+                        root.t(r.diskUpperBound ? "diskMax" : "diskNeed") + "  " + root.gib(r.disk) + " / " + root.gib(r.free.disk),
                         root.t("freeMemory") + "  " + root.gib(r.free.ram) + " RAM · " + root.gib(r.free.gpu) + " VRAM"
                     ]
+                    if (r.diskUpperBound && Number.isFinite(r.free.disk) && r.free.disk < r.disk + 0.5) lines.push(root.t("diskWarning"))
                     if (r.limit) lines.push(root.t("contextLimit") + "  " + r.limit)
                     if (r.quant) lines.push(root.t("quant") + "  " + r.quant)
                     if (r.base) lines.push("FROM " + r.base)

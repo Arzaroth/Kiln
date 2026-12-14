@@ -123,6 +123,8 @@
   "unknownFit": "Besoins en mémoire inconnus",
   "memoryNeed": "Mémoire estimée",
   "kvCache": "Cache du contexte",
+  "diskMax": "Disque maximal / libre",
+  "diskWarning": "Espace potentiellement insuffisant. Ollama peut réutiliser les couches en cache.",
   "diskNeed": "Disque requis / libre",
   "freeMemory": "Libre",
   "roughCache": "* Cache approximatif selon la taille des poids.",
