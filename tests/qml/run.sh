@@ -10,7 +10,12 @@ cp tests/qml/drive.qml "$work"
 
 imports=(-I "$PWD/tests/qml/stubs")
 if [[ -n ${1:-} ]]; then
-    imports+=(-I "$(python3 -m qoverage --importpath)")
+    qml_import=$(python3 -m qoverage --importpath)
+    imports+=(-I "$qml_import")
+    qmldom=$qml_import/../bundled_qmldom/qmldom
+    if ! "$qmldom" --version >/dev/null 2>&1; then
+        qmldom=/usr/lib/qt6/bin/qmldom
+    fi
     (
         cd "$work/plugin"
         python3 - <<'PY'
@@ -19,9 +24,10 @@ import re
 for path in Path().glob("*.qml"):
     path.write_text(re.sub(r"[\U00010000-\U0010ffff]", lambda m: "\\u{%X}" % ord(m[0]), path.read_text()))
 PY
-        python3 -m qoverage instrument -g '*.qml' -i -n
+        timeout 30 python3 -m qoverage instrument -q "$qmldom" -g '*.qml' -i -n \
+            > "$work/instrument" 2>&1 || { cat "$work/instrument"; exit 1; }
         sed -i '/^pragma ComponentBehavior: Bound/d;1i pragma ComponentBehavior: Bound' Widget.qml Manager.qml
-    ) > "$work/instrument" 2>&1 || { cat "$work/instrument"; exit 1; }
+    )
 fi
 
 export QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1
