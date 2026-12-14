@@ -157,7 +157,7 @@ Item {
             engine.selectPage("models")
             panel.textKey("r")
             query("stack").finish({
-                models: [{id: "strata/q", runtime: "strata", model: "q", loaded: false, context: 131072, vram_gib: 14, ram_gib: 32},
+                models: [{id: "strata/q", runtime: "strata", model: "q", kind: "strata", actions: ["load"], loaded: false, context: 131072, vram_gib: 14, ram_gib: 32},
                          {id: "ollama/demo:latest", runtime: "ollama", model: "demo:latest", kind: "ollama", actions: ["unload", "remove"],
                           loaded: true, quant: "Q4", size: 1073741824, vram: 1024, contention: true}],
                 services: {ollama: {id: "aaaaaaaaaaaa", running: true, health: "healthy"},
@@ -192,6 +192,10 @@ Item {
             check(engine.servicesPage, "reverse tab order")
             click("models")
             panel.moveRequested(0, 1)
+            check(panel.actions.join(" ") === "opencode pi load", "Strata controls")
+            check(panel.details(panel.current).includes("strataFiles"), "Strata ownership")
+            panel.deleteRequested()
+            check(!dialog.opened && !engine.confirmation, "no Strata deletion")
             panel.activateRequested(0)
             check(Util.launch.join(" ") === "omarchy-launch-terminal --app-id=org.omarchy.agent -e /fake/.local/bin/kiln opencode strata/q", "managed OpenCode")
             console.log("KILN_PASS")

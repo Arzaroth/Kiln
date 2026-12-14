@@ -60,6 +60,25 @@ class RuntimeTests(test_core.Sandbox):
             with self.assertRaises(rt.Error):
                 rt.manage(action, name)
 
+    @patch.object(rt, "query")
+    def test_strata_controls(self, query):
+        for loaded, action in [(False, "load"), (True, "unload")]:
+            model = {"id": "test-q", "loaded": loaded, "context": 8192}
+            self.output.return_value = json.dumps({"snapshot": {"model": model}})
+            query.return_value = {"model": "test-q", "loaded": not loaded}
+            rt.manage(action, "strata/test-q")
+            query.assert_called_once_with({"kind": "strata", "container": CURRENT["litellm"]["id"]},
+                                          "/v1/" + action, {"model": "test-q"}, timeout=600)
+            query.reset_mock()
+        for action, target in [("load", "test-q"), ("remove", "test-q"), ("unload", "stale"), ("pi", "test-q")]:
+            with self.assertRaises(rt.Error):
+                rt.manage(action, "strata/" + target)
+        query.assert_not_called()
+        for reply in [{"model": "other", "loaded": False}, {"model": "test-q", "loaded": True}, None]:
+            query.return_value = reply
+            with self.assertRaisesRegex(rt.Error, "did not confirm"):
+                rt.manage("unload", "strata/test-q")
+
     def test_transport(self):
         with patch.object(subprocess, "Popen") as start:
             proc = start.return_value.__enter__.return_value
@@ -67,6 +86,9 @@ class RuntimeTests(test_core.Sandbox):
             proc.communicate.return_value = b'200\n{"ok":1}', None
             self.assertEqual(rt.query({"kind": "ollama", "container": "instance"}, "/api/tags"), {"ok": 1})
             self.assertEqual(start.call_args.args[0][:4], ["docker", "exec", "-i", "instance"])
+            proc.communicate.return_value = b'409\n{"error":{"type":"model_busy"}}', None
+            with self.assertRaisesRegex(rt.Error, "Strata is busy"):
+                rt.query(dict(kind="strata", container="instance"), "/v1/unload", {"model": "test-q"})
             proc.communicate.return_value = b"503\nunavailable", None
             with self.assertRaises(rt.Error):
                 rt.query(dict(port=1234), "/api/ps", {"model": "a"})
