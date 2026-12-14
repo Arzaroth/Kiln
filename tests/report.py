@@ -7,8 +7,9 @@ import sys
 
 work = Path(sys.argv[1])
 mode = sys.argv[2]
-files = {*Path("kiln").rglob("*.py"), *Path().glob("*.js"), *Path().glob("*.qml"), *Path("scripts").glob("*.sh")}
+files = {*Path("crates").rglob("*.py"), *Path("crates").rglob("*.rs"), *Path().glob("*.js"), *Path().glob("*.qml"), *Path("scripts").glob("*.sh")}
 files.remove(Path("scripts/coverage.sh"))
+files.remove(Path("crates/kiln-core/src/tests.rs"))
 hits = {path: {} for path in files}
 
 
@@ -22,10 +23,12 @@ for name, data in json.loads((work / "python.json").read_text())["files"].items(
     hits[Path(name)] = {line: 1 for line in data["executed_lines"]}
     hits[Path(name)].update({line: 0 for line in data["missing_lines"]})
 
-for record in (work / "node.lcov").read_text().split("end_of_record"):
+for record in ((work / "node.lcov").read_text() + (work / "rust.lcov").read_text()).split("end_of_record"):
     source = re.search(r"^SF:(.+)$", record, re.M)
     if source:
         path = Path(source[1]).resolve().relative_to(Path.cwd())
+        if path not in hits:
+            continue
         for line, count in re.findall(r"^DA:(\d+),(\d+)", record, re.M):
             hits[path][int(line)] = int(count)
 

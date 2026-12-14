@@ -6,7 +6,7 @@ case "${1:-}" in
     ""|--html|--lcov|--check) ;;
     *) echo "Usage: scripts/coverage.sh [--check|--html|--lcov]" >&2; exit 1 ;;
 esac
-for cmd in node python3 bashcov jq; do
+for cmd in cargo cargo-llvm-cov node python3 bashcov jq; do
     command -v "$cmd" >/dev/null || { echo "Missing $cmd. See README.md under Development." >&2; exit 1; }
 done
 python3 -m qoverage --importpath >/dev/null || { echo 'Install with pip install -r tests/requirements.txt' >&2; exit 1; }
@@ -14,7 +14,14 @@ python3 -m qoverage --importpath >/dev/null || { echo 'Install with pip install 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export COVERAGE_FILE="$work/.coverage"
-python3 -m coverage run --source=kiln -m unittest discover -s tests
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}/coverage"
+eval "$(cargo llvm-cov show-env --sh)"
+cargo llvm-cov clean --workspace
+cargo build --locked --workspace
+cargo test --locked --workspace
+export KILN_BIN="$CARGO_LLVM_COV_TARGET_DIR/debug/kiln"
+python3 -m coverage run --source=crates/kiln-core/helpers -m unittest discover -s tests
+cargo llvm-cov report --lcov --output-path "$work/rust.lcov"
 python3 -m coverage json -o "$work/python.json"
 node --test --experimental-test-coverage --test-coverage-include='**/*.js' --test-reporter=lcov tests/*.mjs > "$work/node.lcov"
 tests/qml/run.sh "$work/qml.log"

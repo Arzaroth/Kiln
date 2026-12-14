@@ -30,13 +30,19 @@ jobs:
           gem install --no-document bashcov -v 4.0.3
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --require-hashes -r tests/requirements.txt
-          "$RUNNER_TEMP/venv/bin/pip" install coverage==7.18.0 PyYAML==6.0.4
+          "$RUNNER_TEMP/venv/bin/pip" install coverage==7.18.0
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Check Rust and install coverage tools
+        run: |
+          rustup component add llvm-tools-preview rustfmt clippy
+          cargo install cargo-llvm-cov --version 0.9.1 --locked
+          cargo fmt --all -- --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Check shell scripts
         run: shellcheck scripts/*.sh tests/*.sh tests/qml/*.sh
       - name: Check model routing and load unmodified QML
         run: |
           node --test tests/*.mjs
           tests/qml/run.sh
-      - name: Measure QML, JavaScript and distribution scripts
+      - name: Measure Rust, container helpers, QML, JavaScript and distribution scripts
         run: scripts/coverage.sh --check

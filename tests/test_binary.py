@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 from threading import Thread
 import unittest
 
@@ -77,6 +78,12 @@ class Kiln(unittest.TestCase):
         self.cli("stop", "ollama", "--expected-id", "1" * 12)
         self.cli("start", "strata")
         self.cli("switch", "ollama")
+        self.cli("switch", "strata", OFF="strata")
+        self.cli("gaming", "on", OFF="strata")
+        self.cli("gaming", "off")
+        self.cli("gaming", "off")
+        self.cli("webui", BIND="::1")
+        self.assertIn("http://[::1]:3456", self.calls.read_text())
         self.cli("switch", "strata", MODE="fail", OFF="strata", error=True)
         self.assertIn("docker start " + "1" * 12, self.calls.read_text())
         self.cli("gaming", "on")
@@ -109,6 +116,7 @@ class Kiln(unittest.TestCase):
         self.cli("unload", "ollama/demo:latest")
         self.cli("remove", "ollama/demo:latest", "--yes")
         self.cli("create", "ollama/idle:2", "--quantize", "Q4")
+        self.cli("create", "ollama/custom", self.root / "models/Modelfile.demo")
         self.cli("pull", "ollama/demo")
         for mode in ("error", "short"):
             self.cli("pull", "ollama/demo", MODE=mode, error=True)
@@ -130,6 +138,10 @@ class Kiln(unittest.TestCase):
     def test_strata(self):
         self.cli("init")
         self.assertEqual(self.catalog("engines", {}), ["ollama", "strata"])
+        self.assertEqual(self.catalog("search", dict(STRATA, query="other")), [])
+        self.assertEqual(self.catalog("variants", dict(STRATA, name="other")), [])
+        for op in ("search", "variants", "preview"):
+            self.catalog(op, dict(LOCAL, source="hf", name="../", query="?"), error=True)
         self.assertEqual(self.catalog("search", dict(STRATA, query="coding")), ["demo · Coding"])
         self.assertEqual(self.catalog("variants", STRATA), ["Q2"])
         for change in (dict(context=123), dict(variant="x"), dict(context=2048), dict(runtime="bad")):
@@ -164,7 +176,6 @@ class Kiln(unittest.TestCase):
                 for _ in range(150):
                     if "/v1/status" in self.calls.read_text():
                         break
-                    import time
                     time.sleep(.04)
                 proc.terminate()
                 out, err = proc.communicate(timeout=6)
@@ -181,12 +192,14 @@ class Kiln(unittest.TestCase):
             file.write_bytes(content)
             if content == b"oops":
                 self.catalog("preview", LOCAL, error=True)
+        self.assertEqual(self.catalog("preview", dict(LOCAL, name="test:v2", path=str(file)))["model"], "test:v2")
         plan = self.catalog("preview", LOCAL)
         data = dict(LOCAL, token=plan["token"])
         with (self.root / "install.lock").open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             self.assertIn("Another", self.catalog("install", data, error=True))
         self.assertIn("uploading", self.catalog("install", data))
+        self.assertIsNone(self.catalog("preview", LOCAL, MODE="nodf")["free"]["disk"])
         file.write_bytes(b"GGUF changed")
         self.assertIn("changed", self.catalog("install", data, error=True))
         data = dict(LOCAL, source="file", webui=True)

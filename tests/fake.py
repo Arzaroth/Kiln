@@ -70,7 +70,7 @@ elif cmd == "docker":
                 state = "exited" if k in os.environ.get("OFF", "").split() else "running"
                 health = "unhealthy" if mode == "unhealthy" else ""
                 emit(dict(Service=k, ID=id, State=state, Health=health, Image="fake",
-                          Publishers=[dict(TargetPort=8080, PublishedPort=3456, URL="0.0.0.0")]))
+                          Publishers=[dict(TargetPort=8080, PublishedPort=3456, URL=os.environ.get("BIND", "0.0.0.0"))]))
         elif "up" in args and mode == "fail" and not (home / "failed").exists():
             (home / "failed").touch()
             sys.exit(1)
@@ -79,6 +79,8 @@ elif cmd == "docker":
     elif "status" in args:
         emit(dict(snapshot=dict(model=dict(id="demo-q", loaded=mode != "idle", context=8192))))
     elif "df" in args:
+        if mode == "nodf":
+            sys.exit(1)
         print("vol 1 1", 0 if mode == "full" else 83886080, "5% /data")
     elif "-w" in args:
         emit([dict(family="demo", variant="Q2", title="Coding", contexts=[8192], model="demo-q",
