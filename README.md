@@ -1,4 +1,4 @@
-# Local Models for Omarchy
+# Kiln for Omarchy
 
 A bar panel for managing coding models on Omarchy 4.6. Use it to find a model
 that fits this computer, watch its download, open Pi, or connect to a model

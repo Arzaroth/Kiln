@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "arzaroth.local-models",
-  "name": "Local Models",
+  "name": "Kiln",
   "version": "1.0.0",
   "author": "Arzaroth",
   "license": "MIT",
@@ -10,7 +10,7 @@
   "activation": "on-demand",
   "entryPoints": { "barWidget": "Widget.qml" },
   "barWidget": {
-    "displayName": "Local Models",
+    "displayName": "Kiln",
     "description": "Manage coding models on this computer and your tailnet.",
     "category": "AI",
     "defaultSection": "right",
