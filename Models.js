@@ -206,6 +206,8 @@ function parseRelease(data) {
     return { current: clean(data.current, 40), available: data.available, latest: latest, owner: clean(data.owner, 240) }
 }
 
+const serviceNames = {ollama: "Ollama", strata: "Strata", litellm: "LiteLLM", "open-webui": "Open WebUI"}
+
 function serviceState(service) {
     if (!service.running) return "stopped"
     if (service.health === "healthy") return "healthy"
@@ -221,15 +223,13 @@ function parseStack(data) {
     if (!object(data) || !Array.isArray(data.models) || data.models.length > 512 || !object(data.services)) return null
     const models = []
     const services = []
-    const known = ["ollama", "strata", "litellm", "open-webui"]
-    const names = {ollama: "Ollama", strata: "Strata", litellm: "LiteLLM", "open-webui": "Open WebUI"}
-    for (const name of known) {
+    for (const name of Object.keys(serviceNames)) {
         const s = data.services[name]
         if (!object(s) || typeof s.running !== "boolean" || typeof s.id !== "string" || !/^[a-f0-9]{12,64}$/.test(s.id)) continue
         const actions = s.running ? ["stopService"] : ["startService"]
         if (name === "open-webui" && s.running && s.url) actions.unshift("webui")
         services.push({
-            id: "service/" + name, service: name, identity: s.id, name: names[name], image: clean(s.image),
+            id: "service/" + name, service: name, identity: s.id, name: serviceNames[name], image: clean(s.image),
             state: serviceState(s),
             health: clean(s.health), actions: actions
         })
