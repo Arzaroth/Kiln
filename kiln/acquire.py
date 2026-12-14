@@ -68,8 +68,11 @@ def plan(data, current):
         family = data["name"].split(" · ")[0]
         item = next((r for r in catalog.strata(container)
                      if r["family"] == family and r["variant"] == data["variant"]), None)
-        if not item or context not in item["contexts"]:
-            raise Error("Choose an offered Strata variant and supported context")
+        if not item:
+            raise Error("Strata no longer offers this variant")
+        if context not in item["contexts"]:
+            choices = ", ".join(f"{n // 1024}K" for n in item["contexts"] if n <= 262144 and not n & (n - 1))
+            raise Error("Choose a supported Strata context: " + choices)
         original = (folder / "compose.yaml").read_text()
         changed = reconfigure.select(original, family, item["variant"], context)
         edits["strata"] = (original, changed, item["model"], container)
@@ -97,7 +100,7 @@ def plan(data, current):
 
 def install(data, token, current):
     summary, spec, edits = plan(data, current)
-    if token != summary["token"]:
+    if token != summary["token"] or inputs(data, current) != inputs(data, stack.services()):
         raise Error("Selection or deployment changed. Review it again.")
     if summary["verdict"] == "diskLow":
         raise Error("Not enough disk space for this variant")
@@ -111,7 +114,12 @@ def install(data, token, current):
         else:
             transfer.stream(spec, "/api/pull", {"model": model, "stream": True})
     for name, change in edits.items():
-        reconfigure.apply(name, *change)
+        try:
+            reconfigure.apply(name, *change)
+        except (Error, KeyboardInterrupt) as exc:
+            if name == "litellm":
+                raise Error("Model installed. WebUI setup did not finish. Check LiteLLM and its routes.") from exc
+            raise
     transfer.report("complete")
 
 

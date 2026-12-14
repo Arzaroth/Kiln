@@ -64,6 +64,11 @@ class AcquireTests(Sandbox):
         ac.install(data, summary["token"], CURRENT)
         self.assertEqual([x.args[0] for x in self.apply.call_args_list], ["strata", "litellm"])
         self.stream.assert_not_called()
+        self.apply.side_effect = [None, ac.Error()]
+        with self.assertRaisesRegex(ac.Error, "Model installed"):
+            ac.install(data, summary["token"], CURRENT)
+        with self.assertRaisesRegex(ac.Error, "8K"):
+            ac.plan(dict(data, context=16384), CURRENT)
         with patch.object(ac.runtime, "endpoints", return_value={"other":dict(kind="ollama",port=1122)}):
             with self.assertRaises(ac.Error):
                 ac.plan(dict(DATA, runtime="other", webui=True), CURRENT)

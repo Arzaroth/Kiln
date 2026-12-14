@@ -15,6 +15,10 @@ class CatalogTests(Sandbox):
         self.assertTrue(get.call_args.args[0].endswith("a%20b"))
         get.return_value = io.BytesIO(b'[{"id":"test/q"},{"id":"a/b","gated":"manual"}]')
         self.assertEqual(cat.search("hf", ""), ["test/q"])
+        get.side_effect = OSError()
+        with self.assertRaisesRegex(cat.Error, "connectivity"):
+            cat.search("ollama", "demo")
+        get.side_effect = None
         get.return_value = io.BytesIO(bytes(4194305))
         for source, term in [("hf", "test"), ("local", "demo"), ("hf", "a\n")]:
             with self.assertRaises(cat.Error):

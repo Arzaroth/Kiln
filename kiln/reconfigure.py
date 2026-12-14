@@ -91,6 +91,7 @@ def apply(name, original, changed, target, identity):
     path = folder / ("compose.yaml" if name == "strata" else "litellm.yaml")
     if path.read_text() != original or path.is_symlink() or stack.services()[name]["id"] != identity:
         raise Error("Deployment changed. Review it again.")
+
     def deploy():
         stack.compose(folder, "up", "-d", "--no-deps", "--force-recreate", "--pull", "never", name, timeout=300)
 
@@ -105,7 +106,10 @@ def apply(name, original, changed, target, identity):
             time.sleep(2)
         raise Error("Service did not become ready")
     except (Exception, KeyboardInterrupt):
-        report("restoring")
+        try:
+            report("restoring")
+        except BrokenPipeError:
+            pass
         if path.read_text() != changed:
             raise Error("Configuration changed during setup. Inspect the Kiln backup.")
         write(path, original)

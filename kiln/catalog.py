@@ -13,8 +13,11 @@ HUB = "https://huggingface.co"
 
 
 def fetch(url):
-    with urlopen(url, timeout=12) as response:
-        data = response.read(4194305)
+    try:
+        with urlopen(url, timeout=12) as response:
+            data = response.read(4194305)
+    except OSError as exc:
+        raise Error("Catalog request failed. Check connectivity and public access to the variant.") from exc
     if len(data) > 4194304:
         raise Error("Catalog response too large")
     return data.decode()

@@ -51,6 +51,7 @@ def import_gguf(spec, model, path):
     with path.open("rb") as file:
         total = path.stat().st_size
         sha = hashlib.sha256()
+
         def copy(stage, write):
             file.seek(0)
             for chunk in iter(lambda: file.read(4 << 20), b""):
