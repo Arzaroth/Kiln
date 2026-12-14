@@ -146,22 +146,26 @@ struct Catalog {
     source: String,
     daemon: Daemon,
     summary: Value,
-    digest: String,
+    manifest: Value,
+    inputs: [u8; 32],
     router: Option<String>,
 }
 
-fn fingerprint(dir: &Path, manifest: &Value, source: &str) -> Result<String> {
+fn inputs(dir: &Path) -> Result<[u8; 32]> {
     let mut hash = Sha256::new();
-    hash.update(serde_json::to_vec(manifest)?);
-    hash.update(source);
     for name in [".env", "litellm.yaml"] {
         let path = dir.join(name);
         if path.try_exists()? {
             hash.update(name);
-            hash.update(fs::read(path)?);
+            hash.update(Sha256::digest(fs::read(path)?));
         }
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(hash.finalize().into())
+}
+
+fn fingerprint(manifest: &Value, source: &str, inputs: &[u8; 32]) -> Result<String> {
+    let payload = serde_json::to_vec(&(manifest, source, inputs))?;
+    Ok(format!("{:x}", Sha256::digest(payload)))
 }
 
 async fn catalog() -> Result<Catalog> {
@@ -183,8 +187,8 @@ async fn catalog() -> Result<Catalog> {
         (template, stack::Services::new())
     } else {
         let manifest = daemon.docker.manifest(&dir).await?;
-        if let (Some(expected), Some(actual)) = (project, manifest["name"].as_str()) {
-            ensure!(expected == actual, "Compose project name changed");
+        if let Some(expected) = project {
+            ensure!(manifest["name"] == expected, "Compose project name changed");
         }
         (manifest, daemon.docker.services().await?)
     };
@@ -218,7 +222,8 @@ async fn catalog() -> Result<Catalog> {
         rows.push(json!({"id":name,"image":image,"state":state,
             "router":name != "litellm" && !current.contains_key("litellm")}));
     }
-    let digest = fingerprint(&dir, &manifest, &source)?;
+    let inputs = inputs(&dir)?;
+    let digest = fingerprint(&manifest, &source, &inputs)?;
     let token = format!(
         "{:x}",
         Sha256::digest(serde_json::to_vec(&(
@@ -231,7 +236,8 @@ async fn catalog() -> Result<Catalog> {
         source,
         daemon,
         summary,
-        digest,
+        manifest,
+        inputs,
         router: current.get("litellm").map(|s| s.id.clone()),
     })
 }
@@ -251,6 +257,29 @@ struct Request {
 }
 
 impl Request {
+    fn configured_manifest(&self, mut manifest: Value) -> Result<Value> {
+        let service = &mut manifest["services"][&self.service];
+        match self.service.as_str() {
+            "ollama" if self.nvidia == Some(true) => {
+                service["devices"] = json!([{"source":"nvidia.com/gpu=all","target":"nvidia.com/gpu=all","permissions":"rwm"}]);
+            }
+            "ollama" => {
+                service
+                    .as_object_mut()
+                    .context("Missing Ollama service")?
+                    .remove("devices");
+            }
+            "strata" => service["environment"]["CONTEXT"] = json!(self.context),
+            _ => {
+                let port = service
+                    .pointer_mut("/ports/0/published")
+                    .context("Missing WebUI port")?;
+                *port = json!(self.port.context("Missing port")?.to_string());
+            }
+        }
+        Ok(manifest)
+    }
+
     fn configure(&self, catalog: &Catalog) -> Result<String> {
         let mut settings = Settings::read(&catalog.source);
         match (self.service.as_str(), &mut settings) {
@@ -304,9 +333,9 @@ async fn verify(
     let manifest = daemon.docker.manifest(dir).await?;
     ensure!(
         fingerprint(
-            dir,
             &manifest,
-            &fs::read_to_string(dir.join("compose.yaml"))?
+            &fs::read_to_string(dir.join("compose.yaml"))?,
+            &inputs(dir)?
         )? == digest,
         "Compose configuration changed"
     );
@@ -404,9 +433,18 @@ pub async fn install(data: &str) -> Result<()> {
     let source = request.configure(&catalog)?;
     let dir = config()?.join("stack");
     report(&request.service, "configureService");
-    if summary["fresh"] == true {
+    let digest = if summary["fresh"] == true {
         stack::initialize_with(&source)?;
+        let inputs = inputs(&dir)?;
+        let manifest = catalog.daemon.docker.manifest(&dir).await?;
+        ensure!(manifest["name"] == "kiln", "Compose project name changed");
+        fingerprint(&manifest, &source, &inputs)?
     } else if source != catalog.source {
+        let expected = request.configured_manifest(catalog.manifest)?;
+        ensure!(
+            inputs(&dir)? == catalog.inputs,
+            "Compose configuration changed"
+        );
         let path = dir.join("compose.yaml");
         ensure!(
             !path.is_symlink() && fs::read_to_string(&path)? == catalog.source,
@@ -414,12 +452,10 @@ pub async fn install(data: &str) -> Result<()> {
         );
         stack::write(&dir.join("compose.yaml.kiln-backup"), &catalog.source)?;
         stack::write(&path, &source)?;
-    }
-    let manifest = catalog.daemon.docker.manifest(&dir).await?;
-    let digest = fingerprint(&dir, &manifest, &source)?;
-    if summary["fresh"] == false && source == catalog.source {
-        ensure!(digest == catalog.digest, "Compose configuration changed");
-    }
+        fingerprint(&expected, &source, &catalog.inputs)?
+    } else {
+        fingerprint(&catalog.manifest, &source, &catalog.inputs)?
+    };
     let router = if row["router"] == true {
         Some(deploy(&dir, &catalog.daemon, &digest, "litellm", None).await?)
     } else {
