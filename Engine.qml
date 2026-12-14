@@ -12,6 +12,12 @@ Item {
     property string home: Quickshell.env("HOME")
     property var status: null
     property var recipes: []
+    readonly property string cli: home + "/.local/bin/kiln"
+    property var stack: null
+    property string page: "models"
+    readonly property bool managed: !!stack && !!(stack.models.length || stack.services.length || stack.errors)
+    readonly property bool servicesPage: managed && !sharing && page === "services"
+    readonly property bool modelsPage: managed && !sharing && page === "models"
     property var memory: ({})
     property var network: null
     property var free: null
@@ -19,12 +25,33 @@ Item {
     property string pending: ""
     property string target: ""
     property var confirmation: null
-    readonly property bool loading: listing.running || snapshot.running || (sharing && survey.running)
-    readonly property string problem: failure || snapshot.problem || (sharing ? survey.problem : listing.problem) || usage.problem
+    readonly property bool loading: deployment.running || listing.running || snapshot.running || (sharing && survey.running)
+    readonly property string problem: failure || (sharing ? survey.problem
+        : deployment.problem || (servicesPage || modelsPage ? "" : snapshot.problem || listing.problem || usage.problem))
     readonly property string pin: agent.text.trim() === "local" && status
         ? (selected.text.trim().includes("/") || status.models[selected.text.trim()]
             ? selected.text.trim() : status.last || "") : ""
-    readonly property var rows: Models.inventory(recipes, status, network, memory, free, pin, sharing)
+    readonly property var rows: {
+        if (servicesPage) return stack.services
+        if (modelsPage) return stack.models
+        const local = Models.inventory(recipes, status, network, memory, free, pin, sharing)
+        if (stack) for (const row of local) {
+            if (row.actions.includes("launch")) row.actions.unshift("opencode")
+        }
+        return local
+    }
+
+    function selectPage(name) {
+        confirmation = null
+        page = name
+        sharing = name === "network"
+    }
+
+    function nextPage() {
+        const pages = managed ? ["models", "services", "native", "network"] : ["native", "network"]
+        const index = pages.indexOf(sharing ? "network" : managed ? page : "native")
+        selectPage(pages[(index + 1) % pages.length])
+    }
 
     WatchedFile { id: agent; path: root.home + "/.config/omarchy/defaults/agent" }
     WatchedFile { id: selected; path: root.home + "/.config/omarchy/defaults/local-model" }
@@ -61,7 +88,7 @@ Item {
         }
         onExited: function(code, exitStatus) {
             const data = code === 0 && !exitStatus ? Models.parse(kind, output.text) : null
-            problem = data ? "" : "omarchy models " + kind + " · " + (Models.clean(errors.text, 240) || (code ? "exit " + code : "invalid JSON"))
+            problem = data || (kind === "stack" && code === 127) ? "" : (kind === "stack" ? "Kiln" : "omarchy models " + kind) + " · " + (Models.clean(errors.text, 240) || (code ? "exit " + code : "invalid JSON"))
             received(data)
             if (again) {
                 again = false
@@ -96,7 +123,15 @@ Item {
         onReceived: value => root.network = value
     }
 
+    Query {
+        id: deployment
+        kind: "stack"
+        command: ["timeout", "30", root.cli, "list", "--json"]
+        onReceived: value => root.stack = value
+    }
+
     function refresh() {
+        deployment.read()
         ram.reload()
         agent.reread()
         selected.reread()
@@ -108,7 +143,7 @@ Item {
     onOpenedChanged: {
         confirmation = null
         if (opened) refresh()
-        else sharing = false
+        else selectPage("models")
     }
     onSharingChanged: {
         confirmation = null
@@ -121,6 +156,7 @@ Item {
         repeat: true
         onTriggered: {
             ram.reload()
+            if (!deployment.running && root.stack) deployment.read()
             if (!snapshot.running) snapshot.read()
         }
     }
@@ -128,9 +164,9 @@ Item {
     function request(id, action) {
         if (!opened || pending || confirmation) return
         const row = rows.find(item => item.id === id)
-        if (!Models.command(row, action).length) return
-        if (["setup", "remove", "update", "share", "pair"].includes(action)) {
-            confirmation = { row: row, action: action }
+        if (!Models.managedCommand(row, action, cli).length) return
+        if (["setup", "remove", "update", "share", "pair", "stopService"].includes(action)) {
+            confirmation = { row: row, action: action, identity: row.identity, dns: row.dns }
         } else run(row, action)
     }
 
@@ -139,14 +175,14 @@ Item {
         confirmation = null
         if (!choice || !opened || pending) return
         const row = rows.find(item => item.id === choice.row.id)
-        if (row && row.dns === choice.row.dns) run(row, choice.action)
+        if (row && row.dns === choice.dns && row.identity === choice.identity) run(row, choice.action)
     }
 
     function run(row, action) {
-        const argv = Models.command(row, action)
+        const argv = Models.managedCommand(row, action, cli)
         if (!argv.length) return
         failure = ""
-        if (action === "launch") {
+        if (["launch", "opencode", "pi", "webui"].includes(action)) {
             Util.execArgv(argv)
             closeRequested()
             return

@@ -45,7 +45,7 @@ PanelKeyCatcher {
     onActivateRequested: if (current && actions[cursor]) backend.request(current.id, actions[cursor])
     onDeleteRequested: if (current) backend.request(current.id, "remove")
     onCloseRequested: dismiss()
-    onTabRequested: backend.sharing = !backend.sharing
+    onTabRequested: backend.nextPage()
     onTextKey: function(text) { if (text === "r") reload() }
 
     function reload() {
@@ -59,7 +59,13 @@ PanelKeyCatcher {
 
     function facts(row) {
         if (row.incompatible) return row.runtime
+        if (row.service) return row.health
         const parts = []
+        if (row.external) {
+            parts.push(row.runtime)
+            if (row.quant) parts.push(row.quant)
+            if (row.size) parts.push(labels.t("disk").arg(number(row.size / 1073741824, 1)))
+        }
         if (row.host) parts.push(row.host)
         else if (backend.sharing) parts.push(labels.t("device"))
         if (row.memory !== null) {
@@ -73,6 +79,12 @@ PanelKeyCatcher {
     }
 
     function details(row) {
+        if (row.service) {
+            if (row.service === "litellm" && backend.stack && backend.stack.fallback)
+                return labels.t("fallback").arg(backend.stack.fallback)
+            return labels.t("service." + row.service)
+        }
+        if (row.external) return row.id
         if (row.state === "gpuLimit")
             return labels.t("gpuReason").arg(number(row.gpuNeeded, 1)).arg(number(row.gpuTotal, 1))
         if (row.state === "unsupported") return labels.t("runtimeReason").arg(row.device)
@@ -89,6 +101,7 @@ PanelKeyCatcher {
     }
 
     function warning(row) {
+        if (row.contention) return labels.t("contention")
         if (row.error) return row.error
         if (!row.blocked) return ""
         if (row.needs && backend.free !== null && row.needs > backend.free)
@@ -155,16 +168,32 @@ PanelKeyCatcher {
             Action {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
-                text: root.labels.t("device")
-                selected: !root.backend.sharing
-                onClicked: root.backend.sharing = false
+                visible: root.backend.managed
+                text: root.labels.t("models")
+                selected: root.backend.modelsPage
+                onClicked: root.backend.selectPage("models")
+            }
+            Action {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                visible: root.backend.managed
+                text: root.labels.t("services")
+                selected: root.backend.servicesPage
+                onClicked: root.backend.selectPage("services")
+            }
+            Action {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                text: root.backend.managed ? "Omarchy" : root.labels.t("device")
+                selected: !root.backend.sharing && !root.backend.modelsPage && !root.backend.servicesPage
+                onClicked: root.backend.selectPage("native")
             }
             Action {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 text: root.labels.t("network")
                 selected: root.backend.sharing
-                onClicked: root.backend.sharing = true
+                onClicked: root.backend.selectPage("network")
             }
         }
 
@@ -177,6 +206,8 @@ PanelKeyCatcher {
             text: {
                 if (root.backend.problem) return root.backend.problem
                 if (root.backend.pending) return root.labels.t("busy").arg(root.backend.target)
+                if (root.backend.modelsPage && root.backend.stack.errors)
+                    return root.labels.t("offlineRuntime").arg(root.backend.stack.errors)
                 if (root.noMatch) return root.labels.t("noMatch")
                 if (!root.backend.sharing) return ""
                 if (!root.backend.network) return root.labels.t("loading")
@@ -204,7 +235,7 @@ PanelKeyCatcher {
                 wrapMode: Text.Wrap
                 visible: !models.count && !root.backend.problem
                 color: root.muted
-                text: root.labels.t(root.backend.loading ? "loading" : root.backend.sharing ? "emptyNetwork" : "empty")
+                text: root.labels.t(root.backend.loading ? "loading" : root.backend.sharing ? "emptyNetwork" : root.backend.managed && (root.backend.modelsPage || root.backend.servicesPage) ? "emptyStack" : "empty")
             }
             delegate: Rectangle {
                 id: tile
@@ -272,7 +303,7 @@ PanelKeyCatcher {
                             id: stateLabel
                             font.pixelSize: Style.font.bodySmall
                             color: !tile.row ? root.muted : tile.row.state === "failed" || tile.row.blocked ? Commons.Color.urgent
-                                : tile.row.state === "running" || tile.row.progress ? root.accent : root.muted
+                                : ["running", "healthy", "loaded"].includes(tile.row.state) || tile.row.progress ? root.accent : root.muted
                             text: tile.row ? root.labels.t(tile.row.state)
                                 + (tile.row.progress ? " " + root.number(tile.row.progress.fraction * 100) + "%" : "") : ""
                         }
@@ -359,8 +390,9 @@ PanelKeyCatcher {
             if (!root.choice) return ""
             const row = root.choice.row
             const action = root.choice.action
-            const target = row.host ? row.dns + "/" + row.recipe : row.recipe
-            let prompt = root.labels.t("confirm." + action).arg(target)
+            const target = row.service || (row.external ? row.id : row.host ? row.dns + "/" + row.recipe : row.recipe)
+            const key = row.external && action === "remove" ? "removeExternal" : action
+            let prompt = root.labels.t("confirm." + key).arg(target)
             if (action === "remove" && row.pinned) prompt += "\n" + root.labels.t("defaultWarning")
             return prompt
         }

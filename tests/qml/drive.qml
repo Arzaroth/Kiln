@@ -52,6 +52,7 @@ Item {
             best: true, tier: "third-party", publisher: "ACME"}]
         const peer = {id: "box/alpha", host: "box", dns: "box.example", recipe: "alpha", unit: "active", kind: "text"}
         function refresh() {
+            query("stack").finish(null, 127)
             query("list").finish(recipes)
             query("status").finish(status)
             query("memory").finish({alpha: 2})
@@ -123,6 +124,7 @@ Item {
             click("launch")
             check(!widget.opened && Util.launch.join(" ") === "omarchy-agent --local-model alpha", "Pi")
             widget.toggle()
+            query("stack").finish(null, 127)
             query("list").finish([
                 {kind: "text", id: "mini-cuda", runtime: "cuda", available: false,
                     reason: "needs 23.3 GiB GPU-addressable memory, this GPU has 16.0"},
@@ -143,6 +145,41 @@ Item {
             panel.textKey("r")
             refresh()
             check(!panel.noMatch && panel.ids.includes("alpha") && panel.actions.length > 0, "return to available models")
+            engine.selectPage("models")
+            panel.textKey("r")
+            query("stack").finish({
+                models: [{id: "strata/q", runtime: "strata", model: "q", loaded: false, context: 131072},
+                         {id: "ollama/demo:latest", runtime: "ollama", model: "demo:latest", kind: "ollama",
+                          loaded: true, quant: "Q4", size: 1073741824, vram: 1024, contention: true}],
+                services: {ollama: {id: "aaaaaaaaaaaa", running: true, health: "healthy"},
+                           litellm: {id: "bbbbbbbbbbbb", running: true, health: "healthy"}},
+                routes: [{name:"mixed", fallbacks:["cloud"]}]
+            })
+            query("list").finish(recipes)
+            query("status").finish(status)
+            query("memory").finish({})
+            break
+        case 6:
+            check(engine.modelsPage && panel.current.runtime === "ollama", "managed inventory")
+            check(panel.facts(panel.current).includes("Q4") && panel.warning(panel.current), "GPU details")
+            panel.deleteRequested()
+            check(dialog.message.includes("ollama/demo:latest"), "exact Ollama target")
+            dialog.canceled()
+            click("services")
+            check(panel.current.service === "ollama", "services tab")
+            panel.activateRequested()
+            check(dialog.message.includes("ollama"), "stop service prompt")
+            engine.stack.services[0].identity = "cccccccccccc"
+            engine.confirm()
+            check(!engine.pending, "changed container")
+            panel.moveRequested(0, 1)
+            check(panel.details(panel.current).includes("mixed"), "fallback risk")
+            panel.tabRequested()
+            check(panel.current.id === "alpha" && panel.actions[0] === "opencode", "native OpenCode")
+            click("models")
+            panel.moveRequested(0, 1)
+            panel.activateRequested()
+            check(Util.launch.join(" ") === "omarchy-launch-terminal -e /fake/.local/bin/kiln opencode strata/q", "managed OpenCode")
             console.log("KILN_PASS")
             Qt.quit()
         }
