@@ -31,6 +31,11 @@ Kiln manages existing model servers and native Omarchy recipes. See the [glossar
 - [ ] Verify on a dedicated Omarchy desktop with an existing model and a consenting peer.
 - [x] Publish [Kiln 1.3.1](https://github.com/Arzaroth/Kiln/releases/tag/v1.3.1) and verify clean CLI and widget installs in disposable profiles.
 
+## Service management
+
+- [x] Add services from the panel and inspect model RAM and VRAM on hover.
+- [x] Check image versions, preserve accelerator variants and offer confirmed rollback.
+
 ## Later
 
 Consider more translations and expanded hardware diagnostics when supported by Omarchy.

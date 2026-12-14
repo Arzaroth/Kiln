@@ -12,6 +12,7 @@
 | Question | Answer |
 | --- | --- |
 | How do I search, estimate fit, import or replace a model? | [Add a model](features/add-model.md) |
+| How do I update a service image or roll back? | [Image updates](features/images.md) |
 | How do I add a service from the bar? | [Service catalog](architecture/deployment.md#service-catalog) |
 | How do I adopt or deploy a stack? | [Deployment](architecture/deployment.md) |
 | How do I open OpenCode, manage weights or pause the GPU? | [Runtimes](features/runtimes.md) |

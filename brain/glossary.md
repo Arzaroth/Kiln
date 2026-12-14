@@ -9,6 +9,8 @@
 - **Recommended** reflects Omarchy's hardware assessment.
 
 - **Kiln update** replaces the CLI and an installed script-managed widget. A service update pulls an image. A model update changes weights.
+- **Image variant** is the suffix of a service image tag that selects an accelerator or build, such as `-cuda13`.
+- **Image rollback** restores the previous local image for one service. It leaves persistent data unchanged by Kiln. The service itself can change that data at startup.
 - **Selvedge** is the Rust library that selects the platform release, caches availability and installs updates.
 
 ## Avoid

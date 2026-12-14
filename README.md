@@ -62,8 +62,9 @@ kiln --update
 
 Selvedge updates the CLI and any script-installed widget together. A CLI-only
 installation stays CLI-only. Use the original installer for Git or package
-manager installations. The separate `kiln update SERVICE --apply` command
-updates a container image. See [distribution](brain/architecture/distribution.md)
+manager installations. For container versions use **Services** or
+`kiln images check`. The separate `kiln update SERVICE --apply` command
+pulls the tag already configured in Compose. See [distribution](brain/architecture/distribution.md)
 for archive layout, ownership checks and recovery.
 
 To inspect the running widget without opening the panel, run
@@ -117,6 +118,18 @@ The Strata picker uses its own supported model list. Replacing a Strata model
 recreates that service. Adding a shared WebUI route also restarts LiteLLM.
 See [Add a model](brain/features/add-model.md) for calculation details, limits,
 cancel and retry behavior, deployment recovery and CLI examples.
+
+### Update service images
+
+In **Services**, choose **Check images** (**i**) and hover over the arrow
+beside a service to see its newest stable version. Open the row icon to pick
+a tag, skip a release or review an update. **Daily checks** (**d**) is
+optional and runs only while the widget panel is open.
+
+Updating recreates the selected service and checks its health. Back up
+persistent data first. **Roll back** uses the previous local image and
+cannot undo database migrations. See [image updates](brain/features/images.md)
+for compatibility rules, CLI commands and recovery.
 
 ### Set up services on a new machine
 

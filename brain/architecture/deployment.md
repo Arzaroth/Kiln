@@ -45,7 +45,7 @@ kiln deploy litellm --apply
 kiln deploy open-webui --apply
 ```
 
-Use `kiln deploy strata --apply` only when ready for that runtime. Edit the image tag in compose.yaml and run `kiln update SERVICE --apply` to pull the configured image and reconcile that service. Updates can recreate it. The CLI passes `--no-deps` to leave other services alone.
+Use `kiln deploy strata --apply` only when ready for that runtime. For version selection and recovery use [image updates](../features/images.md). To manage tags manually, edit the image tag in compose.yaml and run `kiln update SERVICE --apply` to pull the configured image and reconcile that service. Updates can recreate it. The CLI passes `--no-deps` to leave other services alone.
 
 ## Routing
 

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Check Docker Hub and GHCR for newer service images. Choose a stable version, skip one or opt in to daily checks in Services.
+- Review a single-service image update, follow startup and health checks, and roll back to the previous local image with confirmation.
+
 ## [1.4.0] - 2026-12-14
 
 Run `kiln --update` or click the version in the panel to update a script installation. The service catalog requires Docker with Compose v2 and a local Unix socket. Updating Kiln leaves existing services and models alone.

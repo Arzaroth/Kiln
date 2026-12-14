@@ -19,6 +19,8 @@ The coverage runner builds an instrumented executable under a separate Cargo tar
 
 Service tests use a fake Docker command to exercise CPU and NVIDIA choices, occupied ports, changed projects, duplicate requests, dependency order and failed health checks. The panel tests cover closing during startup and rechecking the settings that were confirmed.
 
+Image tests use a loopback registry for anonymous token requests, pagination, sorting and variant filters. Fake Docker commands exercise failed pulls, retagged images, concurrent stops, failed health checks and recovery after a missing container. The Qt and Omarchy fixtures check selection, cancellation, exact arguments and streamed events.
+
 Catalog tests simulate replaced imports, changes to resolved deployment settings and cancellation during Compose recreation. A private loopback HTTP server exercises streaming and binary uploads. The native harness drives a mock CLI through search, selection, progress and SIGTERM cancellation. Keep real replacement, downloads and router changes on a disposable deployment.
 
 ## Sources

@@ -40,6 +40,10 @@ Request a snapshot when the user hovers over the bar icon. Keep the bar compact 
 
 Keep the service catalog aligned with the bundled Compose template and the four managed service identities. Review the selected service and any missing router together. Only edit a template that can be reproduced exactly. Existing custom definitions stay under the operator's control. Retain partial deployments for inspection and retry.
 
+## 0011 - Review image updates per service
+
+Keep registry checks independent of Kiln releases. Query only the four supported public repositories for explicit service versions. Preserve the variant and major version, and require confirmation before changing a service. Preserve existing volumes. A previous local image can restore a version, while application data may need a separate backup. Leave the rollback decision with the operator.
+
 ## Sources
 
 [Plugin identity](../manifest.json), [command boundary](../Models.js), [archive](../scripts/package.sh)
