@@ -8,7 +8,7 @@ import sys
 from kiln import config
 from kiln.stack import Error, output, routes, services
 
-WIRE = Path(__file__).with_name("wire.py")
+WIRE = Path(__file__).resolve().parents[1] / "crates/kiln-core/helpers/wire.py"
 MODEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,199}")
 
 

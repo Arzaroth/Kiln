@@ -52,7 +52,7 @@ def initialize():
         raise Error("A Kiln deployment already exists")
     with tempfile.TemporaryDirectory(dir=config()) as temp:
         stage = Path(temp)
-        for template in Path(__file__).with_name("templates").glob("*.yaml"):
+        for template in (Path(__file__).resolve().parents[1] / "crates/kiln-core/templates").glob("*.yaml"):
             shutil.copyfile(template, stage / template.name)
         env = stage / ".env"
         env.touch(mode=0o600)

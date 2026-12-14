@@ -73,7 +73,7 @@ pub async fn request(endpoint: &Endpoint, path: &str, payload: Payload) -> Resul
                 id,
                 "python",
                 "-c",
-                include_str!("../../../kiln/wire.py"),
+                include_str!("../helpers/wire.py"),
                 &endpoint.kind,
                 path,
                 &mode,

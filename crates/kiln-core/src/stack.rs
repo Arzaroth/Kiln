@@ -108,11 +108,11 @@ pub fn initialize() -> Result<PathBuf> {
     for (name, data) in [
         (
             "compose.yaml",
-            include_str!("../../../kiln/templates/compose.yaml"),
+            include_str!("../templates/compose.yaml"),
         ),
         (
             "litellm.yaml",
-            include_str!("../../../kiln/templates/litellm.yaml"),
+            include_str!("../templates/litellm.yaml"),
         ),
     ] {
         write(&temp.path().join(name), data)?;
