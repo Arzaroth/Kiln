@@ -1090,7 +1090,6 @@ dependencies = [
  "futures-util",
  "regex",
  "reqwest",
- "selvedge",
  "serde",
  "serde_json",
  "serde_yaml",

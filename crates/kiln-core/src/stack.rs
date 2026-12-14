@@ -106,14 +106,8 @@ pub fn initialize() -> Result<PathBuf> {
     ensure!(!target.exists(), "A Kiln deployment already exists");
     let temp = tempfile::tempdir_in(root)?;
     for (name, data) in [
-        (
-            "compose.yaml",
-            include_str!("../templates/compose.yaml"),
-        ),
-        (
-            "litellm.yaml",
-            include_str!("../templates/litellm.yaml"),
-        ),
+        ("compose.yaml", include_str!("../templates/compose.yaml")),
+        ("litellm.yaml", include_str!("../templates/litellm.yaml")),
     ] {
         write(&temp.path().join(name), data)?;
     }
