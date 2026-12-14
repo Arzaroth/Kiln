@@ -11,10 +11,16 @@ Use `kiln list` for services and model IDs. Installed weights, a healthy contain
 | Quantize suitable source weights | `kiln create ollama/NAME:TAG PATH --quantize q4_0` |
 | Preload for ten minutes | `kiln load ollama/NAME:TAG` |
 | Release memory | `kiln unload ollama/NAME:TAG` |
+| Load the configured Strata model | `kiln load strata/MODEL` |
+| Release Strata memory between requests | `kiln unload strata/MODEL` |
 | Delete a tag | `kiln remove ollama/NAME:TAG --yes` |
 | Start or stop one existing container | `kiln start SERVICE` or `kiln stop SERVICE` |
 | Stop the competing container and start the target | `kiln switch ollama` or `kiln switch strata` |
 | Pause running GPU services and restore those same containers | `kiln gaming on` then `kiln gaming off` |
+
+Use the exact Strata model ID from `kiln list`. Kiln refreshes the model state, sends the ID to Strata's `/v1/load` or `/v1/unload` endpoint and checks the returned ID and resident state. Retry a busy operation after the active requests finish. Unloading leaves the service running. The next request can reload the model.
+
+Compose selects the Strata model at startup. Strata's `models remove` command forgets custom build settings and keeps the model files. Kiln offers no deletion action for this deployment. To prevent the model from loading again, stop Strata on the Services tab.
 
 Service changes affect every client. Stopping Ollama can trigger a router's cloud fallback. No global gaming hooks are installed. GPU budgets are estimates, and idle unloading remains under the runtime's control. Switching is explicit. It does not stop unrelated applications. A failed start command attempts to restore the previous service.
 
@@ -36,6 +42,8 @@ A profile supplies defaults for display and client context. A reported live cont
 
 ## Clients
 
+Bar launches pass `--app-id=org.omarchy.agent` to `omarchy-launch-terminal` for the same placement rules as Omarchy's Agents panel. The terminal helper chooses the working directory. Native Pi sessions already get that class through `omarchy-agent`.
+
 OpenCode runs standalone with a temporary [custom provider](https://opencode.ai/docs/providers/). Pi receives a temporary extension. For both, a per-session loopback bridge accepts only authenticated chat completions for the selected model. The real base URL and provider credential stay out of agent configuration. The bridge closes with the client. Runtime support for tools, context size and streaming varies. An application's optional plugins and other integrations have their own network behavior.
 
 The adopted Compose stack uses its LiteLLM container as the Python execution environment on the private network. The helper connects directly to Ollama or Strata using the internal service names. Requests bypass the alias router. Keep LiteLLM running for that network access. Strata credentials must be available as STRATA_API_KEY there. Open WebUI continues to use its configured router.
@@ -46,4 +54,4 @@ For native recipes use `kiln opencode omarchy/RECIPE` or `kiln pi omarchy/RECIPE
 
 ## Sources
 
-[Runtime inventory](../../kiln/runtime.py), [transport](../../kiln/wire.py), [client sessions](../../kiln/clients.py), [client tests](../../tests/test_clients.py), [model rows](../../Models.js)
+[Runtime inventory](../../kiln/runtime.py), [runtime tests](../../tests/test_runtime.py), [transport](../../kiln/wire.py), [client sessions](../../kiln/clients.py), [client tests](../../tests/test_clients.py), [model rows](../../Models.js)

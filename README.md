@@ -70,8 +70,10 @@ Open WebUI uses your deployment's configured routes, including any external
 providers and fallbacks. Check `kiln routes` before sending private data.
 
 - **Models** shows installed Ollama models, the Strata model and configured
-  loopback endpoints. Choose OpenCode or Pi, or load, unload or remove an
-  Ollama model. Disk sizes can include layers shared by multiple tags.
+  loopback endpoints. OpenCode and Pi use Omarchy's agent window class.
+  Load or unload an Ollama or Strata model to manage memory. Remove deletes
+  an Ollama tag. Compose selects the Strata model and retains its files.
+  Disk sizes can include layers shared by multiple tags.
 - **Services** shows service versions, health, start and stop controls, the
   WebUI launcher and any aliases with configured LiteLLM fallbacks.
 - **Omarchy** shows the native catalog. **Tailnet** manages native shares.

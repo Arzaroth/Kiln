@@ -9,8 +9,10 @@
 - Show memory estimates, contention warnings and LiteLLM fallback aliases.
 - Display the widget version in the panel header and the CLI version with `kiln --version`.
 - Check the running widget's inventory counts over IPC without opening the panel.
+- Load and unload the configured Strata model from the bar or CLI without restarting its service.
 
 ### Fixed
 
+- Open coding sessions with the Omarchy agent window class so desktop placement rules apply.
 - Refresh cached widget code after a script upgrade so newly supported models and services appear.
 - Ship a `qmldir`, so the shell no longer warns that the plugin folder is outside its config folder.
