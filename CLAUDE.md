@@ -18,4 +18,4 @@ Kiln is a Linux CLI for AI runtimes with an optional Omarchy 4.6 bar plugin. Sta
 
 Use layered commits with a bracketed branch prefix. Keep each branch within 149 changed files. Put user-visible changes under Unreleased in [the changelog](CHANGELOG.md). Use the project `release` skill to publish from Forgejo through the GitHub mirror.
 
-Run `python3 -m unittest discover -s tests`, `shellcheck scripts/*.sh tests/*.sh tests/qml/*.sh`, `node --test tests/*.mjs`, `tests/qml/run.sh`, `scripts/coverage.sh --check` and, on Omarchy, `tests/run.sh`. Keep combined line coverage at or above 98%. Run GUI checks through the dedicated AGENT output on a shared desktop.
+Run `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo build --locked`, `cargo test --workspace --locked`, `python3 -m unittest discover -s tests`, `shellcheck scripts/*.sh tests/*.sh tests/qml/*.sh`, `node --test tests/*.mjs`, `tests/qml/run.sh`, `scripts/coverage.sh --check` and, on Omarchy, `tests/run.sh`. Keep combined line coverage at or above 98%. Run GUI checks through the dedicated AGENT output on a shared desktop.

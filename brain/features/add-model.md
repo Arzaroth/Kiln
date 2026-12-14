@@ -44,4 +44,4 @@ For installation, pass the same request to `kiln catalog install --data` with th
 
 ## Sources
 
-[Panel](../../AddModel.qml), [selection](../../kiln/acquire.py), [catalogs](../../kiln/catalog.py), [capacity](../../kiln/fit.py), [transfers](../../kiln/transfer.py), [deployment edits](../../kiln/reconfigure.py), [Ollama model creation](https://docs.ollama.com/api/create), [Hugging Face GGUF support](https://huggingface.co/docs/hub/ollama)
+[Panel](../../AddModel.qml), [selection](../../crates/kiln-core/src/acquire.rs), [catalogs](../../crates/kiln-core/src/catalog.rs), [capacity](../../crates/kiln-core/src/fit.rs), [transfers](../../crates/kiln-core/src/wire.rs), [deployment edits](../../crates/kiln-core/src/reconfigure.rs), [Ollama model creation](https://docs.ollama.com/api/create), [Hugging Face GGUF support](https://huggingface.co/docs/hub/ollama)

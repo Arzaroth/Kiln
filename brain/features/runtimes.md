@@ -48,10 +48,10 @@ OpenCode runs standalone with a temporary [custom provider](https://opencode.ai/
 
 The adopted Compose stack uses its LiteLLM container as the Python execution environment on the private network. The helper connects directly to Ollama or Strata using the internal service names. Requests bypass the alias router. Keep LiteLLM running for that network access. Strata credentials must be available as STRATA_API_KEY there. Open WebUI continues to use its configured router.
 
-Loopback sources use endpoints.json as shown in the [README](../../README.md#connect-runtimes). Supported kinds are ollama, lmstudio, llama.cpp and openai. An optional key_env names an environment variable. Use a port serving /v1/models and /v1/chat/completions for compatible servers. Only Ollama uses the additional management API. The operator owns endpoint trust and any upstream routing. Conventional remote Ollama tags are filtered.
+The [Rust HTTP transport](../../crates/kiln-core/src/wire.rs) connects to loopback directly with redirects and proxies disabled. Loopback sources use endpoints.json as shown in the [README](../../README.md#connect-runtimes). Supported kinds are ollama, lmstudio, llama.cpp and openai. An optional key_env names an environment variable. Use a port serving /v1/models and /v1/chat/completions for compatible servers. Only Ollama uses the additional management API. The operator owns endpoint trust and any upstream routing. Conventional remote Ollama tags are filtered.
 
 For native recipes use `kiln opencode omarchy/RECIPE` or `kiln pi omarchy/RECIPE`. Omarchy supplies the provider overlay and retains ownership of setup and pairing.
 
 ## Sources
 
-[Runtime inventory](../../kiln/runtime.py), [runtime tests](../../tests/test_runtime.py), [transport](../../kiln/wire.py), [client sessions](../../kiln/clients.py), [client tests](../../tests/test_clients.py), [model rows](../../Models.js)
+[Runtime inventory](../../crates/kiln-core/src/runtime.rs), [runtime tests](../../tests/test_binary.py), [transport](../../crates/kiln-core/helpers/wire.py), [client sessions](../../crates/kiln-core/src/clients.rs), [helper tests](../../tests/test_helpers.py), [model rows](../../Models.js)

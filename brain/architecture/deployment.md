@@ -32,4 +32,4 @@ Edit private aliases, credentials and fallback policy in the managed litellm.yam
 
 ## Sources
 
-[Stack operations](../../kiln/stack.py), [commands](../../kiln/cli.py), [Compose template](../../kiln/templates/compose.yaml), [router template](../../kiln/templates/litellm.yaml), [adoption tests](../../tests/test_stack.py)
+[Stack operations](../../crates/kiln-core/src/stack.rs), [commands](../../crates/kiln/src/main.rs), [Compose template](../../crates/kiln-core/templates/compose.yaml), [router template](../../crates/kiln-core/templates/litellm.yaml), [adoption tests](../../tests/test_binary.py)

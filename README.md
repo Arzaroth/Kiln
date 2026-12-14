@@ -10,8 +10,11 @@ control a Docker Compose deployment without changing your agent defaults.
 
 ## Install
 
-The core needs Python 3.11 or newer and PyYAML. Docker with Compose v2 is
-needed for managed containers. The optional bar widget needs Omarchy 4.6.
+Kiln runs as a single Linux executable. Building from source needs Rust
+1.89 or later, Cargo, a C toolchain and CMake. The installer uses Bash and
+jq. Managed containers need Docker with Compose v2. The optional bar
+widget needs Omarchy 4.6. The CLI has no host Python or PyYAML dependency.
+Small helpers run inside the existing LiteLLM and Strata containers.
 Review the source before installation. Run one of these from the checkout.
 
 ```bash
@@ -43,6 +46,21 @@ Click the memory chip on the bar or run
 shell language, with English and French translations. The header shows the
 widget version even when the list is empty. Compare it with `kiln --version`
 to check that the CLI and widget match.
+
+Click the version or press **u** to check for a release. An up arrow
+beside the version means an update is available. The widget asks before
+applying it. Ordinary inventory refreshes only read the cached result.
+
+```bash
+kiln --check-update
+kiln --update
+```
+
+Selvedge updates the CLI and any script-installed widget together. A CLI-only
+installation stays CLI-only. Use the original installer for Git or package
+manager installations. The separate `kiln update SERVICE --apply` command
+updates a container image. See [distribution](brain/architecture/distribution.md)
+for archive layout, ownership checks and recovery.
 
 To inspect the running widget without opening the panel, run
 `omarchy-shell arzaroth.local-models.info refresh` once, then
@@ -171,6 +189,7 @@ use `omarchy models forget HOST`.
 | Enter or Space | Invoke the selected action |
 | Tab / Shift+Tab | Next / previous tab |
 | r | Refresh the current view |
+| u | Check for a Kiln release |
 | Delete or x | Request removal |
 | Esc | Cancel a confirmation or close the panel |
 
@@ -195,7 +214,9 @@ directory while the original project uses its compatibility links.
 
 ## Development
 
-Use Node 22, Ruby 3.4, Python 3.11+, Qt 6 Declarative, jq and ShellCheck.
+The [Rust workspace](Cargo.toml) separates the [CLI](crates/kiln/src/main.rs)
+from [runtime and deployment operations](crates/kiln-core/src/lib.rs).
+For tests, add Node 22, Ruby 3.4, Python 3.11+, Qt 6 Declarative and ShellCheck.
 Keep the virtual environment outside the plugin directory because Omarchy
 rejects symlinks in plugins.
 
@@ -203,15 +224,21 @@ rejects symlinks in plugins.
 python3 -m venv /tmp/kiln-venv
 source /tmp/kiln-venv/bin/activate
 pip install --require-hashes -r tests/requirements.txt
-pip install coverage==7.18.0 PyYAML==6.0.4
+pip install coverage==7.18.0
 gem install --no-document bashcov -v 4.0.3
+rustup component add llvm-tools-preview rustfmt clippy
+cargo install cargo-llvm-cov --version 0.9.1 --locked
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo build --locked
+cargo test --locked --workspace
 shellcheck scripts/*.sh tests/*.sh tests/qml/*.sh
 python3 -m unittest discover -s tests
 tests/qml/run.sh
 scripts/coverage.sh --check
 ```
 
-The 98% floor includes Python, the Qt panel, model logic and distribution scripts.
+The 98% floor covers Rust, the container helpers, QML, JavaScript and distribution scripts.
 See [testing](brain/architecture/testing.md) for individual suites and reports.
 
 

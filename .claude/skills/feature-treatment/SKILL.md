@@ -27,6 +27,10 @@ Verify each finding. Commit confirmed fixes as new layers. Use the `brain` skill
 ```bash
 git diff --check origin/master...HEAD
 shellcheck scripts/*.sh tests/*.sh tests/qml/*.sh
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo build --locked
+cargo test --workspace --locked
 python3 -m unittest discover -s tests
 node --test tests/*.mjs
 tests/qml/run.sh

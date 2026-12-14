@@ -6,6 +6,9 @@
 - **In use** identifies measured model memory. Catalog estimates use GiB.
 - **Recommended** reflects Omarchy's hardware assessment.
 
+- **Kiln update** replaces the CLI and an installed script-managed widget. A service update pulls an image. A model update changes weights.
+- **Selvedge** is the Rust library that selects the platform release, caches availability and installs updates.
+
 ## Avoid
 
 Avoid calling a recommendation a memory guarantee, a share a pairing, or the default the running model.

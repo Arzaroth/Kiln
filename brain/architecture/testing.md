@@ -4,15 +4,18 @@ See [development setup](../../README.md#development) for dependencies. Use a dis
 
 | Command | Boundary exercised |
 | --- | --- |
-| `python3 -m unittest discover -s tests` | Adoption, rollback, CLI, runtime APIs, local HTTP streaming, service and client isolation |
+| `cargo test --workspace --locked` | Catalog fixtures, memory estimates, safe YAML changes, Selvedge payload installation and version checks |
+| `cargo build --locked && python3 -m unittest discover -s tests` | Adoption, rollback, CLI, runtime APIs, local HTTP streaming, service and client isolation |
 | `node --test tests/*.mjs` | Actual JavaScript in a V8 context, malformed JSON, identity checks and translations |
 | `tests/qml/run.sh` | Qt Quick with shell modules and process responses supplied by fixtures |
 | `tests/run.sh` | Installed Omarchy controls and Quickshell with temporary defaults and a simulated CLI |
 | `tests/distribution.sh` | Reproducible builds, CLI version, changed widget paths on same-version upgrades, checksum failures and rollback |
 
-`scripts/coverage.sh --check` adds covered and measured lines across coverage.py, Node V8, Qoverage and Bashcov. CI requires 98%. Only test infrastructure is outside the measurement. Missing source data fails the report. The default prints missed lines per file. Use `--lcov` or `--html` for files under coverage/. Set KILN_COVERAGE_FLOOR to test a stricter local threshold.
+`scripts/coverage.sh --check` adds covered and measured lines across cargo-llvm-cov, coverage.py, Node V8, Qoverage and Bashcov. CI requires 98%. Only test infrastructure is outside the measurement. Missing source data fails the report. The default prints missed lines per file. Use `--lcov` or `--html` for files under coverage/. Set KILN_COVERAGE_FLOOR to test a stricter local threshold.
 
 Qoverage indexes source using Qt UTF-16 offsets. The test runner escapes supplementary glyphs and restores the position of bound-component pragmas in a temporary instrumented copy. The unmodified Qt run guards against instrumentation changing behavior. Each QML component instance may emit a separate counter array for the same file. Sum those arrays by source line before counting coverage.
+
+The coverage runner builds an instrumented executable under a separate Cargo target directory. The Python harness drives that binary with KILN_BIN, a disposable home and simulated commands. Its subprocesses inherit the LLVM profile path. Coverage.py measures only the helpers embedded for execution inside containers.
 
 Catalog tests simulate metadata and deployment changes. A private loopback HTTP server exercises streaming and binary uploads. The native harness drives a mock CLI through search, selection, progress and SIGTERM cancellation. Keep real replacement, downloads and router changes on a disposable deployment.
 

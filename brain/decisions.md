@@ -10,11 +10,11 @@ Omarchy owns lifecycle and networking. An independent panel can use the same com
 
 ## 0003 - Ship source directly
 
-QML and its JavaScript helper load directly from the repository. This supports native plugin installation and a small, reproducible release archive without a runtime build step.
+QML and its JavaScript helper load directly from the repository. This supports native plugin installation and loading the widget without compiling it.
 
 ## 0004 - Keep deployment state independent of the bar
 
-The Python CLI works without a graphical shell. The bar is one client. Retain the adopted Compose project name so its volumes, network and service labels survive. A private profile can change display names and estimated budgets without publishing workload data.
+The standalone CLI works without a graphical shell. The bar is one client. Retain the adopted Compose project name so its volumes, network and service labels survive. A private profile can change display names and estimated budgets without publishing workload data.
 
 ## 0005 - Keep coding sessions separate from routing
 
@@ -26,7 +26,11 @@ A running Quickshell can reuse compiled QML after the installer replaces a file.
 
 ## 0007 - Estimate capacity from the selected artifact
 
-Use [model metadata](../kiln/catalog.py) and [local capacity](../kiln/fit.py) to explain an estimate at a particular context. Keep the assumptions visible. A new model can appear through its runtime's catalog without a Kiln release, a separate fit database or another executable.
+Use [model metadata](../crates/kiln-core/src/catalog.rs) and [local capacity](../crates/kiln-core/src/fit.rs) to explain an estimate at a particular context. Keep the assumptions visible. A new model can appear through its runtime's catalog without a Kiln release, a separate fit database or another executable.
+
+## 0008 - Ship a Rust executable and update the installed components together
+
+Use a Rust workspace so the CLI can share Selvedge's release selection, cache, ownership checks and desktop installation support. Keep the widget usable from a direct Git checkout. Package its staged module with each platform binary. A user initiates network checks and confirms upgrades. The host needs no interpreter for model management. The private network and Strata catalog still rely on the interpreters and libraries inside the existing containers.
 
 ## Sources
 

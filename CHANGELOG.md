@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Ship the CLI as a standalone Rust binary for Linux x86_64 and aarch64. The host no longer needs Python or PyYAML.
+- Check for updates from the version button, **u** or `kiln --check-update`. Use Selvedge to update the CLI and installed widget with `kiln --update`.
+- Upgrade recognized Python installations in place and restore the previous command and widget if activation fails.
 - Show GPU capacity limits and unsupported runtimes when no coding models fit.
 - Adopt and initialize private Docker Compose deployments with the standalone Kiln CLI.
 - Browse installed models, load or unload Ollama tags and manage service health from the bar.

@@ -1,16 +1,20 @@
 # Runtime
 
+The [Rust CLI](../../crates/kiln/src/main.rs) maps commands to [kiln-core](../../crates/kiln-core/src/lib.rs). The core handles deployments, runtime discovery, streaming and per-client sessions. The CLI owns [Selvedge integration](../../crates/kiln/src/project.rs). It runs synchronous release operations outside the async runtime.
+
 The manifest loads Widget.qml on demand. A bar press or IPC toggle opens a KeyboardPanel containing Manager.qml. The manager keeps selection by model ID across list updates. The engine owns queries, the single command in flight and any outstanding confirmation.
 
 Kiln also requests `~/.local/bin/kiln list --json` on open and while visible. A missing CLI leaves native views available. Models.js validates the response, keeps model and service actions separate and limits provider targets to runtime IDs. The panel only offers managed memory and removal actions that the CLI advertises for the current model state and the runtime supports. Strata can load and unload, while Ollama also supports tag removal. Engine.qml cancels a stale service confirmation on identity mismatch. The CLI verifies the container ID again before sending a command.
 
 The header reads the manifest beside Engine.qml. The `arzaroth.local-models.info` IPC target exposes `status` for the widget version, loading flag, current row count and inventory counts. Model and service counts are null until a CLI snapshot is available. The `refresh` method requests one snapshot without opening the panel or starting periodic polling.
 
+The version button and **u** trigger an explicit release check. Normal inventory snapshots carry cached update availability and installation ownership. A confirmation binds to the displayed release. A changed version or external owner prevents the widget from launching the updater. See [distribution](distribution.md).
+
 Opening triggers list and status reads. Active models trigger a separate memory query. An eight-second timer updates status and host memory while open. The watched engine file supplies intermediate progress. Overlapping reads of the same kind schedule one follow-up read.
 
 Models.js validates snapshots, builds rows and converts allowed actions to argument arrays. Confirming looks up the original ID again and checks the DNS target. The command builder checks the action again. A new keyboard selection cannot redirect an earlier confirmation.
 
-[AddModel.qml](../../AddModel.qml) owns explicit catalog queries, install confirmation and progress. The shell retains that content across panel closes. The [CLI](../../kiln/acquire.py) serializes catalog installs under a file lock, rechecks the preview and streams JSON progress. The [transport](../../kiln/wire.py) watches the installer's input pipe for cancellation during a pull. [Deployment changes](../../kiln/reconfigure.py) check the service identity and file contents before replacement.
+[AddModel.qml](../../AddModel.qml) owns explicit catalog queries, install confirmation and progress. The shell retains that content across panel closes. The [CLI](../../crates/kiln-core/src/acquire.rs) serializes catalog installs under a file lock, rechecks the preview and streams JSON progress. The [transport](../../crates/kiln-core/helpers/wire.py) watches the installer's input pipe for cancellation during a pull. [Deployment changes](../../crates/kiln-core/src/reconfigure.rs) check the service identity and file contents before replacement.
 
 ## Sources
 

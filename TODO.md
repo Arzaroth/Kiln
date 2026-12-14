@@ -7,6 +7,7 @@
 
 - Check the catalog, progress display and memory labels on CPU-only and discrete GPU machines.
 - Exercise sharing and pairing between disposable test hosts with explicit permission.
+- Verify a published upgrade on both Linux architectures, including a CLI-only install.
 - Confirm the initial version and write the release notes before tagging.
 
 ## Maintenance
