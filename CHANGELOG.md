@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-14
+
 Run `kiln --update` or click the version in the panel to update a script installation. The service catalog requires Docker with Compose v2 and a local Unix socket. Updating Kiln leaves existing services and models alone.
 
 ### Added
