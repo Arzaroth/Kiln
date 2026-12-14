@@ -1,8 +1,14 @@
-use anyhow::{Context, Result};
-use std::{env, fs, os::unix::fs::DirBuilderExt, path::PathBuf};
+use anyhow::{Context, Result, ensure};
+use std::{
+    env, fs,
+    os::unix::fs::{DirBuilderExt, MetadataExt},
+    path::PathBuf,
+};
 
 pub fn config() -> Result<PathBuf> {
-    Ok(PathBuf::from(env::var_os("HOME").context("HOME is unset")?).join(".config/kiln"))
+    let home = PathBuf::from(env::var_os("HOME").context("HOME is unset")?);
+    ensure!(home.is_absolute(), "HOME must be absolute");
+    Ok(home.join(".config/kiln"))
 }
 
 pub fn private_dir() -> Result<PathBuf> {
@@ -11,6 +17,11 @@ pub fn private_dir() -> Result<PathBuf> {
         .recursive(true)
         .mode(0o700)
         .create(&path)?;
+    let info = fs::metadata(&path)?;
+    ensure!(
+        info.uid() == rustix::process::geteuid().as_raw() && info.mode() & 0o022 == 0,
+        "Kiln directory must be owned by you and writable only by you"
+    );
     Ok(path)
 }
 pub mod acquire;

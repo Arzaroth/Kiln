@@ -239,6 +239,17 @@ pub async fn services() -> Result<Services> {
         {
             continue;
         }
+        if field("Labels").split(',').any(|label| {
+            label
+                .trim()
+                .eq_ignore_ascii_case("com.docker.compose.oneoff=true")
+        }) {
+            continue;
+        }
+        ensure!(
+            !result.contains_key(name),
+            "Multiple containers for service {name}"
+        );
         let mut url = None;
         for port in row["Publishers"].as_array().into_iter().flatten() {
             if name == "open-webui"

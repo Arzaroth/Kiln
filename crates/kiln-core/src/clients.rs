@@ -1,5 +1,5 @@
 use crate::{
-    runtime::{Endpoint, local_name, target},
+    runtime::{Endpoint, target},
     stack,
     wire::{self, Payload},
 };
@@ -55,10 +55,29 @@ async fn complete(
         .into_response())
 }
 
+fn native_target(value: &str) -> bool {
+    let (host, recipe) = value
+        .split_once('/')
+        .map_or((None, value), |(h, r)| (Some(h), r));
+    let label = |s: &str| {
+        !s.is_empty()
+            && !s.starts_with('-')
+            && !s.ends_with('-')
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    };
+    host.is_none_or(|h| h.len() <= 253 && h.split('.').all(|s| s.len() <= 63 && label(s)))
+        && recipe.len() <= 128
+        && recipe.split(['.', '-']).all(|s| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
+}
+
 pub async fn launch(client: &str, identity: &str) -> Result<i32> {
     let mut command = Command::new(client);
     if let Some(recipe) = identity.strip_prefix("omarchy/") {
-        ensure!(local_name(recipe), "Invalid recipe");
+        ensure!(native_target(recipe), "Invalid recipe");
         if client == "pi" {
             command = Command::new("omarchy-agent");
             command.args(["--local-model", recipe]);
@@ -84,6 +103,9 @@ pub async fn launch(client: &str, identity: &str) -> Result<i32> {
         return Ok(command.status().await?.code().unwrap_or(1));
     }
     let (endpoint, item) = target(identity, client).await?;
+    if let Some(key) = &endpoint.key_env {
+        command.env_remove(key);
+    }
     let context = item["context"].as_u64().unwrap_or(4096);
     let limit = 16384.min(context / 2);
     let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
