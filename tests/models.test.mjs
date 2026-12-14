@@ -226,6 +226,16 @@ test("bar memory totals count live local allocations once per endpoint", () => {
         ({...models.modelMemory(parse("stack", {models: items, services: {}, errors}), {models: status}, memory)})
     const items = [row("one"), row("alias"), row("two", {port: 11435, vram: 0}), row("idle", {loaded: false, port: 1})]
     assert.deepEqual(readings(items), {ram: 2, vram: 2, partial: false})
+    const complete = row("primary", {label: "M"})
+    for (const label of ["A", "Z"]) {
+        const missing = row("alias", {label, ram: null})
+        assert.deepEqual(readings([complete, missing]), {ram: 1, vram: 2, partial: false})
+        assert.deepEqual(readings([{...complete, vram: null}, missing]), {ram: 1, vram: 2, partial: false})
+    }
+    const nativeReading = recipes => ({...models.modelMemory({models: []},
+        {models: {[recipe.id]: local}}, {[recipe.id]: 16.4}, recipes)})
+    assert.deepEqual(nativeReading([recipe]), {ram: null, vram: 16.4, partial: true})
+    assert.deepEqual(nativeReading([]), {ram: null, vram: null, partial: true})
     assert.deepEqual(readings([]), {ram: null, vram: null, partial: false})
     const native = {a: {...local, recipe: "a", memory_kind: "ram"}, b: {...local, recipe: "b", memory_kind: "vram"},
         c: {...local, recipe: "c", unit: "inactive"}, d: {...local, recipe: "d", kind: "image"}}
