@@ -2,9 +2,21 @@
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-15
+
+Choose **Services → Check images**, then **Update all** (**a**) to review the available updates together. Upgrading Kiln itself leaves service images and models alone.
+
 ### Added
 
-- **Services → Update all** (**a**) shows the current and proposed image tags for running services. Confirm once to update them in sequence, with progress and rollback for each service. Kiln respects skipped versions and stops at the first failure.
+- Review the current and proposed tags for each running service. Kiln excludes skipped versions and stopped services.
+- Confirm once and follow each service through download, restart and health checks. If one fails, later services stay untouched and earlier updates remain installed.
+- Preview the same plan with `kiln images update-all`. See the [image update guide](https://github.com/Arzaroth/Kiln/blob/v1.6.0/brain/features/images.md) for CLI confirmation and recovery.
+
+### Fixed
+
+- If Docker stops responding during a service replacement, updating other services through Kiln now preserves the interrupted service’s rollback option.
+
+Back up persistent data before restarting services. Restarts can interrupt clients or trigger cloud fallbacks. Each updated service has its own rollback option, which requires the previous local image and cannot undo database migrations.
 
 ## [1.5.0] - 2026-12-14
 
