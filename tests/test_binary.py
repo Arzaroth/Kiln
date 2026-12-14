@@ -148,6 +148,18 @@ class Kiln(unittest.TestCase):
         self.assertEqual(self.deploy(plan, "ollama", mode="running")[-1]["stage"], "running")
         self.assertEqual(source.read_bytes(), before)
 
+    def test_service_identity_and_devices(self):
+        self.cli("init")
+        self.assertIn("COMPOSE_PROJECT_NAME", self.services(COMPOSE_PROJECT_NAME="other")["problem"])
+        path = self.stack / "compose.yaml"
+        path.write_text(path.read_text().replace("name: kiln", "name: adopted"))
+        plan = self.services(COMPOSE_PROJECT_NAME="adopted", DOCKER_CONTEXT="local")
+        self.assertIsNone(plan["problem"])
+        for mode in ("no-devices", "malformed"):
+            self.assertIn("CDI", self.services(MODE=mode)["problem"])
+            self.deploy(plan, "ollama", mode=mode, nvidia=False, error=True)
+        self.assertNotIn("--no-recreate", self.calls.read_text())
+
     def test_service_rechecks_and_health(self):
         self.cli("init")
         plan = self.services()

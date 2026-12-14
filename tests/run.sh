@@ -30,7 +30,8 @@ cat > "$work/home/.local/bin/kiln" <<'MOCK'
 if [[ $1 == services && $2 == list ]]; then
     echo '{"fresh":true,"problem":null,"nvidia":true,"ram":32,"gpu":12,"token":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","settings":{"nvidia":false,"context":"128k","port":8080},"rows":[{"id":"ollama","state":"available","router":true,"image":"demo"},{"id":"strata","state":"available","router":true},{"id":"litellm","state":"available","router":false},{"id":"open-webui","state":"available","router":true}]}'
 elif [[ $1 == services && $2 == install ]]; then
-    [[ $4 == *'"service":"ollama"'* && $4 == *'"nvidia":true'* ]] || exit 1
+    [[ $# == 4 && $3 == --data ]] || exit 1
+    /usr/bin/jq -e '. == {service:"ollama", nvidia:true, token:("a" * 64)}' <<< "$4" >/dev/null || exit 1
     echo '{"service":"litellm","stage":"pullImage"}'
     echo '{"service":"ollama","stage":"healthy"}'
 elif [[ $1 == catalog ]]; then

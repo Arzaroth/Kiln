@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import time
@@ -69,6 +70,10 @@ elif cmd == "pi":
     src = Path(args[1]).read_text()
     session(json.loads(src.split('registerProvider("kiln", ')[1].split('); }')[0]))
 elif cmd == "docker":
+    if os.environ.get("CATALOG") and args[0] != "context":
+        assert os.environ["DOCKER_HOST"] == "unix:///test.sock"
+        assert "DOCKER_CONTEXT" not in os.environ
+        assert os.environ["COMPOSE_REMOVE_ORPHANS"] == "false"
     if args[:2] == ["compose", "version"]:
         sys.exit(int(mode == "no-compose"))
     if args[0] == "context":
@@ -77,7 +82,12 @@ elif cmd == "docker":
         if args[-1] == "{{.ID}}":
             print("other" if mode == "daemon" else "test")
         else:
-            emit([] if mode == "cpu" else [{"ID": "nvidia.com/gpu=all"}])
+            if mode == "no-devices":
+                sys.exit(1)
+            if mode == "malformed":
+                emit([{}])
+            else:
+                emit([] if mode == "cpu" else [{"ID": "nvidia.com/gpu=all"}])
     elif args[0] in ("container", "network", "volume"):
         assert "label=com.docker.compose.project=kiln" in args
         if mode == "collision" and args[0] == "volume":
@@ -85,8 +95,17 @@ elif cmd == "docker":
     elif args[0] == "compose" and os.environ.get("CATALOG"):
         folder = Path(args[2])
         if "config" in args:
-            emit({"services": {k: {"image": "test/" + k, "environment": {"TOKEN": "private"}}
-                               for k in ids if mode != "subset" or k == "ollama"}})
+            source = (folder / "compose.yaml").read_text()
+            services = {k: {"image": "test/" + k, "environment": {"TOKEN": "private"}}
+                        for k in ids if mode != "subset" or k == "ollama"}
+            if "strata" in services:
+                services["strata"]["environment"]["CONTEXT"] = re.search(r"CONTEXT: (\w+)", source)[1]
+                port = re.search(r"127.0.0.1:(\d+):8080", source)[1]
+                services["open-webui"]["ports"] = [{"published": port}]
+            if source.count("nvidia.com/gpu=all") == 2:
+                services["ollama"]["devices"] = [dict(source="nvidia.com/gpu=all", target="nvidia.com/gpu=all",
+                                                      permissions="rwm")]
+            emit({"name": source.splitlines()[0].split()[1], "services": services})
         elif "ps" in args:
             for name, identity in ids.items():
                 flag = folder / name
@@ -97,6 +116,7 @@ elif cmd == "docker":
                     emit(dict(Service=name, ID=identity, Health=health,
                               State="exited" if health == "stopped" else "running"))
         elif "pull" in args:
+            assert args[7:-1] == ["pull", "--quiet", "--policy", "missing"] and args[-1] in ids
             if mode == "pull-failed":
                 sys.exit(1)
             if mode == "edit":
@@ -104,7 +124,8 @@ elif cmd == "docker":
             if mode == "race":
                 (folder / args[-1]).touch()
         elif "up" in args:
-            assert all(flag in args for flag in ["--no-deps", "--no-build", "--no-recreate", "never"])
+            assert args[7:-1] == ["up", "-d", "--no-deps", "--no-build", "--no-recreate", "--pull", "never"]
+            assert args[-1] in ids
             if mode == "start-failed":
                 sys.exit(1)
             (folder / args[-1]).write_text(mode if mode in ["starting", "unhealthy", "running"] else "healthy")
