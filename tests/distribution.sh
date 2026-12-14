@@ -98,6 +98,7 @@ ui=$(dirname "$(jq -er .entryPoints.barWidget "$target/manifest.json")")
 [[ $ui == ui-* ]]
 cmp manifest.json "$target/$ui/manifest.json"
 cmp Widget.qml "$target/$ui/Widget.qml"
+cmp ImageUpdates.qml "$target/$ui/ImageUpdates.qml"
 [[ $("$HOME/.local/bin/kiln" --version) == "Kiln $version" ]]
 "$HOME/.local/bin/kiln" list --json | jq -e '.models == []'
 cmp qmldir "$target/$ui/qmldir"

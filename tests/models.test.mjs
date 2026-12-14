@@ -260,3 +260,33 @@ test("service catalog requires unique identities, a review token and usable sett
         assert.equal(parse("services", {...data, ...change}), null)
     assert.equal(parse("services", {...data, settings: null}).settings, null)
 })
+
+test("service image offers follow the exact container and rollback survives a failed recreation", () => {
+    const image = "ghcr.io/niko1221/strata:0.2.27-cuda13"
+    const token = "b".repeat(64)
+    const container = "a".repeat(12)
+    const versions = ["0.2.31-cuda13", "0.2.30-cuda13"]
+    const service = {id:container, image, running:true, health:"healthy"}
+    const services = parse("stack", {models:[], services:{strata:service}}).services
+    const offer = {image, token, container, versions}
+    const data = {daily:false, due:false, offers:{strata:offer}, skipped:{}, rollbacks:{}}
+    const rows = (patch, list = services) => models.imageRows(list, parse("images", {...data, ...patch}))
+    assert.equal(rows({})[0].latest, versions[0])
+    assert.equal(rows({skipped:{strata:versions[0]}})[0].latest, "")
+    assert.equal(rows({skipped:{strata:versions[1]}})[0].latest, versions[0])
+    assert.equal(rows({})[0].actions.at(-1), "images")
+    assert.equal(models.managedCommand(rows({})[0], "images", "kiln").length, 0)
+    assert.equal(services[0].actions.length, 1)
+    for (const change of [{image:"other"}, {container:"c".repeat(12)}, {token:"short"}, {versions:["--apply"]}]) {
+        assert.equal(rows({offers:{strata:{...offer,...change}}})[0].imageOffer, undefined)
+    }
+    const rollbacks = {strata:{previous:image, token, image:"ghcr.io/niko1221/strata:0.2.31-cuda13"}}
+    const missing = rows({rollbacks}, [])[0]
+    assert.equal(missing.state, "failed")
+    assert.equal(missing.rollback.tag, "0.2.27-cuda13")
+    assert.deepEqual(Array.from(missing.actions), ["images"])
+    assert.equal(rows({rollbacks:{strata:{...rollbacks.strata,previous:"--apply"}}}, []).length, 0)
+    assert.equal(parse("images", {...data,daily:"yes"}), null)
+    assert.equal(parse("images", {...data,skipped:null}), null)
+    assert.equal(models.imageRows(services,null), services)
+})

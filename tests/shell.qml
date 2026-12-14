@@ -22,8 +22,9 @@ ShellRoot {
         }
 
         onTriggered: {
-            if (engine.loading || engine.pending) return
+            if (engine.loading || engine.pending || engine.imageChecking) return
             const add = panel.children.find(child => "engines" in child)
+            const images = panel.children.find(child => "versions" in child)
             const setup = panel.children.find(child => "catalog" in child)
             if ((stage !== 10 && add.busy) || setup.busy) return
             switch (stage) {
@@ -121,6 +122,25 @@ ShellRoot {
                 break
             case 14:
                 check(setup.finished && !setup.failure && setup.progress.stage === "healthy", "service activation")
+                setup.leave()
+                engine.selectPage("services")
+                panel.textKey("i", 0)
+                break
+            case 15:
+                check(panel.current.latest === "0.2.31-cuda13", "Strata image variant")
+                panel.moveRequested(-1, 0)
+                panel.activateRequested(0)
+                break
+            case 16:
+                check(images.visible && images.canUpdate, "image update entry point")
+                images.review(false)
+                break
+            case 17:
+                check(!!images.confirmation, "image update confirmation")
+                images.apply()
+                break
+            case 18:
+                check(images.stage === "healthy" && !images.failure, "image job completed")
                 console.log("MANAGER_PASS")
                 Qt.quit()
             }

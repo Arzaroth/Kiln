@@ -34,6 +34,11 @@ elif [[ $1 == services && $2 == install ]]; then
     /usr/bin/jq -e '. == {service:"ollama", nvidia:true, token:("a" * 64)}' <<< "$4" >/dev/null || exit 1
     echo '{"service":"litellm","stage":"pullImage"}'
     echo '{"service":"ollama","stage":"healthy"}'
+elif [[ $* == "images check" ]]; then
+    echo '{"daily":false,"due":false,"offers":{"strata":{"container":"aabbccddeeff","image":"ghcr.io/niko1221/strata:0.2.27-cuda13","token":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","versions":["0.2.31-cuda13"]}},"skipped":{},"rollbacks":{}}'
+elif [[ $* == "images update strata 0.2.31-cuda13 --token aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --apply" ]]; then
+    echo '{"service":"strata","stage":"pullImage"}'
+    echo '{"service":"strata","stage":"healthy"}'
 elif [[ $1 == catalog ]]; then
     case "$2" in
         engines) echo '["ollama"]' ;;
@@ -50,7 +55,7 @@ elif [[ $* != "list --json" ]]; then
     echo "$*" >> "$HOME/actions"
     exit 1
 elif [[ -f $HOME/actions ]]; then
-    echo '{"models":[{"runtime":"strata","model":"test-q","id":"strata/test-q","loaded":false}],"services":{"strata":{"id":"aabbccddeeff","running":true,"health":"healthy"}}}'
+    echo '{"models":[{"runtime":"strata","model":"test-q","id":"strata/test-q","loaded":false}],"services":{"strata":{"id":"aabbccddeeff","image":"ghcr.io/niko1221/strata:0.2.27-cuda13","running":true,"health":"healthy"}},"images":{"daily":false,"due":false,"offers":{},"skipped":{},"rollbacks":{}}}'
 else
     echo '{"models":[],"services":{}}'
 fi

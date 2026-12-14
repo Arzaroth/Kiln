@@ -441,6 +441,105 @@ Item {
             check(setup.failure === "pull failed" && !engine.pending, "startup failure")
             refresh()
             setup.back()
+            break
+        case 9:
+            const imageView = find(panel, o => "versions" in o && "rollback" in o)
+            const imageJob = find(imageView, o => o.objectName === "imageInstall")
+            const decision = find(imageView, o => "confirmText" in o)
+            const imageQuery = query("images")
+            const installed = {id:"aaaaaaaaaaaa", image:"ollama/ollama:0.40.21", running:true, health:"healthy"}
+            const cache = {daily:true, due:true, offers:{}, skipped:{}, rollbacks:{}}
+            const offer = {image:installed.image, container:installed.id, token:"a".repeat(64), versions:["0.41.2","0.41.1"]}
+            const inventory = {models:[], services:{ollama:installed}, images:cache}
+            function finishInventory() {
+                query("stack").finish(inventory)
+                query("list").finish([])
+                query("status").finish({models:{}})
+            }
+            engine.refresh()
+            finishInventory()
+            click("services")
+            check(imageQuery.running && imageQuery.command.join(" ").endsWith("images check"), "opted-in check")
+            cache.due = false
+            cache.offers.ollama = offer
+            imageQuery.finish(cache)
+            check(panel.current.latest === "0.41.2", "latest version on service row")
+            click("daily")
+            check(job.command.slice(-2).join(" ") === "images manual", "disable background checks")
+            cache.daily = false
+            job.finish("")
+            finishInventory()
+            panel.textKey("d")
+            check(job.command.slice(-2).join(" ") === "images daily", "enable checks")
+            job.finish("")
+            finishInventory()
+            click("checkImages")
+            imageQuery.finish(null, 1)
+            check(engine.failure.includes("Kiln"), "report check failure")
+            panel.textKey("i")
+            imageQuery.finish(cache)
+            panel.moveRequested(-1, 0)
+            panel.activateRequested(0)
+            check(imageView.visible && imageView.tag === "0.41.2", "open image versions by keyboard")
+            function imageClick(text) {
+                const b = find(imageView, o => o.clicked && o.text === text)
+                check(b && b.enabled, "image action " + text)
+                b.clicked()
+            }
+            imageClick("skip")
+            check(job.command.slice(-4).join(" ") === "ollama 0.41.2 --token " + offer.token, "skip exact version")
+            cache.skipped.ollama = "0.41.2"
+            job.finish("")
+            finishInventory()
+            check(imageView.skipped && !panel.current.latest, "skip hides badge")
+            imageClick("unskip")
+            check(job.command.includes("unskip"), "restore notifications")
+            cache.skipped = {}
+            job.finish("")
+            finishInventory()
+            imageView.choose(1)
+            imageClick("imageUpdate")
+            check(decision.opened && decision.selectedIndex === 0 && decision.message.includes("0.41.1")
+                && decision.message.includes("migrationWarning"), "review selected version and migration risk")
+            decision.canceled()
+            check(!imageJob.running, "cancel image update")
+            imageView.review(false)
+            offer.token = "b".repeat(64)
+            engine.refresh()
+            finishInventory()
+            decision.confirmed()
+            check(!imageJob.running && imageView.failure === "imageChanged", "reject stale confirmation")
+            imageView.review(false)
+            decision.confirmed()
+            check(imageJob.command.slice(1).join(" ") === "images update ollama 0.41.1 --token " + offer.token + " --apply",
+                "checked image command")
+            imageJob.stdout.read("bad")
+            imageJob.stdout.read('{"service":"ollama","stage":"healthCheck"}')
+            check(imageView.stage === "healthCheck" && !imageView.canUpdate, "lock controls during update")
+            imageJob.finish("container failed", 1)
+            cache.offers = {}
+            cache.rollbacks.ollama = {token:"c".repeat(64), image:"ollama/ollama:0.41.1", previous:installed.image}
+            inventory.services = {}
+            finishInventory()
+            check(imageView.failure.includes("failed") && engine.servicesPage, "rollback after disappearing container")
+            imageClick("previousImage 0.40.21")
+            check(decision.selectedIndex === 0 && decision.message.includes("confirm.rollbackImage"), "confirm rollback")
+            decision.confirmed()
+            check(imageJob.command.includes("rollback") && imageJob.command.includes("0.40.21"), "rollback command")
+            imageJob.stdout.read('{"service":"ollama","stage":"healthy"}')
+            imageJob.finish("")
+            inventory.services = {ollama:installed}
+            cache.rollbacks = {}
+            finishInventory()
+            check(!engine.pending && imageView.stage === "healthy", "rollback complete")
+            imageClick("‹ back")
+            check(!panel.updatingImage, "return to services")
+            break
+        case 10:
+            click("versions")
+            check(query("images").running && panel.updatingImage, "row checks when uncached")
+            query("images").finish({daily:false,due:false,offers:{},skipped:{},rollbacks:{}})
+            click("‹ back")
             console.log("KILN_PASS")
             Qt.quit()
         }
