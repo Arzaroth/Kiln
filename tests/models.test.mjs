@@ -236,3 +236,17 @@ test("bar memory totals count live local allocations once per endpoint", () => {
     assert.deepEqual(readings(items, {}, {}, ["offline"]), {ram: 2, vram: 2, partial: true})
     assert.equal(models.modelMemory(null, null, {}).partial, true)
 })
+
+test("service catalog requires unique identities, a review token and usable settings", () => {
+    const rows = ["strata", "ollama", "litellm", "open-webui"].map(id =>
+        ({id, image: "demo\n1", state: "available", router: id !== "litellm"}))
+    const data = {fresh: true, rows, token: "a".repeat(64), nvidia: true, problem: null,
+        settings: {nvidia: false, port: 8080, context: "128k"}}
+    const result = parse("services", data)
+    assert.equal(result.rows[0].name, "Ollama")
+    assert.equal(result.rows[0].image, "demo 1")
+    for (const change of [{token: "bogus"}, {fresh: 1}, {settings: {}}, {rows: []},
+        {rows: [...rows.slice(1), rows[1]]}, {rows: [{...rows[0], state: "unknown"}, ...rows.slice(1)]}])
+        assert.equal(parse("services", {...data, ...change}), null)
+    assert.equal(parse("services", {...data, settings: null}).settings, null)
+})

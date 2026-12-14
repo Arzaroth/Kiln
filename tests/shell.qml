@@ -24,7 +24,8 @@ ShellRoot {
         onTriggered: {
             if (engine.loading || engine.pending) return
             const add = panel.children.find(child => "engines" in child)
-            if (stage !== 10 && add.busy) return
+            const setup = panel.children.find(child => "catalog" in child)
+            if ((stage !== 10 && add.busy) || setup.busy) return
             switch (stage) {
             case 0:
                 check(engine.version === Quickshell.env("EXPECTED_VERSION"), "manifest version")
@@ -106,6 +107,20 @@ ShellRoot {
                 break
             case 11:
                 check(add.page === "failed" && add.failure, "canceled process")
+                add.leave()
+                panel.openServices()
+                break
+            case 12:
+                check(setup.row.id === "ollama" && setup.allowed, "service catalog")
+                setup.nvidia = true
+                setup.review()
+                break
+            case 13:
+                check(!!setup.confirmation, "service review")
+                setup.apply()
+                break
+            case 14:
+                check(setup.finished && !setup.failure && setup.progress.stage === "healthy", "service activation")
                 console.log("MANAGER_PASS")
                 Qt.quit()
             }

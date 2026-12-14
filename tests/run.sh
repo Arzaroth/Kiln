@@ -27,7 +27,13 @@ MOCK
 mkdir -p "$work/home/.local/bin"
 cat > "$work/home/.local/bin/kiln" <<'MOCK'
 #!/bin/bash
-if [[ $1 == catalog ]]; then
+if [[ $1 == services && $2 == list ]]; then
+    echo '{"fresh":true,"problem":null,"nvidia":true,"ram":32,"gpu":12,"token":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","settings":{"nvidia":false,"context":"128k","port":8080},"rows":[{"id":"ollama","state":"available","router":true,"image":"demo"},{"id":"strata","state":"available","router":true},{"id":"litellm","state":"available","router":false},{"id":"open-webui","state":"available","router":true}]}'
+elif [[ $1 == services && $2 == install ]]; then
+    [[ $4 == *'"service":"ollama"'* && $4 == *'"nvidia":true'* ]] || exit 1
+    echo '{"service":"litellm","stage":"pullImage"}'
+    echo '{"service":"ollama","stage":"healthy"}'
+elif [[ $1 == catalog ]]; then
     case "$2" in
         engines) echo '["ollama"]' ;;
         search) echo '["demo"]' ;;
