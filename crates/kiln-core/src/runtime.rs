@@ -128,7 +128,10 @@ pub async fn discover(name: &str, spec: &Endpoint) -> Result<Vec<Value>> {
                     "size": item["size"],
                     "quant": item["details"]["quantization_level"],
                     "context": info["context_length"],
-                    "vram": info["size_vram"]
+                    "ram": info["size"].as_u64().zip(info["size_vram"].as_u64())
+                        .and_then(|(total, gpu)| total.checked_sub(gpu)),
+                    "vram": info["size_vram"],
+                    "port": spec.port
                 }));
             }
         }
@@ -167,6 +170,70 @@ pub async fn discover(name: &str, spec: &Endpoint) -> Result<Vec<Value>> {
     Ok(rows)
 }
 
+async fn strata_memory(container: &str, row: &mut Value) {
+    let Ok(processes) = output(
+        Command::new("docker").args(["top", container, "-eo", "pid,rss,comm"]),
+        &[],
+        3,
+    )
+    .await
+    else {
+        return;
+    };
+    let mut engines = BTreeMap::new();
+    for line in processes.lines() {
+        let mut fields = line.split_whitespace();
+        let (Some(pid), Some(rss), Some(name)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        if (name == "strata" || name == "strata-vision" || name.starts_with("strata-split-"))
+            && pid.parse::<u32>().is_ok()
+            && let Ok(kib) = rss.parse::<u64>()
+        {
+            engines.insert(pid, kib);
+        }
+    }
+    if engines.is_empty() {
+        return;
+    }
+    row["ram"] = json!(
+        engines
+            .values()
+            .copied()
+            .try_fold(0u64, u64::checked_add)
+            .and_then(|kib| kib.checked_mul(1024))
+    );
+    let Ok(devices) = output(
+        Command::new("docker").args([
+            "exec",
+            container,
+            "nvidia-smi",
+            "--query-compute-apps=pid,used_gpu_memory",
+            "--format=csv,noheader,nounits",
+        ]),
+        &[],
+        3,
+    )
+    .await
+    else {
+        return;
+    };
+    let mut total: Option<u64> = None;
+    for (pid, mib) in devices.lines().filter_map(|s| s.split_once(',')) {
+        if engines.contains_key(pid.trim()) {
+            let Ok(size) = mib.trim().parse::<u64>() else {
+                return;
+            };
+            total = total.unwrap_or_default().checked_add(size);
+            if total.is_none() {
+                return;
+            }
+        }
+    }
+    row["vram"] = json!(total.and_then(|mib| mib.checked_mul(1048576)));
+}
+
 pub async fn inventory() -> Result<Value> {
     let current = stack::services().await?;
     let specs = endpoints(&current)?;
@@ -179,7 +246,15 @@ pub async fn inventory() -> Result<Value> {
     let mut tasks = tokio::task::JoinSet::new();
     for (name, spec) in specs {
         tasks.spawn(async move {
-            let result = discover(&name, &spec).await;
+            let mut result = discover(&name, &spec).await;
+            if spec.kind == "strata"
+                && let Some(container) = &spec.service
+                && let Ok(rows) = &mut result
+                && let Some(row) = rows.first_mut()
+                && row["loaded"] == true
+            {
+                strata_memory(container, row).await;
+            }
             (name, result)
         });
     }
