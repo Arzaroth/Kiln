@@ -50,3 +50,11 @@ class Commands(test_core.Sandbox):
             self.assertEqual(cli.main(["list"]), 0)
             self.assertIn("demo/q idle", self.out.getvalue())
             self.assertIn("down unreachable", self.err.getvalue())
+
+    def test_initialization(self):
+        self.assertEqual(cli.main(["init"]), 0)
+        stack = cli.config() / "stack"
+        self.assertEqual((stack / ".env").stat().st_mode & 0o777, 0o600)
+        self.assertEqual(len(cli.stack.routes()), 2)
+        self.assertIn("127.0.0.1:8080", (stack / "compose.yaml").read_text())
+        self.assertEqual(cli.main(["init"]), 1)

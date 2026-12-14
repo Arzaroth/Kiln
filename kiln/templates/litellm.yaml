@@ -1,0 +1,12 @@
+model_list:
+  - model_name: ollama/*
+    litellm_params:
+      model: ollama_chat/*
+      api_base: http://ollama:11434
+  - model_name: qwen3.8-flash
+    litellm_params:
+      model: openai/qwen3.8-flash-next-iq2_xs
+      api_base: http://strata:8080/v1
+      api_key: os.environ/STRATA_API_KEY
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

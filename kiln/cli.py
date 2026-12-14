@@ -16,6 +16,7 @@ from kiln import clients, config, runtime, stack
 def parser():
     main = argparse.ArgumentParser(prog="kiln", description="Manage local AI runtimes and coding sessions")
     commands = main.add_subparsers(dest="command", required=True)
+    commands.add_parser("init", help="prepare private Compose files without starting services")
     commands.add_parser("adopt", help="move a trusted Compose deployment into Kiln").add_argument("directory", type=Path)
     commands.add_parser("list", help="show runtimes and installed models").add_argument("--json", action="store_true")
     commands.add_parser("routes", help="show LiteLLM aliases and fallbacks")
@@ -40,7 +41,9 @@ def parser():
 
 def execute(args):
     action = args.command
-    if action == "adopt":
+    if action == "init":
+        print(stack.initialize())
+    elif action == "adopt":
         print(stack.adopt(args.directory))
     elif action == "list":
         inventory = runtime.inventory()

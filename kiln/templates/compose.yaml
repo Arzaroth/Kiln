@@ -1,0 +1,54 @@
+name: kiln
+services:
+  ollama:
+    image: ollama/ollama:0.40.21
+    environment:
+      OLLAMA_KEEP_ALIVE: 30s
+      OLLAMA_NO_CLOUD: "1"
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+    restart: unless-stopped
+  strata:
+    image: ghcr.io/niko1221/strata:0.2.27-cuda13
+    profiles: [flash]
+    environment:
+      FAMILY: qwen
+      MODEL: IQ2_XS
+      CONTEXT: 128k
+      PARALLEL: "1"
+      VISION: "off"
+      API_KEY: ${STRATA_API_KEY:?}
+    devices:
+      - nvidia.com/gpu=all
+    volumes:
+      - strata-data:/data
+    shm_size: 2g
+    stop_grace_period: 120s
+    restart: on-failure:3
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.105.1
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?}
+      STRATA_API_KEY: ${STRATA_API_KEY:?}
+    volumes:
+      - ./litellm.yaml:/app/config.yaml:ro
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    restart: unless-stopped
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:v0.13.5
+    environment:
+      ENABLE_OLLAMA_API: "false"
+      OPENAI_API_BASE_URL: http://litellm:4000/v1
+      OPENAI_API_KEY: ${LITELLM_MASTER_KEY:?}
+      WEBUI_AUTH: "true"
+    ports:
+      - 127.0.0.1:8080:8080
+    volumes:
+      - open-webui-data:/app/backend/data
+    restart: unless-stopped
+volumes:
+  ollama-models:
+  strata-data:
+  open-webui-data:

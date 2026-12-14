@@ -2,6 +2,8 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
+import shutil
 import subprocess
 import tempfile
 
@@ -41,6 +43,22 @@ def manifest(directory):
                     raise Error("Unexpected bind mount in deployment")
                 volume["source"] = source.name
     return data
+
+
+def initialize():
+    target = config() / "stack"
+    config().mkdir(parents=True, mode=0o700, exist_ok=True)
+    if target.exists():
+        raise Error("A Kiln deployment already exists")
+    with tempfile.TemporaryDirectory(dir=config()) as temp:
+        stage = Path(temp)
+        for template in Path(__file__).with_name("templates").glob("*.yaml"):
+            shutil.copyfile(template, stage / template.name)
+        env = stage / ".env"
+        env.touch(mode=0o600)
+        env.write_text(f"LITELLM_MASTER_KEY=sk-{secrets.token_hex(32)}\nSTRATA_API_KEY={secrets.token_hex(32)}\n")
+        stage.rename(target)
+    return target
 
 
 def adopt(directory):
