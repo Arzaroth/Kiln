@@ -78,3 +78,51 @@ fn refresh_only_the_managed_binary_digest() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn distinguishes_unpublished_platform_from_failed_checks() -> Result<()> {
+    let target = update::arch_target(&KILN)?;
+    let missing = anyhow::anyhow!("no release with a {target} asset found");
+    assert!(checked_status(Err(missing))?.is_none());
+    let failure = anyhow::anyhow!("request timed out");
+    assert_eq!(
+        checked_status(Err(failure)).unwrap_err().to_string(),
+        "request timed out"
+    );
+    let status = state::UpdateStatus {
+        latest: Some("9.0.0".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        checked_status(Ok(status))?.unwrap().latest.as_deref(),
+        Some("9.0.0")
+    );
+    Ok(())
+}
+
+#[test]
+fn reports_failed_activation_only_when_a_rescan_is_needed() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let exe = temp.path().join("kiln");
+    let applied = || update::Applied {
+        version: "9.0.0".into(),
+        frontends: vec![update::FrontendOutcome {
+            id: OMARCHY.id,
+            label: OMARCHY.label,
+            version: Some("9.0.0".into()),
+            restart_hint: "",
+            needs_session_restart: false,
+            error: None,
+        }],
+        installer_launched: false,
+    };
+    let missing = || Command::new(temp.path().join("missing"));
+    finish_update(&exe, false, applied(), missing())?;
+    for shell in [missing(), Command::new("false")] {
+        let error = finish_update(&exe, true, applied(), shell).unwrap_err();
+        assert!(error.to_string().contains("rescanPlugins"));
+    }
+    let mut shell = Command::new("sh");
+    shell.args(["-c", r#"test "$*" = "shell rescanPlugins""#, "mock"]);
+    finish_update(&exe, true, applied(), shell)
+}
