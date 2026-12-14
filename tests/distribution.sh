@@ -58,9 +58,18 @@ rmdir "$target"
 scripts/install.sh
 [[ ! -e $target/scripts && ! -e $target/tests ]]
 ui=$(dirname "$(jq -er .entryPoints.barWidget "$target/manifest.json")")
+[[ $ui == ui-* ]]
+cmp manifest.json "$target/$ui/manifest.json"
 cmp Widget.qml "$target/$ui/Widget.qml"
+[[ $("$HOME/.local/bin/kiln" --version) == "Kiln $version" ]]
 "$HOME/.local/bin/kiln" list --json | jq -e '.models == []'
 cmp qmldir "$target/$ui/qmldir"
+tar -xzf "$release/kiln-$version.tar.gz" -C "$temp"
+printf '\n' >> "$temp/kiln-$version/Models.js"
+"$temp/kiln-$version/scripts/install.sh"
+changed=$(dirname "$(jq -er .entryPoints.barWidget "$target/manifest.json")")
+[[ $changed != "$ui" && ! -e $target/$ui ]]
+cmp "$temp/kiln-$version/Models.js" "$target/$changed/Models.js"
 touch "$target/previous" "$HOME/refuse"
 reject --release
 [[ -e $target/previous ]]

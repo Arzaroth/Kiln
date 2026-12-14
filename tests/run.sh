@@ -38,6 +38,8 @@ fi
 MOCK
 chmod +x "$work/bin/omarchy-models" "$work/home/.local/bin/kiln"
 qs=$(command -v quickshell)
+export EXPECTED_VERSION
+EXPECTED_VERSION=$(jq -er .version manifest.json)
 HOME="$work/home" PATH="$work/bin" /usr/bin/timeout 15 "$qs" -p "$work/config" --no-color > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
 if ! grep -q 'MANAGER_PASS' "$work/log" || grep -Eq 'MANAGER_FAIL|ERROR|WARN scene' "$work/log"; then
     cat "$work/log"

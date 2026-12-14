@@ -41,6 +41,7 @@ Item {
     function drive(stage) {
         const panel = find(widget, o => "backend" in o)
         const engine = panel.backend
+        const info = find(widget, o => o.target === "arzaroth.local-models.info")
         const dialog = find(panel, o => "confirmText" in o)
         const query = kind => find(engine, o => o.kind === kind)
         const job = find(engine, o => "lastLine" in o)
@@ -60,6 +61,14 @@ Item {
         switch (stage) {
         case 0:
             check(!engine.loading && !engine.opened, "idle on construction")
+            const manifest = find(engine, o => String(o.path).endsWith("/manifest.json"))
+            manifest.contents = '{"version":"2.3.4"}'
+            manifest.loaded()
+            check(find(panel, o => o.text === "v2.3.4"), "version in empty header")
+            check(JSON.parse(info.status()).version === "2.3.4", "running version")
+            info.refresh()
+            check(engine.loading && !widget.opened, "refresh without opening")
+            refresh()
             find(widget, o => "pressed" in o).pressed()
             check(engine.loading, "open starts discovery")
             panel.textKey("r")
@@ -160,6 +169,9 @@ Item {
             query("memory").finish({})
             break
         case 6:
+            const result = JSON.parse(info.status())
+            check(!result.loading && result.models === 2 && result.services === 2
+                && result.recipes === 1 && result.rows === 2, "live counts")
             check(engine.modelsPage && panel.current.runtime === "ollama", "managed inventory")
             check(panel.facts(panel.current).includes("Q4") && panel.warning(panel.current), "GPU details")
             panel.deleteRequested()

@@ -25,6 +25,7 @@ ShellRoot {
             if (engine.loading || engine.pending) return
             switch (stage) {
             case 0:
+                check(engine.version === Quickshell.env("EXPECTED_VERSION"), "manifest version")
                 check(engine.rows.length === 0, "an unopened panel ran a query")
                 engine.opened = true
                 break
