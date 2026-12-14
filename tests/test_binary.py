@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -77,6 +78,87 @@ class Kiln(unittest.TestCase):
         self.cli("adopt", source)
         self.assertEqual((source / ".env").resolve(), self.stack / ".env")
         self.cli("adopt", source, error=True)
+
+    def services(self, **env):
+        self.env["CATALOG"] = "1"
+        for key in ["DOCKER_HOST", "DOCKER_CONTEXT", "COMPOSE_PROJECT_NAME"]:
+            self.env.pop(key, None)
+        response = self.cli("services", "list", **env)
+        self.assertNotIn("private", response)
+        return json.loads(response)
+
+    def deploy(self, catalog, name, mode="", error=False, **settings):
+        data = dict(settings, token=catalog["token"], service=name)
+        text = self.cli("services", "install", "--data", json.dumps(data), MODE=mode, error=error)
+        return text if error else [json.loads(line) for line in text.splitlines()]
+
+    def test_new_stack_from_bar(self):
+        plan = self.services()
+        self.assertFalse(self.root.exists())
+        self.assertTrue(plan["fresh"] and plan["nvidia"])
+        self.assertEqual(len(plan["rows"]), 4)
+        self.assertTrue(plan["rows"][0]["router"])
+        for name, options in [("bad", {}), ("strata", dict(context="3k")), ("open-webui", dict(port=22))]:
+            self.deploy(plan, name, error=True, **options)
+        self.deploy(plan, "ollama", mode="daemon", error=True, nvidia=True)
+        self.assertFalse(self.stack.exists())
+        events = self.deploy(plan, "ollama", nvidia=True)
+        self.assertEqual([x["service"] for x in events if x["stage"] == "healthy"], ["litellm", "ollama"])
+        self.assertIn("pullImage", [x["stage"] for x in events])
+        self.assertEqual((self.stack / ".env").stat().st_mode & 0o777, 0o600)
+        self.deploy(plan, "ollama", error=True, nvidia=True)
+        second = self.services()
+        self.assertTrue(second["settings"]["nvidia"])
+        self.assertFalse(second["rows"][1]["router"])
+        self.deploy(second, "ollama", error=True, nvidia=False)
+        self.deploy(second, "strata", context="32k")
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+            self.deploy(self.services(), "open-webui", port=port, error=True)
+        self.deploy(self.services(), "open-webui", port=port)
+        source = (self.stack / "compose.yaml").read_text()
+        self.assertIn(f"127.0.0.1:{port}:8080", source)
+        self.assertIn("CONTEXT: 32k", source)
+        self.assertEqual(source.count("nvidia.com/gpu=all"), 2)
+        self.assertEqual(self.calls.read_text().count("--no-recreate"), 4)
+
+    def test_service_prerequisites(self):
+        for env in [dict(MODE="no-compose"), dict(MODE="collision"), dict(DOCKER_HOST="ssh://example"),
+                    dict(COMPOSE_PROJECT_NAME="other")]:
+            self.assertTrue(self.services(**env)["problem"])
+        plan = self.services(MODE="cpu")
+        self.assertEqual(plan["rows"][1]["state"], "needsNvidia")
+        self.deploy(plan, "ollama", mode="cpu", error=True, nvidia=True)
+        self.deploy(plan, "strata", mode="cpu", error=True, context="128k")
+        self.assertFalse(self.stack.exists())
+        self.cli("init")
+        source = self.stack / "compose.yaml"
+        source.write_text(source.read_text() + "# customized\n")
+        plan = self.services(MODE="subset")
+        self.assertIsNone(plan["settings"])
+        self.assertEqual([row["state"] for row in plan["rows"][:2]], ["missingRouter", "undefinedService"])
+        router = self.stack / "litellm"
+        router.write_text("stopped")
+        self.assertEqual(self.services()["rows"][0]["state"], "startRouter")
+        router.write_text("healthy")
+        before = source.read_bytes()
+        plan = self.services()
+        self.deploy(plan, "ollama", nvidia=False, error=True)
+        self.assertEqual(self.deploy(plan, "ollama", mode="running")[-1]["stage"], "running")
+        self.assertEqual(source.read_bytes(), before)
+
+    def test_service_rechecks_and_health(self):
+        self.cli("init")
+        plan = self.services()
+        self.assertIn("pull", self.deploy(plan, "litellm", mode="pull-failed", error=True))
+        self.assertIn("start", self.deploy(plan, "litellm", mode="start-failed", error=True))
+        self.assertIn("changed", self.deploy(plan, "litellm", mode="edit", error=True))
+        self.assertIn("already exists", self.deploy(self.services(), "litellm", mode="race", error=True))
+        (self.stack / "litellm").unlink()
+        self.assertIn("health", self.deploy(self.services(), "litellm", mode="unhealthy", error=True))
+        (self.stack / "litellm").unlink()
+        self.assertEqual(self.deploy(self.services(), "litellm", mode="starting")[-1]["stage"], "healthy")
 
     def test_services(self):
         self.cli("init")

@@ -69,7 +69,48 @@ elif cmd == "pi":
     src = Path(args[1]).read_text()
     session(json.loads(src.split('registerProvider("kiln", ')[1].split('); }')[0]))
 elif cmd == "docker":
-    if args[0] == "compose":
+    if args[:2] == ["compose", "version"]:
+        sys.exit(int(mode == "no-compose"))
+    if args[0] == "context":
+        print("unix:///test.sock")
+    elif args[0] == "info":
+        if args[-1] == "{{.ID}}":
+            print("other" if mode == "daemon" else "test")
+        else:
+            emit([] if mode == "cpu" else [{"ID": "nvidia.com/gpu=all"}])
+    elif args[0] in ("container", "network", "volume"):
+        assert "label=com.docker.compose.project=kiln" in args
+        if mode == "collision" and args[0] == "volume":
+            print("existing")
+    elif args[0] == "compose" and os.environ.get("CATALOG"):
+        folder = Path(args[2])
+        if "config" in args:
+            emit({"services": {k: {"image": "test/" + k, "environment": {"TOKEN": "private"}}
+                               for k in ids if mode != "subset" or k == "ollama"}})
+        elif "ps" in args:
+            for name, identity in ids.items():
+                flag = folder / name
+                if flag.exists():
+                    health = flag.read_text()
+                    if health == "starting":
+                        flag.write_text("healthy")
+                    emit(dict(Service=name, ID=identity, Health=health,
+                              State="exited" if health == "stopped" else "running"))
+        elif "pull" in args:
+            if mode == "pull-failed":
+                sys.exit(1)
+            if mode == "edit":
+                (folder / ".env").write_text("private")
+            if mode == "race":
+                (folder / args[-1]).touch()
+        elif "up" in args:
+            assert all(flag in args for flag in ["--no-deps", "--no-build", "--no-recreate", "never"])
+            if mode == "start-failed":
+                sys.exit(1)
+            (folder / args[-1]).write_text(mode if mode in ["starting", "unhealthy", "running"] else "healthy")
+        else:
+            sys.exit(1)
+    elif args[0] == "compose":
         folder = Path(args[2])
         if "config" in args:
             source = folder / "litellm.yaml"
