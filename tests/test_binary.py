@@ -134,7 +134,10 @@ class Kiln(unittest.TestCase):
         self.image_state = self.root / "image-updates.json"
         services = {}
         for index, (name, image) in enumerate(re.findall(r"^  ([a-z-]+):\n    image: (.*)$", self.original, re.M)):
-            services[name] = dict(Service=name, ID=str(index + 1) * 12, Image=image, State="running", Health="healthy")
+            services[name] = dict(Service=name, ID=str(index + 1) * 12, Image=image, State="running",
+                                  ImageID="sha256:" + hashlib.sha256(image.encode()).hexdigest(), Health="healthy")
+        tags = {s["Image"]: s["ImageID"] for s in services.values()}
+        (self.home / "tags").write_text(json.dumps(tags))
         (self.home / "containers").write_text(json.dumps(services))
         data = json.loads(self.cli("images", "check", MODE="offline"))
         for name, row in data["offers"].items():

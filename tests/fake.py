@@ -66,12 +66,19 @@ def image_command():
     def digest(image):
         return "sha256:" + hashlib.sha256(image.encode()).hexdigest()
 
+    if args[0] == "compose":
+        assert args[:7] == ["compose", "--project-directory", str(folder), "-f", str(folder / "compose.yaml"),
+                           "--profile", "*"]
+    tags = home / "tags"
+    local = json.loads(tags.read_text())
     if args[:2] == ["image", "pull"]:
         assert len(args) == 4 and args[2] == "--quiet"
         if mode == "pull-failed":
             sys.exit(1)
+        local[args[3]] = digest(args[3])
         if mode == "retag-during-pull":
-            (home / "pulled").touch()
+            local[versions["ollama"]] = digest("different")
+        tags.write_text(json.dumps(local))
         if mode == "stopped-during-pull":
             current["ollama"]["State"] = "exited"
             containers.write_text(json.dumps(current))
@@ -83,11 +90,10 @@ def image_command():
         if mode == "bad-id":
             print("invalid")
         else:
-            changed = mode == "retagged" or ((home / "pulled").exists() and args[4].endswith("0.40.21"))
-            print(digest("different" if changed else args[4]))
+            print(digest("different") if mode == "retagged" else local[args[4]])
     elif args[0] == "container":
         assert args[1:4] == ["inspect", "--format", "{{.Image}}"]
-        print(digest(next(item["Image"] for item in current.values() if item["ID"] == args[4])))
+        print(next(item["ImageID"] for item in current.values() if item["ID"] == args[4]))
     elif "config" in args:
         if mode == "drift" and "ollama/ollama:0.41.0" in source:
             versions["strata"] = "other"
@@ -106,7 +112,7 @@ def image_command():
             current.pop(name)
             containers.write_text(json.dumps(current))
             sys.exit(1)
-        current[name] = dict(Service=name, ID=digest(versions[name])[-12:], Image=versions[name],
+        current[name] = dict(Service=name, ID=digest(versions[name])[-12:], Image=versions[name], ImageID=local[versions[name]],
                              Health="unhealthy" if mode == "unhealthy" else "healthy", State="running")
         containers.write_text(json.dumps(current))
 
