@@ -2,8 +2,17 @@
 
 ## [Unreleased]
 
-- Add services from the bar. Check Docker and GPU access, configure the bundled stack, review dependencies and follow image pulls, startup and health checks.
+Run `kiln --update` or click the version in the panel to update a script installation. The service catalog requires Docker with Compose v2 and a local Unix socket. Updating Kiln leaves existing services and models alone.
+
+### Added
+
+- Add Ollama, Strata, LiteLLM and Open WebUI from **+ Add service** or press **s**. Check Docker and GPU access, configure the bundled stack, review dependencies and follow image pulls, startup and health checks.
 - Hover over Kiln to see RAM and VRAM used by loaded local models. Missing measurements are marked separately from zero usage.
+
+### Changed
+
+- Use the play or eject button on each supported model row to load or unload it. The arrow keys and Enter still work.
+- Keep optional Strata memory probes within the inventory timeout. Combine missing readings across aliases without counting the same model twice.
 
 ## [1.3.1] - 2026-12-14
 

@@ -5,7 +5,7 @@ See [development setup](../../README.md#development) for dependencies. Use a dis
 | Command | Boundary exercised |
 | --- | --- |
 | `cargo test --workspace --locked` | Catalog fixtures, memory estimates, safe YAML changes, Selvedge payload installation and version checks |
-| `cargo build --locked && python3 -m unittest discover -s tests` | Adoption, rollback, CLI, runtime APIs, local HTTP streaming, service and client isolation |
+| `cargo build --locked && python3 -m unittest discover -s tests` | Adoption, rollback, CLI, runtime APIs, local HTTP streaming, project and socket checks, concurrent changes to routes and images, service and client isolation |
 | `node --test tests/*.mjs` | Actual JavaScript in a V8 context, malformed JSON, identity checks and translations |
 | `tests/qml/run.sh` | Qt Quick with shell modules and process responses supplied by fixtures |
 | `tests/run.sh` | Installed Omarchy controls and Quickshell with temporary defaults and a simulated CLI |

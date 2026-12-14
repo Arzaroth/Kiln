@@ -93,8 +93,10 @@ providers and fallbacks. Check `kiln routes` before sending private data.
 
 - **Models** shows installed Ollama models, the Strata model and configured
   loopback endpoints. OpenCode and Pi use Omarchy's agent window class.
-  Load or unload an Ollama or Strata model to manage memory. Remove deletes
-  an Ollama tag. Compose selects the Strata model and retains its files.
+  Use the play or eject icon at the right of an Ollama or Strata row to
+  load or unload that model. Hover for the action name. With the keyboard,
+  select the row, use Left or Right to highlight the icon and press Enter.
+  Remove deletes an Ollama tag. Compose selects the Strata model and retains its files.
   Disk sizes can include layers shared by multiple tags.
 - **Services** shows service versions, health, start and stop controls, the
   WebUI launcher and any aliases with configured LiteLLM fallbacks.
