@@ -28,15 +28,28 @@ Item {
     readonly property bool skipped: !!tag && row.skipped === tag
     readonly property bool busy: !!backend.pending || backend.imageChecking
     readonly property bool canUpdate: !!tag && row.state !== "stopped" && !busy
-    implicitHeight: Math.max(Style.space(340), layout.implicitHeight)
+    readonly property var updates: Models.imageBatch(backend.services)
+    readonly property bool canBatch: backend.opened && !busy && !backend.imageProblem && updates.length > 0
+    property var batch: []
+    property var stages: ({})
+    implicitHeight: Math.max(Style.space(batch.length && confirmation ? 480 : 340), layout.implicitHeight)
 
     function t(key) { return labels.t(key) }
     function start(name) {
+        batch = []
         service = name
         stage = ""
         failure = ""
         selectedTag = versions[0] || ""
         if (!offer && !rollback) backend.checkImages()
+    }
+    function reviewAll() {
+        service = ""
+        stage = ""
+        failure = ""
+        stages = ({})
+        batch = updates
+        confirmation = {batch:batch}
     }
     function back() {
         if (job.running) backend.closeRequested()
@@ -52,21 +65,28 @@ Item {
             token:undo ? rollback.token : offer.token, identity:row.identity}
     }
     function review(undo) {
+        if (batch.length) return
         confirmation = selection(undo)
     }
     function apply() {
         const plan = confirmation
         confirmation = null
-        if (!plan || JSON.stringify(plan) !== JSON.stringify(selection(plan.undo))) {
+        const valid = plan && (plan.batch
+            ? canBatch && JSON.stringify(plan.batch) === JSON.stringify(updates)
+            : JSON.stringify(plan) === JSON.stringify(selection(plan.undo)))
+        if (!valid) {
             failure = t("imageChanged")
             return
         }
         backend.pending = "image"
-        backend.target = row.name
+        backend.failure = ""
+        backend.target = plan.batch ? t("updateAll") : row.name
         stage = ""
         failure = ""
-        job.command = [backend.cli, "images", plan.undo ? "rollback" : "update", service,
-            plan.tag, "--token", plan.token, "--apply"]
+        job.command = plan.batch
+            ? [backend.cli, "images", "update-all", "--data", JSON.stringify(plan.batch), "--apply"]
+            : [backend.cli, "images", plan.undo ? "rollback" : "update", service,
+                plan.tag, "--token", plan.token, "--apply"]
         job.running = true
     }
     function skip() {
@@ -86,8 +106,12 @@ Item {
             onRead: function(line) {
                 try {
                     const value = JSON.parse(line)
-                    if (value.service === root.service && ["pullImage", "configureService", "startContainer",
-                        "healthCheck", "healthy", "running"].includes(value.stage)) root.stage = value.stage
+                    if (!["pullImage", "configureService", "startContainer",
+                        "healthCheck", "healthy", "running"].includes(value.stage)) return
+                    if (root.batch.some(item => item.service === value.service)) {
+                        root.stages[value.service] = value.stage
+                        root.stagesChanged()
+                    } else if (value.service === root.service) root.stage = value.stage
                 } catch (error) {}
             }
         }
@@ -96,7 +120,7 @@ Item {
             if (code || status) {
                 root.failure = Models.clean(errors.text, 240) || root.t("deployFailed")
                 root.stage = ""
-            }
+            } else if (root.batch.length) root.stage = "imagesUpdated"
             root.backend.pending = ""
             root.backend.target = ""
             root.backend.selectPage("services")
@@ -126,17 +150,19 @@ Item {
         anchors.fill: parent
         spacing: Style.space(10)
         enabled: !root.confirmation
+        visible: !root.confirmation || !root.batch.length
         RowLayout {
             Action {
                 text: job.running ? root.t("hideService") : "‹ " + root.t("back")
                 onClicked: root.back()
             }
             Label {
-                text: root.row ? root.row.name : root.service
+                text: root.batch.length ? root.t("updateAll") : root.row ? root.row.name : root.service
                 font.bold: true
                 horizontalAlignment: Text.AlignHCenter
             }
             Action {
+                visible: !root.batch.length
                 iconText: "󰑐"
                 iconSpinning: root.backend.imageChecking
                 enabled: !root.busy
@@ -146,6 +172,17 @@ Item {
                     root.stage = ""
                     root.backend.checkImages()
                 }
+            }
+        }
+        Repeater {
+            model: root.batch
+            delegate: Label {
+                required property var modelData
+                readonly property string status: root.stages[modelData.service] || ""
+                readonly property bool complete: status === "healthy" || status === "running"
+                text: Models.imageSummary(modelData) + "\n" + root.t(root.failure && !complete
+                    ? (status ? "failed" : "notStarted") : status || "queued")
+                color: complete ? Commons.Color.accent : Commons.Color.popups.text
             }
         }
         Label {
@@ -159,6 +196,7 @@ Item {
                 if (root.failure || root.backend.imageProblem || root.backend.failure) return root.failure || root.backend.imageProblem || root.backend.failure
                 if (root.backend.imageChecking) return root.t("checkingImages")
                 if (root.stage) return root.t(root.stage)
+                if (root.batch.length) return ""
                 if (!root.row) return root.t("imageChanged")
                 if (!root.offer) return root.t("checkAgain")
                 if (root.offer.problem) return root.t(root.offer.problem === "registryFailed" ? "registryFailed" : "unsupportedImage")
@@ -216,8 +254,14 @@ Item {
         id: dialog
         anchors.fill: parent
         opened: !!root.confirmation
-        message: !root.confirmation ? "" : root.t(root.confirmation.undo ? "confirm.rollbackImage" : "confirm.imageUpdate")
-            .arg(root.service).arg(root.confirmation.tag) + "\n" + root.t("migrationWarning")
+        message: {
+            if (!root.confirmation) return ""
+            const prompt = root.confirmation.batch
+                ? root.t("confirm.updateAll") + "\n" + root.batch.map(Models.imageSummary).join("\n")
+                : root.t(root.confirmation.undo ? "confirm.rollbackImage" : "confirm.imageUpdate")
+                    .arg(root.service).arg(root.confirmation.tag)
+            return prompt + "\n" + root.t("migrationWarning")
+        }
         cancelText: root.t("cancel")
         confirmText: root.t(root.confirmation && root.confirmation.undo ? "rollbackImage" : "update")
         onOpenedChanged: {
@@ -226,7 +270,10 @@ Item {
             else root.forceActiveFocus()
         }
         Keys.onPressed: function(event) { handleKey(event); event.accepted = true }
-        onCanceled: root.confirmation = null
+        onCanceled: {
+            root.confirmation = null
+            if (root.batch.length) root.leave()
+        }
         onConfirmed: root.apply()
     }
 }

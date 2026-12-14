@@ -263,6 +263,16 @@ function imageRows(services, images) {
     return result
 }
 
+function imageBatch(rows) {
+    return rows.filter(row => row.latest && !row.imageOffer.problem && row.state !== "stopped")
+        .map(row => ({service:row.service, image:row.imageRef, container:row.identity,
+            tag:row.latest, token:row.imageOffer.token}))
+}
+
+function imageSummary(item) {
+    return serviceNames[item.service] + "  " + item.image.split(":").pop() + " → " + item.tag
+}
+
 function parseServices(data) {
     if (!object(data) || typeof data.token !== "string" || !/^[a-f0-9]{64}$/.test(data.token)
         || typeof data.fresh !== "boolean" || typeof data.nvidia !== "boolean"

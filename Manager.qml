@@ -34,7 +34,12 @@ PanelKeyCatcher {
     Keys.onEscapePressed: updatingImage ? images.back() : addingService ? setup.back() : adding ? add.back() : dismiss()
     Connections {
         target: root.backend
-        function onOpenedChanged() { add.confirming = false; setup.confirmation = null; images.confirmation = null }
+        function onOpenedChanged() {
+            add.confirming = false
+            setup.confirmation = null
+            if (images.confirmation && images.batch.length) root.updatingImage = false
+            images.confirmation = null
+        }
     }
 
     onOptionsChanged: cursor = 0
@@ -60,11 +65,18 @@ PanelKeyCatcher {
     onTextKey: function(text) {
         if (text === "r") reload()
         if (text === "i" && backend.servicesPage && backend.images) backend.checkImages()
+        if (text === "a" && backend.servicesPage) updateAll()
         if (text === "d" && backend.servicesPage && backend.images)
             backend.imagePreference(backend.images.daily ? "manual" : "daily")
         if (text === "u") backend.checkRelease()
         if (text === "+" && backend.stack && !backend.pending) openCatalog()
         if (text === "s" && backend.hasCli && !backend.pending) openServices()
+    }
+
+    function updateAll() {
+        if (!images.canBatch || blocked) return
+        updatingImage = true
+        images.reviewAll()
     }
 
     function openImages(row) {
@@ -318,6 +330,13 @@ PanelKeyCatcher {
                 Layout.fillWidth: true
                 text: root.labels.t(root.backend.imageChecking ? "checkingImages" : "checkImages")
                 onClicked: root.backend.checkImages()
+            }
+            Action {
+                enabled: images.canBatch
+                foreground: enabled ? root.accent : root.muted
+                text: root.labels.t("updateAll") + (images.updates.length ? " (" + images.updates.length + ")" : "")
+                tooltipText: root.labels.t("batch")
+                onClicked: root.updateAll()
             }
             Action {
                 selected: !!root.backend.images && root.backend.images.daily
