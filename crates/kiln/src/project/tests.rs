@@ -56,3 +56,25 @@ fn rescan_requires_a_complete_upgrade() -> Result<()> {
     assert!(needs_rescan(true, &applied).is_err());
     Ok(())
 }
+
+#[test]
+fn refresh_only_the_managed_binary_digest() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let home = temp.path();
+    let bin = home.join(".local/bin/kiln");
+    let marker = home.join(".local/share/kiln/.kiln-install");
+    fs::create_dir_all(bin.parent().unwrap())?;
+    fs::create_dir_all(marker.parent().unwrap())?;
+    fs::write(&bin, "new binary")?;
+    record_binary(home, &bin)?;
+    assert!(!marker.exists());
+    fs::write(&marker, "previous")?;
+    record_binary(home, &home.join("another"))?;
+    assert_eq!(fs::read_to_string(&marker)?, "previous");
+    record_binary(home, &bin)?;
+    assert_eq!(
+        fs::read_to_string(marker)?.trim(),
+        format!("{:x}", Sha256::digest("new binary"))
+    );
+    Ok(())
+}
