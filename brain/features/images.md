@@ -12,7 +12,7 @@ After checking images, choose **Update all** or press **a** in **Services**. The
 
 Review the current and proposed tags, back up persistent data and confirm once. Kiln checks the full list before pulling anything. It updates services in the order shown and waits for each health check before proceeding. **Hide** closes the panel while the job continues.
 
-If a step fails, later services stay untouched. Earlier updates remain installed. Inspect the failed service before retrying. Each service keeps its own **Roll back** action after replacement. Check images again to review the remaining updates.
+If a step fails, later services stay untouched. Earlier updates remain installed. Inspect the failed service before retrying. Each service keeps its own **Roll back** action after replacement. If Docker loses contact during recreation, updating other services through Kiln preserves the interrupted service's recovery record. Check images again to review the remaining updates.
 
 ## Which versions appear?
 
