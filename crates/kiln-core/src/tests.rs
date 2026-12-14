@@ -66,6 +66,13 @@ async fn catalogs() {
 
 #[test]
 fn memory() {
+    let cached = fit::estimate(
+        &json!({"size":8,"files":["sha256:abc"]}),
+        8192,
+        json!({"disk":4,"ram":32}),
+    );
+    assert_eq!(cached["diskUpperBound"], true);
+    assert_eq!(cached["verdict"], "ramFit");
     for (size, gpu, ram, limit, verdict) in [
         (0, 0, 0, 0, "unknownFit"),
         (2, 8, 1, 0, "gpuFit"),

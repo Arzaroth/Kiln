@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 if not __debug__:
     raise RuntimeError("Tests require Python assertions")
@@ -88,6 +89,13 @@ elif cmd == "docker":
                 health = "unhealthy" if mode == "unhealthy" else ""
                 emit(dict(Service=k, ID=id, State=state, Health=health, Image="fake",
                           Publishers=[dict(TargetPort=8080, PublishedPort=3456, URL=os.environ.get("BIND", "0.0.0.0"))]))
+        elif "up" in args and mode == "deploying":
+            if (home / "started").exists():
+                assert (home / "completed").exists()
+            else:
+                (home / "started").touch()
+                time.sleep(.45)
+                (home / "completed").touch()
         elif "up" in args and mode == "fail" and not (home / "failed").exists():
             (home / "failed").touch()
             sys.exit(1)
@@ -95,7 +103,14 @@ elif cmd == "docker":
         sys.exit(1)
     elif "status" in args:
         emit(dict(snapshot=dict(model=dict(id="demo-q", loaded=mode != "idle", context=8192))))
+    elif "nvidia-smi" in args:
+        if mode == "cpu":
+            sys.exit(1)
+        print("6144")
     elif "df" in args:
+        if mode == "swap":
+            (home / "demo.gguf").unlink()
+            (home / "demo.gguf").write_bytes(b"ADAPTER unsafe")
         if mode == "nodf":
             sys.exit(1)
         print("vol 1 1", 0 if mode == "full" else 83886080, "5% /data")
@@ -104,6 +119,12 @@ elif cmd == "docker":
                    size=5, disk=6, weights=5, kv=1234)])
     elif "sh" in args:
         assert sys.stdin.read().startswith("FROM demo")
+        if mode == "env":
+            (home / "changed").touch()
+        if mode == "creating":
+            (home / "started").touch()
+            time.sleep(.45)
+            (home / "completed").touch()
     elif "-i" in args:
         path, wire = args[-2:]
         data = sys.stdin.buffer.readline() if wire == "live" else sys.stdin.buffer.read()

@@ -198,6 +198,44 @@ class Kiln(unittest.TestCase):
             finally:
                 proc.kill()
 
+    def test_inflight_cancel(self):
+        self.cli("init")
+        (self.home / "demo.gguf").write_text("FROM demo")
+        for mode, request in [("creating", dict(LOCAL, source="file")), ("deploying", STRATA)]:
+            data = dict(request, token=self.catalog("preview", request)["token"])
+            with subprocess.Popen([BIN, "catalog", "install", "--data", json.dumps(data)], env=dict(self.env, MODE=mode),
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+                for _ in range(150):
+                    if (self.home / "started").exists():
+                        break
+                    time.sleep(.04)
+                proc.terminate()
+                out, err = proc.communicate(timeout=6)
+                (self.home / "started").unlink()
+                (self.home / "completed").unlink()
+                if mode == "creating":
+                    self.assertIn("complete", out)
+                else:
+                    self.assertIn("restoring", out)
+                    self.assertIn("canceled", err)
+
+    def test_import_source_and_deployment_changes(self):
+        self.cli("init")
+        path = self.home / "demo.gguf"
+        for source, content in [("gguf", "GGUF data"), ("file", 'FROM demo\nSYSTEM """\nFROM ubuntu\nADAPTER x\n"""\nMESSAGE user "prompt"')]:
+            path.write_text(content)
+            data = dict(LOCAL, source=source)
+            plan = self.catalog("preview", data)
+            self.assertEqual(plan["free"]["gpu"], 6)
+            self.assertIsNone(self.catalog("preview", data, MODE="cpu")["free"]["gpu"])
+            self.assertIn("complete", self.catalog("install", dict(data, token=plan["token"]), MODE="swap"))
+            self.assertEqual(path.read_text(), "ADAPTER unsafe")
+        path.write_text("FROM demo")
+        data = dict(LOCAL, source="file", webui=True)
+        data["token"] = self.catalog("preview", data)["token"]
+        self.assertIn("WebUI setup", self.catalog("install", data, MODE="env", error=True))
+        self.assertNotIn("--force-recreate", self.calls.read_text())
+
     def test_import(self):
         self.cli("init")
         file = self.home / "demo.gguf"

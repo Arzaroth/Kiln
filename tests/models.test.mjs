@@ -166,11 +166,13 @@ test("managed models and services are distinct from native commands and fallback
     const strata = {id: "strata/q", runtime: "strata", model: "q", kind: "strata", loaded: false}
     const service = {id: "ab".repeat(6), running: true, health: "healthy"}
     const data = parse("stack", {
-        models: [ollama, strata, ollama, null, {...strata, model: "--help"}, {...ollama, id: "other"}],
+        models: [ollama, strata, ollama, null, {...strata, id: "strata/--help", model: "--help"}, {...strata, id: "omarchy/q", runtime: ["omarchy"]}, {...ollama, id: "other"}],
         services: {ollama: service, strata: {...service, running: false}, "open-webui": {...service, url: "http://example"}},
         routes: [{name: "translate", fallbacks: ["cloud"]}], errors: ["offline"]
     })
     assert.deepEqual(Array.from(data.models, m => m.id), [strata.id, ollama.id])
+    const invalid = parse("stack", {models: [], services: {ollama: {...service, id: 123456789012}}})
+    assert.equal(invalid.services.length, 0)
     assert.equal(data.fallback, "translate")
     assert.equal(data.errors, "offline")
     assert.equal(parse("stack", {models: {}, services: {}}), null)
