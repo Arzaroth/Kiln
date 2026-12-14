@@ -28,7 +28,7 @@ Kiln manages existing model servers and native Omarchy recipes. See the [glossar
 
 - [x] Package the Rust CLI and widget for Linux x86_64 and aarch64 with explicit Selvedge updates.
 - [ ] Verify on a dedicated Omarchy desktop with an existing model and a consenting peer.
-- [ ] Publish the first archive and verify a release install in a clean profile.
+- [x] Publish [Kiln 1.3.1](https://github.com/Arzaroth/Kiln/releases/tag/v1.3.1) and verify clean CLI and widget installs in disposable profiles.
 
 ## Later
 

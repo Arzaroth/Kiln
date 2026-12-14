@@ -13,7 +13,7 @@ See [development setup](../../README.md#development) for dependencies. Use a dis
 
 `scripts/coverage.sh --check` adds covered and measured lines across cargo-llvm-cov, coverage.py, Node V8, Qoverage and Bashcov. CI requires 98%. Only test infrastructure is outside the measurement. Missing source data fails the report. The default prints missed lines per file. Use `--lcov` or `--html` for files under coverage/. Set KILN_COVERAGE_FLOOR to test a stricter local threshold.
 
-Qoverage indexes source using Qt UTF-16 offsets. The test runner escapes supplementary glyphs and restores the position of bound-component pragmas in a temporary instrumented copy. The unmodified Qt run guards against instrumentation changing behavior. Each QML component instance may emit a separate counter array for the same file. Sum those arrays by source line before counting coverage.
+Qoverage indexes source using Qt UTF-16 offsets. The test runner escapes supplementary glyphs and restores the position of bound-component pragmas in a temporary instrumented copy. The unmodified Qt run guards against instrumentation changing behavior. The test driver schedules its next step after queued refreshes so a slow frame cannot advance the fixture before the simulated process starts. Each QML component instance may emit a separate counter array for the same file. Sum those arrays by source line before counting coverage.
 
 The coverage runner builds an instrumented executable under a separate Cargo target directory. The Python harness drives that binary with KILN_BIN, a disposable home and simulated commands. Its subprocesses inherit the LLVM profile path. Coverage.py measures only the helpers embedded for execution inside containers.
 

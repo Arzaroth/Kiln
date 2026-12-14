@@ -6,7 +6,7 @@
 - Verify a clean deployment from the templates and confirm service readiness after updates.
 - Check the catalog, progress display and memory labels on CPU-only and discrete GPU machines.
 - Exercise sharing and pairing between disposable test hosts with explicit permission.
-- Verify a published upgrade on both Linux architectures, including a CLI-only install.
+- Verify an upgrade from an earlier ARM64 installation, with and without the widget. The x86_64 upgrade from the 1.3.0 development build passed both checks.
 
 ## Maintenance
 
