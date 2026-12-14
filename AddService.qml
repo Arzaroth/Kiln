@@ -27,6 +27,7 @@ Item {
     readonly property bool busy: lookup.running || install.running
     readonly property bool choosing: !!row && !finished && !busy
     readonly property bool allowed: choosing && !catalog.problem && row.state === "available"
+        && (!editable || row.id !== "ollama" || !nvidia || catalog.nvidia)
         && (!editable || row.id !== "open-webui" || port.acceptableInput)
     readonly property color ink: Commons.Color.popups.text
     readonly property color accent: Commons.Color.accent
@@ -50,7 +51,7 @@ Item {
     function select(i) {
         if (!choosing || confirmation) return
         index = i
-        nvidia = !!catalog.settings && catalog.nvidia && catalog.settings.nvidia
+        nvidia = !!catalog.settings && catalog.settings.nvidia
         context = catalog.settings ? catalog.settings.context : "128k"
         port.text = catalog.settings ? String(catalog.settings.port) : ""
     }

@@ -74,6 +74,7 @@ impl Docker {
             command
                 .env("DOCKER_HOST", host)
                 .env_remove("DOCKER_CONTEXT")
+                .env_remove("COMPOSE_PROJECT_NAME")
                 .env("COMPOSE_REMOVE_ORPHANS", "false");
         }
         command

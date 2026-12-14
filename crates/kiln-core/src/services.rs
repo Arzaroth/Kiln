@@ -64,7 +64,7 @@ impl Docker {
     async fn id(&self) -> Result<String> {
         let id = self.query(&["info", "--format", "{{.ID}}"]).await?;
         ensure!(!id.trim().is_empty(), "Docker unavailable");
-        Ok(id)
+        Ok(id.trim().to_owned())
     }
 }
 
@@ -94,12 +94,15 @@ struct Device {
     id: String,
 }
 
-async fn inspect(fresh: bool, project: Option<&str>) -> Result<(Daemon, bool)> {
-    ensure!(
-        env::var("COMPOSE_PROJECT_NAME")
-            .map_or(true, |v| v.is_empty() || Some(v.as_str()) == project),
-        "Unset COMPOSE_PROJECT_NAME before deploying this project"
-    );
+#[derive(Deserialize)]
+struct Info {
+    #[serde(rename = "ID")]
+    id: String,
+    #[serde(rename = "DiscoveredDevices")]
+    devices: Option<Vec<Device>>,
+}
+
+async fn inspect(fresh: bool) -> Result<(Daemon, bool)> {
     let daemon = local_daemon()
         .await
         .context("Check local Docker access and context")?;
@@ -127,16 +130,15 @@ async fn inspect(fresh: bool, project: Option<&str>) -> Result<(Daemon, bool)> {
         }
     }
     let diagnostic = "Cannot check GPU devices. Check Docker access and CDI support.";
-    let devices = docker
-        .query(&[
-            "info",
-            "--format",
-            "{{if .DiscoveredDevices}}{{json .DiscoveredDevices}}{{else}}[]{{end}}",
-        ])
+    let raw = docker
+        .query(&["info", "--format", "{{json .}}"])
         .await
         .context(diagnostic)?;
-    let nvidia = serde_json::from_str::<Vec<Device>>(&devices)
-        .context(diagnostic)?
+    let info: Info = serde_json::from_str(&raw).context(diagnostic)?;
+    ensure!(daemon.id == info.id, "Docker daemon changed");
+    let nvidia = info
+        .devices
+        .unwrap_or_default()
         .iter()
         .any(|d| d.id == "nvidia.com/gpu=all");
     Ok((daemon, nvidia))
@@ -177,20 +179,28 @@ async fn catalog() -> Result<Catalog> {
         fs::read_to_string(dir.join("compose.yaml")).context("Check stack/compose.yaml")?
     };
     let template = stack::yaml(&source)?;
-    let project = template["name"].as_str();
-    let (machine, capacity) = tokio::join!(inspect(fresh, project), fit::capacity("ollama", None));
+    let project = template["name"].as_str().filter(|name| !name.contains('$'));
+    let (machine, capacity) = tokio::join!(inspect(fresh), fit::capacity("ollama", None));
     let capacity = capacity?;
-    let problem = machine.as_ref().err().map(ToString::to_string);
+    let mut problem = machine.as_ref().err().map(ToString::to_string);
     let (daemon, nvidia) = machine.unwrap_or_default();
     let settings = Settings::read(&source);
-    let (manifest, current) = if fresh || problem.is_some() {
-        (template, stack::Services::new())
+    let manifest = if fresh || problem.is_some() {
+        template
     } else {
         let manifest = daemon.docker.manifest(&dir).await?;
         if let Some(expected) = project {
             ensure!(manifest["name"] == expected, "Compose project name changed");
         }
-        (manifest, daemon.docker.services().await?)
+        manifest
+    };
+    if env::var("COMPOSE_PROJECT_NAME").is_ok_and(|v| !v.is_empty() && manifest["name"] != v) {
+        problem = Some("Unset COMPOSE_PROJECT_NAME before deploying this project".into());
+    }
+    let current = if fresh || problem.is_some() {
+        stack::Services::new()
+    } else {
+        daemon.docker.services().await?
     };
     let definitions = &manifest["services"];
     let mut rows = vec![];
