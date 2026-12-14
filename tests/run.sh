@@ -38,6 +38,7 @@ elif [[ $* == "images check" ]]; then
     echo '{"daily":false,"due":false,"offers":{"strata":{"container":"aabbccddeeff","image":"ghcr.io/niko1221/strata:0.2.27-cuda13","token":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","versions":["0.2.31-cuda13"]}},"skipped":{},"rollbacks":{}}'
 elif [[ $* == "images update strata 0.2.31-cuda13 --token aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --apply" ]]; then
     echo '{"service":"strata","stage":"pullImage"}'
+    : > "$HOME/recreated"
     echo '{"service":"strata","stage":"healthy"}'
 elif [[ $1 == catalog ]]; then
     case "$2" in
@@ -54,6 +55,8 @@ elif [[ $1 == catalog ]]; then
 elif [[ $* != "list --json" ]]; then
     echo "$*" >> "$HOME/actions"
     exit 1
+elif [[ -f $HOME/recreated ]]; then
+    echo '{"models":[],"services":{"strata":{"id":"bbccddeeff00","image":"ghcr.io/niko1221/strata:0.2.31-cuda13","running":true,"health":"healthy"}},"images":{"daily":false,"due":false,"offers":{},"skipped":{},"rollbacks":{"strata":{"previous":"ghcr.io/niko1221/strata:0.2.27-cuda13","image":"ghcr.io/niko1221/strata:0.2.31-cuda13","token":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}}}'
 elif [[ -f $HOME/actions ]]; then
     echo '{"models":[{"runtime":"strata","model":"test-q","id":"strata/test-q","loaded":false}],"services":{"strata":{"id":"aabbccddeeff","image":"ghcr.io/niko1221/strata:0.2.27-cuda13","running":true,"health":"healthy"}},"images":{"daily":false,"due":false,"offers":{},"skipped":{},"rollbacks":{}}}'
 else
@@ -64,7 +67,7 @@ chmod +x "$work/bin/omarchy-models" "$work/home/.local/bin/kiln"
 qs=$(command -v quickshell)
 export EXPECTED_VERSION
 EXPECTED_VERSION=$(jq -er .version manifest.json)
-HOME="$work/home" PATH="$work/bin" /usr/bin/timeout 15 "$qs" -p "$work/config" --no-color > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
+QT_QPA_PLATFORM=offscreen HOME="$work/home" PATH="$work/bin" /usr/bin/timeout 15 "$qs" -p "$work/config" --no-color > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
 if ! grep -q 'MANAGER_PASS' "$work/log" || grep -Eq 'MANAGER_FAIL|ERROR|WARN scene' "$work/log"; then
     cat "$work/log"
     exit 1

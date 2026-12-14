@@ -1,4 +1,5 @@
 import QtQuick
+import QtTest as Test
 import Quickshell
 import qs.Commons
 import "plugin"
@@ -6,7 +7,18 @@ import "plugin"
 ShellRoot {
     Engine { id: engine }
     Translations { id: strings; directory: Qt.resolvedUrl("plugin/i18n") }
-    Manager { id: panel; width: 440; height: 480; backend: engine; labels: strings }
+    Window {
+        visible: true
+        width: 440
+        height: 640
+        Manager {
+            id: panel
+            anchors.fill: parent
+            backend: engine
+            labels: strings
+            Test.TestEvent { id: keys }
+        }
+    }
 
     Timer {
         interval: 50
@@ -133,14 +145,23 @@ ShellRoot {
                 break
             case 16:
                 check(images.visible && images.canUpdate, "image update entry point")
-                images.review(false)
+                check(images.activeFocus && keys.keyClick(Qt.Key_Return, 0, 0), "keyboard focus")
                 break
             case 17:
                 check(!!images.confirmation, "image update confirmation")
-                images.apply()
+                keys.keyClick(Qt.Key_Return, 0, 0)
+                check(!images.confirmation && !engine.pending && images.activeFocus, "Enter cancels and returns focus")
+                keys.keyClick(Qt.Key_Return, 0, 0)
+                check(!!images.confirmation, "reopen with Enter")
+                keys.keyClick(Qt.Key_Right, 0, 0)
+                check(images.children.find(c => "selectedIndex" in c).selectedIndex === 1, "move to Confirm")
+                keys.keyClick(Qt.Key_Return, 0, 0)
+                check(engine.pending === "image", "explicitly confirm image update")
                 break
             case 18:
                 check(images.stage === "healthy" && !images.failure, "image job completed")
+                check(images.row.identity === "bbccddeeff00" && images.row.image.endsWith(":0.2.31-cuda13")
+                    && images.rollback.tag === "0.2.27-cuda13", "replacement and recovery refreshed")
                 console.log("MANAGER_PASS")
                 Qt.quit()
             }
