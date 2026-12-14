@@ -30,6 +30,7 @@ pub mod clients;
 mod fit;
 mod reconfigure;
 pub mod runtime;
+pub mod services;
 pub mod stack;
 pub mod wire;
 

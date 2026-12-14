@@ -21,6 +21,12 @@ fn cli() -> Command {
                 )
                 .arg(arg!(--data <JSON>).default_value("{}")),
         )
+        .subcommand(
+            Command::new("services")
+                .about("Inspect or deploy a missing Compose service")
+                .arg(arg!(<operation>).value_parser(["list", "install"]))
+                .arg(arg!(--data <JSON>).default_value("{}")),
+        )
         .subcommand(Command::new("init").about("Prepare private Compose files"))
         .subcommand(
             Command::new("adopt")
@@ -81,6 +87,13 @@ async fn execute(action: &str, args: &ArgMatches) -> Result<i32> {
     let get = |key: &str| optional(key).unwrap();
     match action {
         "catalog" => kiln_core::acquire::run(get("operation"), get("data")).await?,
+        "services" => {
+            if get("operation") == "list" {
+                println!("{}", kiln_core::services::list().await?);
+            } else {
+                kiln_core::services::install(get("data")).await?;
+            }
+        }
         "init" => println!("{}", stack::initialize()?.display()),
         "adopt" => println!(
             "{}",
