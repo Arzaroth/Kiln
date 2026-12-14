@@ -210,9 +210,11 @@ pub fn routes() -> Result<Vec<Value>> {
             .and_then(|v| v.as_array())
             .cloned()
             .unwrap_or_default();
-        routes.push(
-            json!({"name":name,"model":entry["litellm_params"]["model"],"fallbacks":targets}),
-        );
+        routes.push(json!({
+            "name": name,
+            "model": entry["litellm_params"]["model"],
+            "fallbacks": targets
+        }));
     }
     Ok(routes)
 }

@@ -82,7 +82,11 @@ pub fn route(text: &str, alias: &str, kind: &str, model: &str) -> Result<String>
         "WebUI alias already exists"
     );
     let params = if kind == "strata" {
-        json!({"model":format!("openai/{model}"),"api_base":"http://strata:8080/v1","api_key":"os.environ/STRATA_API_KEY"})
+        json!({
+            "model": format!("openai/{model}"),
+            "api_base": "http://strata:8080/v1",
+            "api_key": "os.environ/STRATA_API_KEY"
+        })
     } else {
         json!({"model":format!("ollama_chat/{model}"),"api_base":"http://ollama:11434"})
     };
@@ -198,8 +202,8 @@ impl Edit {
             bail!("Service did not become ready")
         };
         let outcome = tokio::select! {
-            result=startup=>result,
-            _=cancel.cancelled()=>Err(anyhow::anyhow!("Installation canceled")),
+            result = startup => result,
+            _ = cancel.cancelled() => Err(anyhow::anyhow!("Installation canceled")),
         };
         if outcome.is_err() {
             wire::progress("restoring", 0, 0);

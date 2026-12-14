@@ -100,8 +100,12 @@ pub async fn launch(client: &str, identity: &str) -> Result<i32> {
         .with_state(session);
     let directory;
     if client == "opencode" {
-        let provider = json!({"name":"Kiln","npm":"@ai-sdk/openai-compatible","options":{"baseURL":url,"apiKey":token},
-            "models":{"selected":{"name":identity,"limit":{"context":context,"output":limit}}}});
+        let provider = json!({
+            "name": "Kiln",
+            "npm": "@ai-sdk/openai-compatible",
+            "options": {"baseURL": url, "apiKey": token},
+            "models": {"selected": {"name": identity, "limit": {"context": context, "output": limit}}}
+        });
         command
             .env(
                 "OPENCODE_CONFIG_CONTENT",
@@ -109,9 +113,19 @@ pub async fn launch(client: &str, identity: &str) -> Result<i32> {
             )
             .arg("--standalone");
     } else {
-        let model = json!({"id":"selected","name":identity,"baseUrl":url,"contextWindow":context,"maxTokens":limit,
-            "input":["text"],"reasoning":false,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}});
-        let provider = json!({"name":"Kiln","baseUrl":url,"apiKey":token,"api":"openai-completions","models":[model]});
+        let model = json!({
+            "id": "selected", "name": identity, "baseUrl": url,
+            "contextWindow": context, "maxTokens": limit,
+            "input": ["text"], "reasoning": false,
+            "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
+        });
+        let provider = json!({
+            "name": "Kiln",
+            "baseUrl": url,
+            "apiKey": token,
+            "api": "openai-completions",
+            "models": [model]
+        });
         directory = tempfile::tempdir()?;
         let path = directory.path().join("kiln.ts");
         stack::write(
@@ -126,7 +140,7 @@ pub async fn launch(client: &str, identity: &str) -> Result<i32> {
             .args(["--provider", "kiln", "--model", "selected"]);
     }
     tokio::select! {
-        result=command.status()=>Ok(result?.code().unwrap_or(1)),
-        _=axum::serve(listener,app)=>bail!("Session bridge closed"),
+        result = command.status() => Ok(result?.code().unwrap_or(1)),
+        _ = axum::serve(listener,app) => bail!("Session bridge closed"),
     }
 }

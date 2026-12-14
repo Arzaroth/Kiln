@@ -7,9 +7,8 @@ import sys
 
 work = Path(sys.argv[1])
 mode = sys.argv[2]
-files = {*Path("crates").rglob("*.py"), *Path("crates").rglob("*.rs"), *Path().glob("*.js"), *Path().glob("*.qml"), *Path("scripts").glob("*.sh")}
+files = {*Path("crates").rglob("*.py"), *(path for path in Path("crates").rglob("*.rs") if path.name != "tests.rs"), *Path().glob("*.js"), *Path().glob("*.qml"), *Path("scripts").glob("*.sh")}
 files.remove(Path("scripts/coverage.sh"))
-files.remove(Path("crates/kiln-core/src/tests.rs"))
 hits = {path: {} for path in files}
 
 

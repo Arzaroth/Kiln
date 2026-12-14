@@ -123,5 +123,15 @@ pub fn estimate(item: &Value, context: u64, free: Value) -> Value {
             _ => "memoryLow",
         }
     };
-    json!({"free":free,"cache":cache,"need":need,"heuristic":measured.is_none(),"size":size,"disk":disk,"verdict":verdict,"limit":item["limit"],"quant":item["quant"]})
+    json!({
+        "free": free,
+        "cache": cache,
+        "need": need,
+        "heuristic": measured.is_none(),
+        "size": size,
+        "disk": disk,
+        "verdict": verdict,
+        "limit": item["limit"],
+        "quant": item["quant"]
+    })
 }

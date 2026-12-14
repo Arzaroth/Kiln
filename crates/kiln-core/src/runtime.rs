@@ -103,9 +103,11 @@ pub async fn discover(name: &str, spec: &Endpoint) -> Result<Vec<Value>> {
             let data: Value = serde_json::from_str(&raw)?;
             let info = &data["snapshot"]["model"];
             ensure!(info["id"].is_string(), "Strata not ready");
-            rows.push(
-                json!({"model":info["id"],"loaded":info["loaded"],"context":info["context"]}),
-            );
+            rows.push(json!({
+                "model": info["id"],
+                "loaded": info["loaded"],
+                "context": info["context"]
+            }));
         }
         "ollama" => {
             let live = query(spec, "/api/ps", None).await?;
@@ -120,7 +122,14 @@ pub async fn discover(name: &str, spec: &Endpoint) -> Result<Vec<Value>> {
                 }
                 let active = models.iter().find(|m| m["name"] == item["name"]);
                 let info = active.unwrap_or(&Value::Null);
-                rows.push(json!({"model":item["name"],"loaded":active.is_some(),"size":item["size"],"quant":item["details"]["quantization_level"],"context":info["context_length"],"vram":info["size_vram"]}));
+                rows.push(json!({
+                    "model": item["name"],
+                    "loaded": active.is_some(),
+                    "size": item["size"],
+                    "quant": item["details"]["quantization_level"],
+                    "context": info["context_length"],
+                    "vram": info["size_vram"]
+                }));
             }
         }
         _ => {
@@ -191,7 +200,12 @@ pub async fn inventory() -> Result<Value> {
     for row in &mut rows {
         row["contention"] = json!(loaded.iter().any(|n| n != &row["runtime"]));
     }
-    Ok(json!({"models":rows,"services":current,"errors":errors,"routes":stack::routes()?}))
+    Ok(json!({
+        "models": rows,
+        "services": current,
+        "errors": errors,
+        "routes": stack::routes()?
+    }))
 }
 
 pub async fn target(identity: &str, action: &str) -> Result<(Endpoint, Value)> {

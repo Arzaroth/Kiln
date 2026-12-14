@@ -132,7 +132,11 @@ impl Selection {
                 .into_iter()
                 .find(|r| r["model"] == *base)
                 .context("Install the Modelfile base tag first")?;
-            json!({"size":0,"weights":row["size"].as_f64().unwrap_or_default()/GIB,"base":base})
+            json!({
+                "size": 0,
+                "weights": row["size"].as_f64().unwrap_or_default()/GIB,
+                "base": base
+            })
         };
         item["model"] = json!(tag(&self.name));
         item["stamp"] = json!([
@@ -268,12 +272,15 @@ impl Selection {
         let mut term = signal(SignalKind::terminate())?;
         let mut interrupt = signal(SignalKind::interrupt())?;
         tokio::spawn(async move {
-            tokio::select! {_=term.recv()=>(),_=interrupt.recv()=>()}
+            tokio::select! {
+                _ = term.recv() => (),
+                _ = interrupt.recv() => (),
+            }
             notify.cancel();
         });
         let edits = tokio::select! {
-            result=self.prepare()=>result?,
-            _=cancel.cancelled()=>bail!("Installation canceled"),
+            result = self.prepare() => result?,
+            _ = cancel.cancelled() => bail!("Installation canceled"),
         };
         for edit in edits {
             let result = edit.apply(&cancel).await;
