@@ -45,8 +45,15 @@ check_target() {
 }
 
 install_plugin() {
-    mkdir -p "$work/new"
-    cp -R "$source_dir"/{manifest.json,qmldir,*.qml,*.js,i18n,LICENSE} "$work/new/"
+    local digest ui
+    mkdir -p "$work/new/ui"
+    cp -R "$source_dir"/{manifest.json,qmldir,*.qml,*.js,i18n} "$work/new/ui/"
+    digest=$(cd "$work/new/ui" && export LC_ALL=C && sha256sum -- manifest.json qmldir *.qml *.js i18n/*.json | sha256sum)
+    ui=ui-${digest:0:16}
+    mv "$work/new/ui" "$work/new/$ui"
+    cp "$source_dir/LICENSE" "$work/new/"
+    jq --arg ui "$ui" '.entryPoints.barWidget = ($ui + "/" + .entryPoints.barWidget)' \
+        "$work/new/$ui/manifest.json" > "$work/new/manifest.json"
     omarchy-plugin-validate "$work/new"
     [[ $(jq -er .id "$work/new/manifest.json") == "$id" ]] || fail "Wrong plugin"
     if [[ -e $target || -L $target ]]; then

@@ -17,7 +17,7 @@ cat > "$temp/bin/mock" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
 case "${0##*/}" in
-    omarchy-plugin-validate) test -f "$1/Widget.qml" ;;
+    omarchy-plugin-validate) test -f "$1/$(jq -er .entryPoints.barWidget "$1/manifest.json")" ;;
     omarchy-shell) test "$*" = "shell rescanPlugins" ;;
     omarchy-plugin-list) [[ ! -f $HOME/hidden ]] || exit 1; echo '[{"id":"arzaroth.local-models"}]' ;;
     omarchy-plugin-enable) test "$*" = "arzaroth.local-models" && test ! -f "$HOME/refuse" ;;
@@ -57,9 +57,10 @@ reject --uninstall
 rmdir "$target"
 scripts/install.sh
 [[ ! -e $target/scripts && ! -e $target/tests ]]
-cmp Widget.qml "$target/Widget.qml"
+ui=$(dirname "$(jq -er .entryPoints.barWidget "$target/manifest.json")")
+cmp Widget.qml "$target/$ui/Widget.qml"
 "$HOME/.local/bin/kiln" list --json | jq -e '.models == []'
-cmp qmldir "$target/qmldir"
+cmp qmldir "$target/$ui/qmldir"
 touch "$target/previous" "$HOME/refuse"
 reject --release
 [[ -e $target/previous ]]
@@ -72,7 +73,7 @@ rm "$HOME/hidden"
 scripts/install.sh --version "$version"
 [[ ! -e $target/previous ]]
 bash < scripts/install.sh
-cmp Models.js "$target/Models.js"
+cmp Models.js "$target/$ui/Models.js"
 "$HOME/.local/bin/kiln" init
 [[ -s $HOME/.config/kiln/stack/compose.yaml && -s $HOME/.config/kiln/stack/litellm.yaml ]]
 printf 'corrupt\n' >> "$release/kiln-$version.tar.gz"
