@@ -258,7 +258,7 @@ PanelKeyCatcher {
                 if (root.backend.checked && root.backend.release) {
                     const update = root.backend.release
                     if (update.available) return update.owner || root.labels.t("newVersion").arg(update.latest)
-                    return root.labels.t("currentVersion")
+                    return root.labels.t(update.latest ? "currentVersion" : "noRelease")
                 }
                 if (root.backend.modelsPage && root.backend.stack.errors)
                     return root.labels.t("offlineRuntime").arg(root.backend.stack.errors)

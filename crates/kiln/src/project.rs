@@ -45,7 +45,16 @@ fn managed_elsewhere() -> Result<Option<String>> {
 pub fn status(force: bool) -> Result<Value> {
     let path = state::update_cache_file(&KILN);
     let status = if force {
-        Some(update::check_cached(&KILN, &path, true)?)
+        let target = update::arch_target(&KILN)?;
+        match update::check_cached(&KILN, &path, true) {
+            Ok(status) => Some(status),
+            Err(error)
+                if error.to_string() == format!("no release with a {target} asset found") =>
+            {
+                None
+            }
+            Err(error) => return Err(error),
+        }
     } else {
         state::read_update_status(&path)
     };
@@ -64,14 +73,23 @@ pub fn apply() -> Result<()> {
     }
     let installed = OMARCHY.is_installed();
     let result = update::apply(&KILN, &state::update_cache_file(&KILN))?;
-    if installed && result.version != KILN.version {
-        let widget = result.frontends.iter().find(|f| f.id == "omarchy");
-        ensure!(widget.is_some_and(|w|w.error.is_none() && w.version.as_deref()==Some(&result.version)),
-                "CLI updated but the widget did not match. Run the Kiln installer again.");
+    if needs_rescan(installed, &result)? {
         let _ = Command::new("omarchy-shell")
             .args(["-q", "shell", "rescanPlugins"])
             .status();
     }
     println!("Kiln {}", result.version);
     Ok(())
+}
+
+fn needs_rescan(installed: bool, result: &update::Applied) -> Result<bool> {
+    if !installed || result.version == KILN.version {
+        return Ok(false);
+    }
+    let widget = result.frontends.iter().find(|f| f.id == OMARCHY.id);
+    ensure!(
+        widget.is_some_and(|w| w.error.is_none() && w.version.as_deref() == Some(&result.version)),
+        "CLI updated but the widget did not match. Run the Kiln installer again."
+    );
+    Ok(true)
 }

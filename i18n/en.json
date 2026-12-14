@@ -5,6 +5,7 @@
   "updates": "Check for Kiln updates (u)",
   "upgrade": "Update Kiln",
   "newVersion": "Kiln %1 is available. Select the version to update.",
+  "noRelease": "No Kiln release has been published for this platform yet.",
   "currentVersion": "Kiln is up to date.",
   "confirm.upgrade": "Update the Kiln command and widget to the latest release (%1)? The widget will reload.",
   "refresh": "Refresh",
