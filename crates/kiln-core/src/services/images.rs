@@ -246,25 +246,24 @@ impl Catalog {
 }
 
 impl State {
-    fn rebind(
-        &mut self,
-        plan: &Catalog,
-        changed: &str,
-        before: &BTreeMap<&str, String>,
-    ) -> Result<()> {
-        for (&service, token) in before {
+    fn rebind(&mut self, before: &Catalog, after: &Catalog, changed: &str) -> Result<()> {
+        for service in stack::SERVICES {
             if service == changed {
                 continue;
             }
-            if let Some(offer) = self.offers.get_mut(service)
-                && offer.token == *token
-            {
-                offer.token = review(plan, service)?;
+            let current = before.current.get(service).map(|s| s.id.as_str());
+            let refresh = |token: &mut String, container: Option<&str>| -> Result<()> {
+                if *token == review_for(before, service, container)? {
+                    *token = review_for(after, service, container)?;
+                }
+                Ok(())
+            };
+            if let Some(offer) = self.offers.get_mut(service) {
+                refresh(&mut offer.token, current)?;
             }
-            if let Some(undo) = self.rollbacks.get_mut(service)
-                && undo.token == *token
-            {
-                undo.token = review(plan, service)?;
+            if let Some(undo) = self.rollbacks.get_mut(service) {
+                let pending = undo.pending.as_ref().map(|p| p.container.as_str());
+                refresh(&mut undo.token, pending.or(current))?;
             }
         }
         Ok(())
@@ -474,7 +473,8 @@ pub async fn update_all(confirmed: Option<&str>) -> Result<()> {
         let (from, to, _) = target(&plan, &state, name, &update.tag, &update.token, false)
             .await
             .map_err(|error| anyhow::anyhow!("{name}: {error}"))?;
-        replace_image(&mut plan, name, &from, &to)?;
+        replace_image(&mut plan, name, &from, &to)
+            .map_err(|error| anyhow::anyhow!("{name}: {error}"))?;
     }
     for update in updates {
         let name = &update.service;
@@ -516,10 +516,6 @@ async fn apply_one(
     let dir = config()?.join("stack");
     let path = dir.join("compose.yaml");
     let original = plan.source.clone();
-    let before = stack::SERVICES
-        .into_iter()
-        .map(|n| Ok((n, review(&plan, n)?)))
-        .collect::<Result<BTreeMap<_, _>>>()?;
     replace_image(&mut plan, name, &from, &to)?;
     if !rollback {
         report(name, "pullImage");
@@ -546,10 +542,10 @@ async fn apply_one(
             "Previous image changed"
         );
     }
-    let observed = snapshot().await?;
+    let before = snapshot().await?;
     ensure!(
-        review(&observed, name)? == token
-            && (rollback || observed.current.get(name).is_some_and(|s| s.running))
+        review(&before, name)? == token
+            && (rollback || before.current.get(name).is_some_and(|s| s.running))
             && !path.is_symlink()
             && fs::read_to_string(&path)? == original,
         "Deployment changed while preparing image"
@@ -566,7 +562,7 @@ async fn apply_one(
                 && super::inputs(&dir)? == plan.inputs,
             "Compose configuration or image changed"
         );
-        state.rebind(&plan, name, &before)?;
+        state.rebind(&before, &observed, name)?;
         state.offers.remove(name);
         if rollback {
             state.rollbacks.remove(name);
