@@ -4,12 +4,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
+if [[ -z ${KILN_BIN:-} ]]; then
+    KILN_BIN=$(scripts/build.sh)
+    export KILN_BIN
+fi
 export HOME=$temp/home PATH=$temp/bin:$PATH
 export KILN_API_URL=file://$temp KILN_DOWNLOAD_URL=file://$temp/releases
 id=arzaroth.local-models
 target=$HOME/.config/omarchy/plugins/$id
 version=$(jq -er .version manifest.json)
 tag=v$version
+name=kiln-$tag-linux-$(uname -m)
 release=$temp/releases/$tag
 mkdir -p "$HOME" "$temp/bin"
 
@@ -45,17 +50,23 @@ reject --version
 reject --version ../bad
 reject --bogus
 reject --release extra
-mkdir -p "$target" "$HOME/.local/bin"
+mkdir -p "$HOME/.local/bin"
 touch "$HOME/.local/bin/kiln"
 reject
 rm "$HOME/.local/bin/kiln"
-mkdir -p "$HOME/.local/share/kiln/core"
+mkdir -p "$HOME/.local/share/kiln/core/kiln"
+ln -s "$HOME/.local/share/kiln/core/kiln/cli.py" "$HOME/.local/bin/kiln"
 reject
-rmdir "$HOME/.local/share/kiln/core"
+touch "$HOME/.local/share/kiln/core/.kiln-install"
+mkdir -p "$target"
 reject
 reject --uninstall
 rmdir "$target"
 scripts/install.sh
+[[ ! -L $HOME/.local/bin/kiln ]]
+mkdir -p "$target/.git"
+reject
+rmdir "$target/.git"
 [[ ! -e $target/scripts && ! -e $target/tests ]]
 ui=$(dirname "$(jq -er .entryPoints.barWidget "$target/manifest.json")")
 [[ $ui == ui-* ]]
@@ -64,15 +75,23 @@ cmp Widget.qml "$target/$ui/Widget.qml"
 [[ $("$HOME/.local/bin/kiln" --version) == "Kiln $version" ]]
 "$HOME/.local/bin/kiln" list --json | jq -e '.models == []'
 cmp qmldir "$target/$ui/qmldir"
-tar -xzf "$release/kiln-$version.tar.gz" -C "$temp"
-printf '\n' >> "$temp/kiln-$version/Models.js"
-"$temp/kiln-$version/scripts/install.sh"
+tar -xzf "$release/$name.tar.gz" -C "$temp"
+payload=$temp/$name/frontends/omarchy/$id
+cmp "$payload/$ui/Models.js" Models.js
+[[ -x $temp/$name/kiln && -f $payload/.kiln-install ]]
+mkdir "$temp/source"
+cp -R scripts manifest.json qmldir ./*.qml ./*.js i18n LICENSE "$temp/source/"
+printf '\n' >> "$temp/source/Models.js"
+"$temp/source/scripts/install.sh"
 changed=$(dirname "$(jq -er .entryPoints.barWidget "$target/manifest.json")")
 [[ $changed != "$ui" && ! -e $target/$ui ]]
-cmp "$temp/kiln-$version/Models.js" "$target/$changed/Models.js"
+cmp "$temp/source/Models.js" "$target/$changed/Models.js"
 touch "$target/previous" "$HOME/refuse"
+printf 'old' >> "$HOME/.local/bin/kiln"
+cp "$HOME/.local/bin/kiln" "$temp/old"
 reject --release
 [[ -e $target/previous ]]
+cmp "$temp/old" "$HOME/.local/bin/kiln"
 rm "$HOME/refuse"
 touch "$HOME/hidden"
 reject --release
@@ -85,7 +104,7 @@ bash < scripts/install.sh
 cmp Models.js "$target/$ui/Models.js"
 "$HOME/.local/bin/kiln" init
 [[ -s $HOME/.config/kiln/stack/compose.yaml && -s $HOME/.config/kiln/stack/litellm.yaml ]]
-printf 'corrupt\n' >> "$release/kiln-$version.tar.gz"
+printf 'corrupt\n' >> "$release/$name.tar.gz"
 reject --version "$tag"
 grep -q 'checksum mismatch' "$temp/rejected"
 scripts/install.sh --uninstall

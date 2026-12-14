@@ -19,7 +19,8 @@ download() {
         tag=$(curl -fsSL "${KILN_API_URL:-https://api.github.com/repos/Arzaroth/Kiln}/releases/latest" | jq -er .tag_name)
     fi
     [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid release tag"
-    local name=kiln-${tag#v}
+    local name
+    name=kiln-$tag-linux-$(uname -m)
     curl -fsSL "$url/$tag/$name.tar.gz" -o "$work/$name.tar.gz"
     curl -fsSL "$url/$tag/SHA256SUMS" -o "$work/SHA256SUMS"
     (cd "$work" && sha256sum "$name.tar.gz" | grep -Fxqf - SHA256SUMS) || fail "Release checksum mismatch"
@@ -30,6 +31,15 @@ download() {
 
 cleanup() {
     local status=$?
+    if [[ $status != 0 && -f $work/installed ]]; then
+        local bin=$HOME/.local/bin/kiln
+        if [[ -e $work/bin || -L $work/bin ]]; then
+            mv -Tf "$work/bin" "$bin"
+        else
+            rm -f "$bin"
+        fi
+        if [[ ! -d $work/old && -f $target/.kiln-install ]]; then mv -T "$target" "$work/failed"; fi
+    fi
     if [[ $status != 0 && -d $work/old ]]; then
         if [[ -f $target/.kiln-install ]]; then
             mv -T "$target" "$work/failed"
@@ -45,22 +55,17 @@ check_target() {
 }
 
 install_plugin() {
-    local digest ui
-    mkdir -p "$work/new/ui"
-    cp -R "$source_dir"/{manifest.json,qmldir,*.qml,*.js,i18n} "$work/new/ui/"
-    digest=$(cd "$work/new/ui" && export LC_ALL=C && sha256sum -- manifest.json qmldir *.qml *.js i18n/*.json | sha256sum)
-    ui=ui-${digest:0:16}
-    mv "$work/new/ui" "$work/new/$ui"
-    cp "$source_dir/LICENSE" "$work/new/"
-    jq --arg ui "$ui" '.entryPoints.barWidget = ($ui + "/" + .entryPoints.barWidget)' \
-        "$work/new/$ui/manifest.json" > "$work/new/manifest.json"
+    "$source_dir/scripts/stage-widget.sh" "$work/new"
     omarchy-plugin-validate "$work/new"
     [[ $(jq -er .id "$work/new/manifest.json") == "$id" ]] || fail "Wrong plugin"
     if [[ -e $target || -L $target ]]; then
         check_target
         mv "$target" "$work/old"
     fi
-    touch "$work/new/.kiln-install"
+    local bin=$HOME/.local/bin/kiln
+    if [[ -f $bin || -L $bin ]]; then cp -P "$bin" "$work/bin"; fi
+    "$source_dir/scripts/install-core.sh"
+    touch "$work/installed"
     mv -T "$work/new" "$target"
     omarchy-shell shell rescanPlugins >/dev/null
     for ((attempt=0; attempt<40; attempt++)); do
@@ -90,7 +95,6 @@ main() {
         local v=${2:-}
         download "${v:+v${v#v}}"
     fi
-    "$source_dir/scripts/install-core.sh"
     install_plugin
 }
 
