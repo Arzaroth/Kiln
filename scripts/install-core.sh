@@ -9,16 +9,19 @@ mkdir -p "$base" "$(dirname "$bin")"
 lock=$HOME/.local/bin/.kiln-update.lock
 if [[ ! /proc/self/fd/9 -ef $lock ]]; then exec 9>>"$lock"; fi
 flock -n 9 || { echo "Another Kiln installation is running" >&2; exit 1; }
+verify_legacy=false
 if [[ -L $bin ]]; then
     [[ $(readlink "$bin") == "$base/core/kiln/cli.py" && -f $base/core/.kiln-install ]] || {
         echo "Existing kiln link is managed separately" >&2
         exit 1
     }
 elif [[ -e $bin ]]; then
-    [[ -f $bin && -f $marker && ! -L $marker && $(<"$marker") == "$(sha256sum < "$bin" | cut -d' ' -f1)" ]] || {
+    if [[ -f $bin && -f $marker && ! -L $marker && ! -s $marker ]]; then
+        verify_legacy=true
+    elif [[ ! -f $bin || ! -f $marker || -L $marker || $(<"$marker") != "$(sha256sum < "$bin" | cut -d' ' -f1)" ]]; then
         echo "Existing kiln command is managed separately" >&2
         exit 1
-    }
+    fi
 fi
 source_bin=$("$root/scripts/build.sh")
 stage=$(mktemp "$HOME/.local/bin/.kiln.XXXXXXXX")
@@ -29,6 +32,10 @@ install -m755 "$source_bin" "$stage"
     echo "Kiln binary version mismatch" >&2
     exit 1
 }
+if $verify_legacy && ! cmp -s "$bin" "$stage"; then
+    echo "Unverified Kiln installation. Update with kiln --update before reinstalling." >&2
+    exit 1
+fi
 sha256sum < "$stage" | cut -d' ' -f1 > "$state/digest"
 if [[ -f $marker ]]; then cp -a "$marker" "$state/previous"; fi
 mv -Tf "$state/digest" "$marker"
