@@ -18,6 +18,7 @@ Kiln manages existing model servers and native Omarchy recipes. See the [glossar
 ## M2 - Independent runtime management
 
 - [x] Adopt an existing Compose project in place and preserve its service identities.
+- [x] Add missing services from the widget with device detection, configuration, progress and health checks.
 - [x] Support a standalone CLI, optional desktop and private deployment templates.
 - [x] List Ollama, Strata and loopback providers. Manage Ollama weights and service lifecycles.
 - [x] Show GPU contention, model budgets and routing fallbacks.

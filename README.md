@@ -119,9 +119,21 @@ cancel and retry behavior, deployment recovery and CLI examples.
 ### Set up services on a new machine
 
 Install Docker with Compose v2 and make sure your user can run Docker.
-Kiln ships one [Compose template](crates/kiln-core/templates/compose.yaml).
-The Services tab controls containers after deployment. The model catalog
-appears through **+ Add model** once the runtime is reachable.
+Open the bar widget and choose **+ Add service** or press **s**. You can
+start with an empty machine. Select **Ollama**, choose CPU or NVIDIA CDI,
+then review **Deploy service**. Kiln creates its private configuration on
+confirmation and starts LiteLLM first if needed. After startup, use
+**+ Add model** to get weights.
+
+The catalog also offers Strata, LiteLLM and Open WebUI. It shows available
+RAM and VRAM and checks Docker's NVIDIA device access. Existing containers
+stay in place. Use **Services** to start a stopped container. See the
+[service catalog](brain/architecture/deployment.md#service-catalog) for
+configuration options, progress and recovery.
+
+For terminal setup, inspect the catalog with `kiln services list` or
+initialize the [bundled template](crates/kiln-core/templates/compose.yaml)
+directly.
 
 ```bash
 kiln init

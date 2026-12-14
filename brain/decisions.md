@@ -36,6 +36,10 @@ Use a Rust workspace so the CLI can share Selvedge's release selection, cache, o
 
 Request a snapshot when the user hovers over the bar icon. Keep the bar compact and avoid background runtime queries while the panel is closed. Use only model allocations or identified inference processes. Keep unknown values visible so users can distinguish an incomplete reading from an idle runtime.
 
+## 0010 - Deploy missing services explicitly
+
+Keep the service catalog aligned with the bundled Compose template and the four managed service identities. Review the selected service and any missing router together. Only edit a template that can be reproduced exactly. Existing custom definitions stay under the operator's control. Retain partial deployments for inspection and retry.
+
 ## Sources
 
 [Plugin identity](../manifest.json), [command boundary](../Models.js), [archive](../scripts/package.sh)

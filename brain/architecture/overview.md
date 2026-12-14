@@ -16,6 +16,8 @@ Opening triggers list and status reads. Active models trigger a separate memory 
 
 Models.js validates snapshots, builds rows and converts allowed actions to argument arrays. Confirming looks up the original ID again and checks the DNS target. The command builder checks the action again. A new keyboard selection cannot redirect an earlier confirmation.
 
+[AddService.qml](../../AddService.qml) reads `kiln services list` on demand. The CLI returns service availability, device access, template choices and a snapshot token. The panel binds the token and selected settings to the confirmation. The [service installer](../../crates/kiln-core/src/services.rs) acquires the same lock as model installs, rebuilds the catalog and rejects stale choices. It checks the Docker daemon, resolved configuration, router identity and target absence before each pull and start. Progress events identify the service and stage. Closing the panel clears an unconfirmed request and lets a confirmed job finish.
+
 [AddModel.qml](../../AddModel.qml) owns explicit catalog queries, install confirmation and progress. The shell retains that content across panel closes. The [CLI](../../crates/kiln-core/src/acquire.rs) serializes catalog installs under a file lock, rechecks the preview and streams JSON progress. The [transport](../../crates/kiln-core/helpers/wire.py) watches the installer's input pipe for cancellation during a pull. [Deployment changes](../../crates/kiln-core/src/reconfigure.rs) check the service identity and file contents before replacement.
 
 ## Sources

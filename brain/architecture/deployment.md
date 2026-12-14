@@ -12,6 +12,25 @@ The source of truth becomes `~/.config/kiln/stack`. Back up this directory and t
 
 To reverse adoption, verify each original link still points to the corresponding managed file. Restore each regular file at the original location from the managed copy, keeping the same inode for active mounts. Verify Compose configuration and clients before retiring the Kiln copy. Keep the original backup until verified.
 
+## Service catalog
+
+Install Docker and Compose v2 with access to a local Unix socket. Select **+ Add service** or press **s** even if the Services tab has never appeared. The catalog checks the Docker daemon, Compose, host RAM and available NVIDIA VRAM. It also checks whether Docker advertises the NVIDIA CDI device. A GPU visible to the host may still be inaccessible to containers.
+
+Use the arrow keys to browse, Tab to focus controls and Enter to review. Cancel is selected first. A first deployment writes the private template and keys only after confirmation. A conflicting Docker project named kiln blocks first setup. Use the existing project instructions above if you already have a compatible stack.
+
+| Service | Choices in the bundled template |
+| --- | --- |
+| Ollama | CPU by default or NVIDIA when Docker advertises `nvidia.com/gpu=all`. Download weights separately with **+ Add model**. |
+| Strata | NVIDIA CDI and an 8k, 32k or 128k context. Startup can download the configured Qwen model. |
+| LiteLLM | Private router with generated credentials. Kiln includes it in the review when a service needs it and it is missing. |
+| Open WebUI | Loopback port from 1024 through 65535, default 8080. Open it from Services after startup. |
+
+Kiln edits only recognized versions of its own template. It saves the previous file as `compose.yaml.kiln-backup` before changing it. For custom projects the catalog uses the existing definitions and disables configuration controls. Check the image, device access and port exposure in the project before confirming. Undeclared services require a Compose definition. Stopped containers must be started from Services.
+
+The panel reports configuration, image fetch, container startup and health checks for each service. Choose **Hide** to close the panel while the job runs. The job waits up to three minutes for Docker health after startup, or thirty minutes for Strata. **Running** means the image supplies no health check. **Healthy** means Docker reports a passing check. Neither guarantees a successful model response.
+
+On failure, completed steps remain in place, including the configuration, downloaded images and any started router. Check Services and the Docker logs. Retry refreshes the catalog so the next attempt targets only missing services. Kiln does not delete containers or volumes during this workflow.
+
 ## Fresh project
 
 `kiln init` generates private keys and a template with no cloud fallbacks. Check ports, GPU access, image tags and available space before deploying. It publishes only Open WebUI on loopback. Ollama starts with standard container access. Configure a GPU device for Ollama if required by the host. Strata's template targets an NVIDIA GPU and can download large weights when first started.
@@ -32,4 +51,4 @@ Edit private aliases, credentials and fallback policy in the managed litellm.yam
 
 ## Sources
 
-[Stack operations](../../crates/kiln-core/src/stack.rs), [commands](../../crates/kiln/src/main.rs), [Compose template](../../crates/kiln-core/templates/compose.yaml), [router template](../../crates/kiln-core/templates/litellm.yaml), [adoption tests](../../tests/test_binary.py)
+[Service panel](../../AddService.qml), [service deployment](../../crates/kiln-core/src/services.rs), [Stack operations](../../crates/kiln-core/src/stack.rs), [commands](../../crates/kiln/src/main.rs), [Compose template](../../crates/kiln-core/templates/compose.yaml), [router template](../../crates/kiln-core/templates/litellm.yaml), [adoption tests](../../tests/test_binary.py)

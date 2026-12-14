@@ -17,6 +17,8 @@ Qoverage indexes source using Qt UTF-16 offsets. The test runner escapes supplem
 
 The coverage runner builds an instrumented executable under a separate Cargo target directory. The Python harness drives that binary with KILN_BIN, a disposable home and simulated commands. Its subprocesses inherit the LLVM profile path. Coverage.py measures only the helpers embedded for execution inside containers.
 
+Service tests use a fake Docker command to exercise CPU and NVIDIA choices, occupied ports, changed projects, duplicate requests, dependency order and failed health checks. The panel tests cover closing during startup and rechecking the settings that were confirmed.
+
 Catalog tests simulate replaced imports, changes to resolved deployment settings and cancellation during Compose recreation. A private loopback HTTP server exercises streaming and binary uploads. The native harness drives a mock CLI through search, selection, progress and SIGTERM cancellation. Keep real replacement, downloads and router changes on a disposable deployment.
 
 ## Sources

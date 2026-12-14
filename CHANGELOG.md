@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Add services from the bar. Check Docker and GPU access, configure the bundled stack, review dependencies and follow image pulls, startup and health checks.
 - Hover over Kiln to see RAM and VRAM used by loaded local models. Missing measurements are marked separately from zero usage.
 
 ## [1.3.1] - 2026-12-14
