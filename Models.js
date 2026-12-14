@@ -251,6 +251,9 @@ function parseStack(data) {
             id: m.id, external: true, runtime: m.runtime, name: clean(m.label) || m.model,
             budgetRam: amount(m.ram_gib), budgetVram: amount(m.vram_gib),
             state: modelState(m.loaded),
+            memoryKey: m.kind === "ollama" && Number.isInteger(m.port) && m.port > 0
+                ? m.port + "/" + m.model : m.id,
+            liveRam: amount(m.ram) === null ? null : m.ram / 1073741824,
             memory: amount(m.vram) === null ? null : m.vram / 1073741824,
             measured: true, vram: true, context: amount(m.context), quant: clean(m.quant, 24),
             size: amount(m.size), contention: m.contention === true, actions: actions
@@ -262,6 +265,28 @@ function parseStack(data) {
     const fallback = Array.isArray(data.routes) ? data.routes.filter(r => object(r) && Array.isArray(r.fallbacks)
         && r.fallbacks.length).map(r => clean(r.name, 48)).join(", ").slice(0, 160) : ""
     return { models: models, services: services, errors: errors, fallback: fallback, update: parseRelease(data.update) }
+}
+
+function modelMemory(stack, status, measurements) {
+    const totals = {ram: null, vram: null, partial: !stack || !status || !!stack.errors}
+    const seen = new Set()
+    function add(kind, gib) {
+        if (amount(gib) === null) totals.partial = true
+        else totals[kind] = (totals[kind] || 0) + gib
+    }
+    for (const row of stack ? stack.models : []) {
+        if (row.state === "available") totals.partial = true
+        if (row.state !== "loaded" || seen.has(row.memoryKey)) continue
+        seen.add(row.memoryKey)
+        add("ram", row.liveRam)
+        add("vram", row.memory)
+    }
+    for (const model of status ? Object.values(status.models) : []) {
+        if (model.kind !== "text" || model.unit !== "active") continue
+        add(model.memory_kind === "vram" ? "vram" : "ram", measurements[model.recipe])
+        totals.partial = true
+    }
+    return totals
 }
 
 function managedCommand(row, action, cli) {

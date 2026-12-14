@@ -29,6 +29,8 @@ Item {
     property string target: ""
     property var confirmation: null
     readonly property bool loading: deployment.running || listing.running || snapshot.running || (sharing && survey.running)
+    readonly property bool sampling: deployment.running || snapshot.running || usage.running
+    readonly property var modelMemory: Models.modelMemory(stack, status, memory)
     readonly property string problem: failure || (sharing ? survey.problem
         : deployment.problem || (servicesPage || modelsPage ? "" : snapshot.problem || listing.problem || usage.problem))
     readonly property string pin: agent.text.trim() === "local" && status
@@ -160,6 +162,12 @@ Item {
         pending = "check"
         target = "Kiln"
         updates.read()
+    }
+
+    function sampleMemory() {
+        if (opened || sampling) return
+        deployment.read()
+        snapshot.read()
     }
 
     function refresh() {
