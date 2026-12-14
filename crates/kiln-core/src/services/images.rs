@@ -411,6 +411,81 @@ async fn recover_pending(
     Ok(current)
 }
 
+#[derive(Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Update {
+    service: String,
+    image: String,
+    container: String,
+    tag: String,
+    token: String,
+}
+
+impl State {
+    fn updates(&self, plan: &Catalog) -> Result<Vec<Update>> {
+        let mut updates = Vec::new();
+        for name in stack::SERVICES {
+            let Some(offer) = self.offers.get(name) else {
+                continue;
+            };
+            let Some(tag) = offer.versions.first() else {
+                continue;
+            };
+            if offer.problem.is_some()
+                || self.skipped.get(name) == Some(tag)
+                || !plan
+                    .current
+                    .get(name)
+                    .is_some_and(|s| s.running && s.image == offer.image && s.id == offer.container)
+            {
+                continue;
+            }
+            ensure!(
+                review(plan, name)? == offer.token,
+                "Deployment changed. Check for updates again."
+            );
+            updates.push(Update {
+                service: name.into(),
+                image: offer.image.clone(),
+                container: offer.container.clone(),
+                tag: tag.clone(),
+                token: offer.token.clone(),
+            });
+        }
+        Ok(updates)
+    }
+}
+
+pub async fn update_all(confirmed: Option<&str>) -> Result<()> {
+    let _lock = stack::install_lock()?;
+    let mut state = State::read()?;
+    let mut plan = snapshot().await?;
+    let updates = state.updates(&plan)?;
+    let Some(data) = confirmed else {
+        println!("{}", serde_json::to_string(&updates)?);
+        return Ok(());
+    };
+    ensure!(
+        !updates.is_empty() && serde_json::from_str::<Vec<Update>>(data)? == updates,
+        "Image updates changed. Check images and review again."
+    );
+    for update in &updates {
+        let name = &update.service;
+        let (from, to, _) = target(&plan, &state, name, &update.tag, &update.token, false)
+            .await
+            .map_err(|error| anyhow::anyhow!("{name}: {error}"))?;
+        replace_image(&mut plan, name, &from, &to)?;
+    }
+    for update in updates {
+        let name = &update.service;
+        let token = state.offers[name].token.clone();
+        apply_one(&mut state, name, &update.tag, &token, false)
+            .await
+            .map_err(|error| anyhow::anyhow!("{name}: {error}"))?;
+    }
+    Ok(())
+}
+
 pub async fn apply(name: &str, tag: &str, token: &str, rollback: bool) -> Result<()> {
     ensure!(stack::SERVICES.contains(&name), "Select a service");
     let _lock = stack::install_lock()?;

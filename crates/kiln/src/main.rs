@@ -31,11 +31,23 @@ fn cli() -> Command {
             Command::new("images")
                 .about("Check and manage service image versions")
                 .arg(arg!(<operation>).value_parser([
-                    "status", "check", "daily", "manual", "skip", "unskip", "update", "rollback",
+                    "status",
+                    "check",
+                    "daily",
+                    "manual",
+                    "skip",
+                    "unskip",
+                    "update",
+                    "rollback",
+                    "update-all",
                 ]))
                 .arg(arg!([service]).value_parser(stack::SERVICES))
                 .arg(arg!([tag]))
                 .arg(arg!(--token <TOKEN>))
+                .arg(
+                    arg!(--data <JSON> "Reviewed plan from images update-all")
+                        .conflicts_with_all(["service", "token"]),
+                )
                 .arg(arg!(--apply)),
         )
         .subcommand(Command::new("init").about("Prepare private Compose files"))
@@ -102,6 +114,15 @@ async fn execute(action: &str, args: &ArgMatches) -> Result<i32> {
             let name = optional("service").unwrap_or_default();
             let tag = optional("tag").unwrap_or_default();
             let token = optional("token").unwrap_or_default();
+            if get("operation") == "update-all" {
+                let data = optional("data");
+                anyhow::ensure!(
+                    name.is_empty() && token.is_empty() && args.get_flag("apply") == data.is_some(),
+                    "Review images update-all, then pass --data JSON --apply"
+                );
+                return images::update_all(data).await.map(|_| 0);
+            }
+            anyhow::ensure!(optional("data").is_none(), "--data requires update-all");
             match get("operation") {
                 action @ ("update" | "rollback") => {
                     anyhow::ensure!(
