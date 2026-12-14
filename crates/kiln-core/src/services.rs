@@ -1,3 +1,5 @@
+pub mod images;
+pub(crate) mod registry;
 use crate::stack::Docker;
 use crate::{config, fit, stack};
 use anyhow::{Context, Result, ensure};
@@ -151,6 +153,7 @@ struct Catalog {
     manifest: Value,
     inputs: [u8; 32],
     router: Option<String>,
+    current: stack::Services,
 }
 
 fn inputs(dir: &Path) -> Result<[u8; 32]> {
@@ -249,6 +252,7 @@ async fn catalog() -> Result<Catalog> {
         manifest,
         inputs,
         router: current.get("litellm").map(|s| s.id.clone()),
+        current,
     })
 }
 

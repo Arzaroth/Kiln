@@ -1,7 +1,7 @@
 mod project;
 use anyhow::{Context, Result};
 use clap::{Arg, ArgAction, ArgMatches, Command, arg, value_parser};
-use kiln_core::{clients, config, runtime, stack};
+use kiln_core::{clients, config, runtime, services::images, stack};
 use std::path::PathBuf;
 
 fn cli() -> Command {
@@ -26,6 +26,17 @@ fn cli() -> Command {
                 .about("Inspect or deploy a missing Compose service")
                 .arg(arg!(<operation>).value_parser(["list", "install"]))
                 .arg(arg!(--data <JSON>).default_value("{}")),
+        )
+        .subcommand(
+            Command::new("images")
+                .about("Check and manage service image versions")
+                .arg(
+                    arg!(<operation>)
+                        .value_parser(["status", "check", "daily", "manual", "skip", "unskip"]),
+                )
+                .arg(arg!([service]).value_parser(stack::SERVICES))
+                .arg(arg!([tag]))
+                .arg(arg!(--token <TOKEN>)),
         )
         .subcommand(Command::new("init").about("Prepare private Compose files"))
         .subcommand(
@@ -87,6 +98,17 @@ async fn execute(action: &str, args: &ArgMatches) -> Result<i32> {
     let get = |key: &str| optional(key).unwrap();
     match action {
         "catalog" => kiln_core::acquire::run(get("operation"), get("data")).await?,
+        "images" => {
+            let name = optional("service").unwrap_or_default();
+            let tag = optional("tag").unwrap_or_default();
+            let token = optional("token").unwrap_or_default();
+            match get("operation") {
+                "check" => images::check().await?,
+                "status" => (),
+                op => images::preferences(op, name, tag, token)?,
+            }
+            println!("{}", images::status()?);
+        }
         "services" => {
             if get("operation") == "list" {
                 println!("{}", kiln_core::services::list().await?);
@@ -104,6 +126,7 @@ async fn execute(action: &str, args: &ArgMatches) -> Result<i32> {
         "list" => {
             let mut data = runtime::inventory().await?;
             if args.get_flag("json") {
+                data["images"] = images::status().unwrap_or_default();
                 data["update"] = project::status(false).unwrap_or_default();
                 println!("{data}")
             } else {
