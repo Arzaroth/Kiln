@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-14
+
+First public release. Download the archive for your Linux architecture and verify it against SHA256SUMS. For a CLI-only install run `scripts/install-core.sh` from the extracted directory. For the CLI and Omarchy widget run `scripts/install.sh`. Users of the 1.3.0 development build can run `kiln --update`.
+
+### Added
+
 - Ship the CLI as a standalone Rust binary for Linux x86_64 and aarch64. The host no longer needs Python or PyYAML.
 - Check for updates from the version button, **u** or `kiln --check-update`. Use Selvedge to update the CLI and installed widget with `kiln --update`.
 - Upgrade recognized Python installations in place and restore the previous command and widget if activation fails.
@@ -22,3 +28,12 @@
 - Open coding sessions with the Omarchy agent window class so desktop placement rules apply.
 - Refresh cached widget code after a script upgrade so newly supported models and services appear.
 - Ship a `qmldir`, so the shell no longer warns that the plugin folder is outside its config folder.
+- Reject stale import selections and changed deployment settings before replacing a service.
+- Finish an in-flight Compose recreation before rollback and report truncated downloads or stalled transfers.
+- Check GPU availability inside the target container and account for potentially cached registry layers.
+- Keep provider credentials out of launched clients and keep the model list available when update checks fail.
+- Prevent concurrent installations and verify ownership before replacing the CLI.
+
+### Validation limits
+
+Live model downloads, generation, GPU switching and peer pairing still need verification on a disposable deployment.

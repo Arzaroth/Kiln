@@ -6,13 +6,13 @@ Manage local AI runtimes from a Linux terminal or the Omarchy bar.
 Inspect loaded models, open OpenCode or Pi, manage Ollama weights and
 control a Docker Compose deployment without changing your agent defaults.
 
-**Status** · Installable from source. The release installer needs a published tag.
+[Download Kiln 1.3.1 for Linux x86_64 or aarch64](https://github.com/Arzaroth/Kiln/releases/tag/v1.3.1)
 
 ## Install
 
 Kiln runs as a single Linux executable. Building from source needs Rust
-1.89 or later, Cargo, a C toolchain and CMake. The installer uses Bash and
-jq. Managed containers need Docker with Compose v2. The optional bar
+1.89 or later, Cargo, a C toolchain and CMake. The installer uses Bash, jq and
+flock. Managed containers need Docker with Compose v2. The optional bar
 widget needs Omarchy 4.6. The CLI has no host Python or PyYAML dependency.
 Small helpers run inside the existing LiteLLM and Strata containers.
 Review the source before installation. Run one of these from the checkout.
@@ -28,8 +28,8 @@ with Git instead, install the CLI separately and use
 `omarchy plugin add https://github.com/Arzaroth/Kiln.git --enable`.
 Use `omarchy plugin update arzaroth.local-models` for that widget.
 
-Once a [release](https://github.com/Arzaroth/Kiln/releases) is available,
-download and review the installer, then run it with `--release` for the
+For a prebuilt [release](https://github.com/Arzaroth/Kiln/releases),
+review the installer and run it with `--release` for the
 latest version or `--version X.Y.Z` for a specific tag.
 
 ```bash
@@ -224,7 +224,6 @@ rejects symlinks in plugins.
 python3 -m venv /tmp/kiln-venv
 source /tmp/kiln-venv/bin/activate
 pip install --require-hashes -r tests/requirements.txt
-pip install coverage==7.18.0
 gem install --no-document bashcov -v 4.0.3
 rustup component add llvm-tools-preview rustfmt clippy
 cargo install cargo-llvm-cov --version 0.9.1 --locked
