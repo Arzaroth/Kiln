@@ -5,7 +5,8 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{fs, time::Duration};
 use tokio::{process::Command, time::sleep};
 use tokio_util::sync::CancellationToken;
@@ -120,9 +121,31 @@ pub struct Edit {
     pub changed: String,
     pub target: String,
     pub identity: String,
+    pub fingerprint: String,
 }
 
 impl Edit {
+    pub fn configuration(&self, manifest: &Value) -> Result<String> {
+        let mut config = manifest.clone();
+        let service = manifest["services"]
+            .get(self.service)
+            .context("Service missing from Compose")?;
+        config["services"] = json!({(self.service):service});
+        Ok(format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&config)?)
+        ))
+    }
+
+    async fn verify(&self) -> Result<()> {
+        let manifest = stack::manifest(&config()?.join("stack")).await?;
+        ensure!(
+            self.configuration(&manifest)? == self.fingerprint,
+            "Deployment changed. Review it again."
+        );
+        Ok(())
+    }
+
     async fn ready(&self) -> Result<bool> {
         let current = stack::services().await?;
         let service = current.get(self.service).context("Service missing")?;
@@ -179,6 +202,7 @@ impl Edit {
             "litellm.yaml"
         });
         let current = stack::services().await?;
+        self.verify().await?;
         ensure!(
             current
                 .get(self.service)
@@ -191,8 +215,9 @@ impl Edit {
         wire::progress(if strata { "replacing" } else { "routing" }, 0, 0);
         write(&path.with_extension("yaml.kiln-backup"), &self.original)?;
         write(&path, &self.changed)?;
+        let deployment = self.deploy().await;
         let startup = async {
-            self.deploy().await?;
+            deployment?;
             for _ in 0..if strata { 3600 } else { 60 } {
                 if self.ready().await? {
                     return Ok(());
@@ -202,8 +227,9 @@ impl Edit {
             bail!("Service did not become ready")
         };
         let outcome = tokio::select! {
-            result = startup => result,
+            biased;
             _ = cancel.cancelled() => Err(anyhow::anyhow!("Installation canceled")),
+            result = startup => result,
         };
         if outcome.is_err() {
             wire::progress("restoring", 0, 0);
@@ -212,6 +238,7 @@ impl Edit {
                 "Configuration changed during setup. Inspect the Kiln backup."
             );
             write(&path, &self.original)?;
+            self.verify().await?;
             self.deploy().await?;
         }
         outcome

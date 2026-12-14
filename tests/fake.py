@@ -76,7 +76,8 @@ elif cmd == "docker":
                 sys.exit(1)
             if mode == "mount":
                 source = folder / "unsafe"
-            emit({"services": {"ollama": {"volumes": [{"type": "bind", "source": str(source)}]}}})
+            emit({"services": {"ollama": {"volumes": [{"type": "bind", "source": str(source)}]},
+                               "strata": {}, "litellm": {"changed": (home / "changed").exists()}}})
         elif "ps" in args:
             emit(dict(Service="unknown", ID="bad"))
             emit(dict(Service="ollama", ID="a"*12, Labels="com.docker.compose.oneoff=True"))

@@ -249,6 +249,7 @@ impl Selection {
                 changed,
                 target: item["model"].as_str().unwrap().into(),
                 identity: id.clone(),
+                fingerprint: String::new(),
             });
             item
         } else if matches!(self.source.as_str(), "hf" | "ollama") {
@@ -279,10 +280,14 @@ impl Selection {
                 changed,
                 target: alias.clone(),
                 identity: id.clone(),
+                fingerprint: String::new(),
             });
         }
         if !edits.is_empty() {
-            stack::manifest(&dir).await?;
+            let manifest = stack::manifest(&dir).await?;
+            for edit in &mut edits {
+                edit.fingerprint = edit.configuration(&manifest)?;
+            }
         }
         let free = fit::capacity(&spec.kind, spec.service.as_deref()).await?;
         let mut summary = fit::estimate(&item, self.context, free);
