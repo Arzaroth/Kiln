@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="clay" x2="0" y2="1">
+      <stop stop-color="#ffbf62"/>
+      <stop offset="1" stop-color="#f05538"/>
+    </linearGradient>
+    <radialGradient id="heat" cx=".5" cy="1" r=".85">
+      <stop stop-color="#ff6729"/>
+      <stop offset=".54" stop-color="#97272b"/>
+      <stop offset="1" stop-color="#3b1928"/>
+    </radialGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="#1e1522"/>
+  <path fill="url(#clay)" d="M47 16h34v15a48 48 0 0 1 31 45v24a8 8 0 0 1-8 8H24a8 8 0 0 1-8-8V76a48 48 0 0 1 31-45Z"/>
+  <path fill="url(#heat)" d="M30 95V76a34 34 0 1 1 68 0v19Z"/>
+  <path d="m47 63 12 11-12 11m20 0h14" fill="none" stroke="#fff1ba" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

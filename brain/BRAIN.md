@@ -1,0 +1,18 @@
+# Kiln field guide
+
+| Topic | Start here |
+| --- | --- |
+| Runtime, tests and packaging | [Architecture](architecture/index.md) |
+| User workflows | [Features](features/index.md) |
+| Names and units | [Glossary](glossary.md) |
+| Design choices | [Decisions](decisions.md) |
+
+## Find by question
+
+| Question | Answer |
+| --- | --- |
+| Which component starts commands? | [Runtime](architecture/overview.md) |
+| Why is a model missing or Start unavailable? | [Models](features/models.md) |
+| Which identity is sent to Pair or Pi? | [Sharing](features/sharing.md) |
+| How can I reproduce a failure without a model? | [Testing](architecture/testing.md) |
+| What gets downloaded and installed? | [Distribution](architecture/distribution.md) |

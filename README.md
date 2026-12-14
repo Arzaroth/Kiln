@@ -1,4 +1,8 @@
+<img src="icon.svg" width="88" alt="">
+
 # Kiln for Omarchy
+
+**Status** · Installable from source on Omarchy 4.6. The release installer needs a published tag.
 
 A bar panel for managing coding models on Omarchy 4.6. Use it to find a model
 that fits this computer, watch its download, open Pi, or connect to a model
@@ -7,23 +11,30 @@ The panel uses Omarchy's own catalog, model engine and default agent.
 
 ## Install
 
-Run these commands **from this directory** on an Omarchy 4.6 desktop. The
-plugin needs no build step. Copy the files into a new directory so an
-existing installation is never overwritten accidentally.
+Review the source first. A bar plugin runs inside your desktop shell. Install
+directly from Git with Omarchy's own plugin manager.
 
 ```bash
-(
-  set -e
-  omarchy plugin validate .
-  plugins="$HOME/.config/omarchy/plugins"
-  target="$plugins/arzaroth.local-models"
-  mkdir -p "$plugins"
-  mkdir "$target"
-  cp -R manifest.json *.qml Models.js i18n LICENSE "$target/"
-  omarchy-shell shell rescanPlugins
-  omarchy plugin enable arzaroth.local-models --section right
-)
+omarchy plugin add https://github.com/Arzaroth/Kiln.git --enable
 ```
+
+Update this installation with `omarchy plugin update arzaroth.local-models`.
+If you already have a source checkout, `scripts/install.sh` copies just the
+runtime and licence. Run it again to upgrade that copy. Pick one installation
+method per machine.
+
+Once a [release](https://github.com/Arzaroth/Kiln/releases) is available,
+download and review the installer, then run it with `--release` for the
+latest version or `--version X.Y.Z` for a specific tag.
+
+```bash
+curl -fsSLo install-kiln.sh https://raw.githubusercontent.com/Arzaroth/Kiln/master/scripts/install.sh
+less install-kiln.sh
+bash install-kiln.sh --release
+```
+
+The installer compares the archive to the release's SHA256SUMS before
+extracting it. It refuses to overwrite an installation managed by Git.
 
 Click the memory chip on the bar or run
 `omarchy-shell arzaroth.local-models toggle`. The interface follows the
@@ -101,9 +112,36 @@ Removing the widget leaves models, defaults, downloads and shares in place.
 
 ## Development
 
+Use Node 22, Ruby 3.4, Python 3, Qt 6 Declarative, jq and ShellCheck.
+Keep the virtual environment outside the plugin directory because Omarchy
+rejects symlinks in plugins.
+
+```bash
+python3 -m venv /tmp/kiln-venv
+source /tmp/kiln-venv/bin/activate
+pip install --require-hashes -r tests/requirements.txt
+gem install --no-document bashcov -v 4.0.3
+shellcheck scripts/*.sh tests/*.sh tests/qml/*.sh
+tests/qml/run.sh
+scripts/coverage.sh --check
+```
+
+The 98% floor includes the Qt panel, model logic and distribution scripts.
+See [testing](brain/architecture/testing.md) for individual suites and reports.
+
+
 Run `node --test tests/models.test.mjs` for the portable checks. On an
 Omarchy desktop, `tests/run.sh` also validates the manifest and exercises
 the panel in a separate Quickshell process without opening a window. The
 harness gives it a temporary home and a simulated model CLI. It checks
 selection, stale confirmations, command failures and the exact removal
 target without contacting a model or a peer.
+
+## Origins and licence
+
+Kiln is an independent implementation for the Omarchy shell. Development
+involved reading Omarchy's Agents widget, Local Models service and native
+commands. The widget uses the shell's shared controls and delegates model
+operations to Omarchy. Kiln ships its own UI, command adapter and tests.
+
+[MIT](LICENSE) · [Source](https://git.arzaroth.com/Arzaroth/Kiln) · [GitHub mirror](https://github.com/Arzaroth/Kiln)
