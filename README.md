@@ -46,6 +46,12 @@ Select a row to see its recipe ID and available actions. Installed models
 come first, followed by compatible coding models. **Recommended** comes
 from Omarchy's hardware assessment. Images, music and video are excluded.
 
+If no model is installed and none of the coding recipes fit, Kiln shows
+the unavailable recipes for inspection. Select one to see the reason.
+The GPU limit compares the model requirement with total GPU capacity.
+Closing applications can free memory but cannot raise that limit. The
+**Tailnet** tab can still open a model running on another computer.
+
 - **Set up** asks before downloading the model and starting it. Check the
   download estimate and any third-party runtime publisher below the list.
   Omarchy may prompt to install dependencies. Once Omarchy accepts the
