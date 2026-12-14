@@ -100,13 +100,29 @@ pub async fn manifest(dir: &Path) -> Result<Value> {
     Ok(config)
 }
 
+pub(crate) fn install_lock() -> Result<fs::File> {
+    let lock = fs::File::options()
+        .create(true)
+        .append(true)
+        .open(private_dir()?.join("install.lock"))?;
+    lock.try_lock()
+        .context("Another Kiln installation is in progress")?;
+    Ok(lock)
+}
+
+pub(crate) const TEMPLATE: &str = include_str!("../templates/compose.yaml");
+
 pub fn initialize() -> Result<PathBuf> {
+    initialize_with(TEMPLATE)
+}
+
+pub(crate) fn initialize_with(compose: &str) -> Result<PathBuf> {
     let root = private_dir()?;
     let target = root.join("stack");
     ensure!(!target.exists(), "A Kiln deployment already exists");
     let temp = tempfile::tempdir_in(root)?;
     for (name, data) in [
-        ("compose.yaml", include_str!("../templates/compose.yaml")),
+        ("compose.yaml", compose),
         ("litellm.yaml", include_str!("../templates/litellm.yaml")),
     ] {
         write(&temp.path().join(name), data)?;

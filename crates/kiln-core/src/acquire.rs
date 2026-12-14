@@ -2,7 +2,6 @@ use crate::{
     catalog::{self, PUBLIC, valid},
     config,
     fit::{self, GIB},
-    private_dir,
     reconfigure::{self, Edit},
     runtime::{self, Endpoint},
     stack::{self, GPU},
@@ -319,12 +318,7 @@ impl Selection {
     }
 
     async fn install(&self) -> Result<()> {
-        let lock = fs::File::options()
-            .create(true)
-            .append(true)
-            .open(private_dir()?.join("install.lock"))?;
-        lock.try_lock()
-            .context("Another Kiln installation is in progress")?;
+        let _lock = stack::install_lock()?;
         let cancel = CancellationToken::new();
         let notify = cancel.clone();
         let mut term = signal(SignalKind::terminate())?;
