@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+export HOME=$temp/home PATH=$temp/bin:$PATH
+export KILN_API_URL=file://$temp KILN_DOWNLOAD_URL=file://$temp/releases
+id=arzaroth.local-models
+target=$HOME/.config/omarchy/plugins/$id
+version=$(jq -er .version manifest.json)
+tag=v$version
+release=$temp/releases/$tag
+mkdir -p "$HOME" "$temp/bin"
+
+cat > "$temp/bin/mock" <<'MOCK'
+#!/usr/bin/env bash
+set -eu
+case "${0##*/}" in
+    omarchy-plugin-validate) test -f "$1/Widget.qml" ;;
+    omarchy-shell) test "$*" = "shell rescanPlugins" ;;
+    omarchy-plugin-list) [[ ! -f $HOME/hidden ]] || exit 1; echo '[{"id":"arzaroth.local-models"}]' ;;
+    omarchy-plugin-enable) test "$*" = "arzaroth.local-models" && test ! -f "$HOME/refuse" ;;
+    omarchy-plugin-remove) test "$*" = "arzaroth.local-models --yes" && touch "$HOME/removed" ;;
+esac
+MOCK
+chmod +x "$temp/bin/mock"
+for cmd in omarchy-shell omarchy-plugin-{enable,validate,list,remove}; do
+    ln -s mock "$temp/bin/$cmd"
+done
+
+reject() {
+    if scripts/install.sh "$@" > "$temp/rejected" 2>&1; then
+        echo "Unexpected success: $*" >&2
+        exit 1
+    fi
+}
+
+scripts/package.sh "$release"
+scripts/package.sh "$temp/second"
+cmp "$release/SHA256SUMS" "$temp/second/SHA256SUMS"
+printf '{"tag_name":"%s"}\n' "$tag" > "$temp/releases/latest"
+scripts/install.sh --help
+reject --version
+reject --version ../bad
+reject --bogus
+reject --release extra
+mkdir -p "$target"
+reject
+reject --uninstall
+rmdir "$target"
+scripts/install.sh
+[[ ! -e $target/scripts && ! -e $target/tests ]]
+cmp Widget.qml "$target/Widget.qml"
+touch "$target/previous" "$HOME/refuse"
+reject --release
+[[ -e $target/previous ]]
+rm "$HOME/refuse"
+touch "$HOME/hidden"
+reject --release
+grep -q "did not discover" "$temp/rejected"
+[[ -e $target/previous ]]
+rm "$HOME/hidden"
+scripts/install.sh --version "$version"
+[[ ! -e $target/previous ]]
+bash < scripts/install.sh
+cmp Models.js "$target/Models.js"
+printf 'corrupt\n' >> "$release/kiln-$version.tar.gz"
+reject --version "$tag"
+grep -q 'checksum mismatch' "$temp/rejected"
+scripts/install.sh --uninstall
+[[ -f $HOME/removed ]]
+echo "Packaging and isolated installation checks passed"
