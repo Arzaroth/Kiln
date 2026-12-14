@@ -19,9 +19,11 @@ pub(super) fn split(name: &str, image: &str) -> Option<(&'static str, String)> {
 
 fn version(tag: &str) -> Option<([u32; 3], &str)> {
     static TAG: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-        r"^v?([0-9]+)\.([0-9]+)\.([0-9]+)(-(?:cuda[0-9]*|rocm(?:-gfx[0-9]+)?|cpu|sycl|vulkan|slim|ollama))?$"
-    ).unwrap()
+        Regex::new(concat!(
+            r"^v?([0-9]+)\.([0-9]+)\.([0-9]+)",
+            r"(-(?:cuda[0-9]*|rocm(?:-gfx[0-9]+)?|cpu|sycl|vulkan|slim|ollama))?$"
+        ))
+        .unwrap()
     });
     let found = TAG.captures(tag)?;
     Some((
@@ -35,7 +37,10 @@ fn version(tag: &str) -> Option<([u32; 3], &str)> {
 }
 
 pub(super) fn newer(current: &str, tag: &str) -> bool {
-    matches!((version(current), version(tag)), (Some((a,x)),Some((b,y))) if b > a && x == y && current.starts_with('v') == tag.starts_with('v'))
+    let (Some((a, x)), Some((b, y))) = (version(current), version(tag)) else {
+        return false;
+    };
+    b > a && a[0] == b[0] && x == y && current.starts_with('v') == tag.starts_with('v')
 }
 
 #[derive(Clone, Copy)]

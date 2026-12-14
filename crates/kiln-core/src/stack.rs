@@ -201,7 +201,7 @@ pub async fn services() -> Result<Services> {
     Docker::default().services().await
 }
 
-pub(crate) fn install_lock() -> Result<fs::File> {
+pub fn install_lock() -> Result<fs::File> {
     let lock = fs::File::options()
         .create(true)
         .append(true)

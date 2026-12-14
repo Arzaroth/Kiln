@@ -125,6 +125,10 @@ pub async fn check() -> Result<()> {
     let plan = snapshot().await?;
     let offers = discover(&plan, registry::PUBLIC).await?;
     let _lock = stack::install_lock()?;
+    ensure!(
+        plan.summary["token"] == snapshot().await?.summary["token"],
+        "Deployment changed while checking images. Retry."
+    );
     let mut state = State::read()?;
     state.offers = offers;
     state.checked = now()?;
@@ -324,27 +328,25 @@ async fn recreate(
             300,
         )
         .await;
+    let previous = plan.current.remove(name);
     plan.current = plan.daemon.docker.services().await?;
     if !rollback {
-        if let Some(entry) = plan.current.get(name)
-            && entry.image == to
-        {
-            plan.check_container(name, target_id).await?;
+        if let Some(entry) = plan.current.get(name) {
+            if entry.image == to {
+                plan.check_container(name, target_id).await?;
+            } else {
+                ensure!(
+                    previous.is_some_and(|p| p.id == entry.id),
+                    "Unexpected replacement container"
+                );
+            }
         }
         state.rollbacks.get_mut(name).unwrap().token = review(&plan, name)?;
         state.save()?;
     }
     started.context("Service recreation failed. Inspect Docker logs before recovery.")?;
     plan.check_container(name, target_id).await?;
-    let id = health(&plan.daemon, name).await?;
-    ensure!(
-        id == plan.current[name].id,
-        "Container changed during health check"
-    );
-    if rollback {
-        state.rollbacks.remove(name);
-        state.save()?;
-    }
+    health(&plan.daemon, name, Some(plan.current[name].id.clone())).await?;
     Ok(())
 }
 
@@ -391,8 +393,10 @@ pub async fn apply(name: &str, tag: &str, token: &str, rollback: bool) -> Result
             "Previous image changed"
         );
     }
+    let observed = snapshot().await?;
     ensure!(
-        review(&snapshot().await?, name)? == token
+        review(&observed, name)? == token
+            && (rollback || observed.current.get(name).is_some_and(|s| s.running))
             && !path.is_symlink()
             && fs::read_to_string(&path)? == original,
         "Deployment changed while preparing image"
@@ -400,14 +404,20 @@ pub async fn apply(name: &str, tag: &str, token: &str, rollback: bool) -> Result
     report(name, "configureService");
     stack::write(&path, &plan.source)?;
     let checked = async {
+        let observed = snapshot().await?;
         ensure!(
-            review(&snapshot().await?, name)? == review(&plan, name)?
-                && plan.image_id(&to).await? == target_id,
+            review(&observed, name)? == review(&plan, name)?
+                && (rollback || observed.current.get(name).is_some_and(|s| s.running))
+                && plan.image_id(&to).await? == target_id
+                && fs::read_to_string(&path)? == plan.source
+                && super::inputs(&dir)? == plan.inputs,
             "Compose configuration or image changed"
         );
         state.rebind(&plan, name, &before)?;
         state.offers.remove(name);
-        if !rollback {
+        if rollback {
+            state.rollbacks.remove(name);
+        } else {
             state.rollbacks.insert(
                 name.into(),
                 Rollback {

@@ -158,6 +158,7 @@ async fn execute(action: &str, args: &ArgMatches) -> Result<i32> {
         "routes" => println!("{}", serde_json::to_string_pretty(&stack::routes()?)?),
         "pi" | "opencode" => return clients::launch(action, get("model")).await,
         "deploy" | "update" => {
+            let _lock = stack::install_lock()?;
             let dir = config()?.join("stack");
             stack::manifest(&dir).await?;
             let pull = if action == "update" {
