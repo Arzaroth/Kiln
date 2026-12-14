@@ -270,6 +270,33 @@ Item {
             check(add.page === "done", "installed")
             press("models")
             check(!panel.adding, "back to list")
+            refresh()
+            const current = {current: "2.3.4", latest: "2.3.4", available: false}
+            const newer = {current: "2.3.4", latest: "2.4.0", available: true}
+            engine.stack = {models: [], services: [], update: current}
+            click("updates")
+            check(query("release").command.join(" ").endsWith("kiln --check-update"), "explicit update check")
+            query("release").finish(current)
+            check(engine.checked && !engine.confirmation, "no change")
+            panel.textKey("u")
+            query("release").finish(Object.assign({}, newer, {owner: "Git"}))
+            check(!dialog.opened && engine.release.owner === "Git", "external owner")
+            click("updates")
+            query("release").finish(newer)
+            check(dialog.opened && dialog.selectedIndex === 0 && dialog.message.includes("2.4.0"), "confirm upgrade")
+            dialog.canceled()
+            check(!job.running, "cancel upgrade")
+            click("updates")
+            query("release").finish(newer)
+            engine.stack = {models: [], services: [], update: current}
+            dialog.confirmed()
+            check(!job.running, "ignore stale upgrade")
+            click("updates")
+            query("release").finish(newer)
+            dialog.confirmed()
+            check(job.command.join(" ") === "/fake/.local/bin/kiln --update", "self-update command")
+            job.finish("Kiln 2.4.0")
+            refresh()
             console.log("KILN_PASS")
             Qt.quit()
         }

@@ -206,3 +206,11 @@ test("managed Pi and native OpenCode sessions use the Omarchy agent class", () =
     assert.deepEqual(Array.from(models.managedCommand(native, "opencode", "/kiln")),
         [...prefix, "opencode", "omarchy/" + native.id])
 })
+
+test("widget accepts only structured update reports and keeps owner messages plain", () => {
+    const update = {current: "1.3.0", latest: "1.4.0", available: true, owner: "use\nGit"}
+    assert.equal(parse("release", update).owner, "use Git")
+    assert.equal(parse("release", {...update, latest: null}), null)
+    assert.equal(parse("release", {...update, available: "yes"}), null)
+    assert.equal(parse("stack", {models: [], services: {}, update}).update.latest, "1.4.0")
+})
