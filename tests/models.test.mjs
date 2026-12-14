@@ -2,9 +2,11 @@ import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 import test from "node:test"
 import vm from "node:vm"
+import {fileURLToPath} from "node:url"
 
 const read = file => readFileSync(new URL("../" + file, import.meta.url), "utf8")
-const models = vm.runInNewContext(read("Models.js") + "\n;({parse, inventory, command, freeRam})")
+const models = {}
+vm.runInNewContext(read("Models.js"), models, {filename: fileURLToPath(new URL("../Models.js", import.meta.url))})
 const parse = (kind, data) => models.parse(kind, JSON.stringify(data))
 const recipe = {kind: "text", id: "qwen-3.8", available: true, memory_gib: 22, ram_gib: 3, memory_kind: "vram"}
 const local = {recipe: recipe.id, kind: "text", unit: "active", sub_state: "running"}
@@ -94,6 +96,7 @@ test("reject malformed snapshots, host options and substituted identities", () =
         assert.equal(parse("network", {models: {[remote.id]: {...remote, dns}}}), null)
     assert.deepEqual(command({...listing(local), id: "other"}, "remove"), [])
     assert.deepEqual(command({...listing(local), recipe: "--all", id: "--all"}, "stop"), [])
+    assert.deepEqual(command({...listing(local), actions: ["unknown"]}, "unknown"), [])
     assert.equal(listing({...local, name: "x".repeat(150)}).name.length, 120)
 })
 

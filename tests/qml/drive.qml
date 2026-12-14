@@ -1,0 +1,129 @@
+import QtQuick
+import qs.Commons
+import "plugin"
+
+Item {
+    id: root
+    Widget { id: widget }
+
+    function find(item, predicate) {
+        if (predicate(item)) return item
+        for (const child of item.children) {
+            const match = find(child, predicate)
+            if (match) return match
+        }
+        return null
+    }
+    function check(ok, message) {
+        if (!ok) throw new Error(message)
+    }
+    function click(text) {
+        const button = find(widget, b => b.clicked && (b.text === text || b.tooltipText === text))
+        check(button && button.enabled, "Missing action " + text)
+        button.clicked()
+    }
+
+    Timer {
+        interval: 30
+        running: true
+        repeat: true
+        property int stage: 0
+        onTriggered: {
+            try {
+                root.drive(stage++)
+            } catch (error) {
+                console.error(error, error.stack)
+                Qt.exit(1)
+            }
+        }
+    }
+
+    function drive(stage) {
+        const panel = find(widget, o => "backend" in o)
+        const engine = panel.backend
+        const dialog = find(panel, o => "confirmText" in o)
+        const query = kind => find(engine, o => o.kind === kind)
+        const job = find(engine, o => "lastLine" in o)
+        const progress = find(engine, o => o.watchChanges === true)
+        const alpha = {recipe: "alpha", kind: "text", unit: "active", ctx: 8192, decode_tok_s: 9,
+            update: {download_bytes: 4096}}
+        const status = {vram_free_gib: 8, models: {alpha: alpha}}
+        const recipes = [{id: "beta", kind: "text", available: true, download_gib: 3,
+            best: true, tier: "third-party", publisher: "ACME"}]
+        const peer = {id: "box/alpha", host: "box", dns: "box.example", recipe: "alpha", unit: "active", kind: "text"}
+        function refresh() {
+            query("list").finish(recipes)
+            query("status").finish(status)
+            query("memory").finish({alpha: 2})
+        }
+        switch (stage) {
+        case 0:
+            check(!engine.loading && !engine.opened, "idle on construction")
+            find(widget, o => "pressed" in o).pressed()
+            check(engine.loading, "open starts discovery")
+            panel.textKey("r")
+            refresh()
+            break
+        case 1:
+            refresh()
+            check(panel.current.pinned && engine.free === 5, "default and RAM")
+            check(panel.facts(panel.current).includes("held"), "live measurement")
+            check(panel.details(panel.current).includes("smallDownload"), "update size")
+            panel.moveRequested(1, 0)
+            check(panel.cursor === 1, "action navigation")
+            panel.moveRequested(0, 1)
+            check(panel.current.id === "beta" && panel.cursor === 0, "selection")
+            panel.activateRequested()
+            check(dialog.opened && dialog.selectedIndex === 0, "cancel selected")
+            dialog.canceled()
+            check(!engine.confirmation, "cancel")
+            panel.moveRequested(0, -1)
+            panel.deleteRequested()
+            check(dialog.message.includes("defaultWarning"), "removing default")
+            dialog.confirmed()
+            check(job.command.join(" ") === "omarchy-models remove alpha", "removal target")
+            job.stdout.read("working")
+            job.finish("refused", 1)
+            check(engine.problem.includes("refused"), "error visible")
+            refresh()
+            click("refresh")
+            refresh()
+            check(!engine.problem, "error cleared")
+            progress.contents = JSON.stringify({models: {alpha: {recipe: "alpha", kind: "text", unit: "active", updating: true,
+                update_progress: {phase: "downloading", rate_bytes_s: 1e6, total_bytes: 10, done_bytes: 2}}}})
+            progress.fileChanged()
+            check(panel.facts(panel.current).includes("rate"), "progress speed")
+            check(panel.warning({error: "disk"}) === "disk", "failure")
+            check(panel.warning({blocked: true, needs: 8}).includes("needs"), "insufficient RAM")
+            check(panel.warning({blocked: true}) === "blocked", "fit")
+            break
+        case 2:
+            engine.status = status
+            click("network")
+            query("network").finish({models: {"box/alpha": peer}, can_share: true})
+            panel.moveRequested(0, 1)
+            check(panel.details(panel.current) === "box.example/alpha", "peer DNS")
+            break
+        case 3:
+            click("pair")
+            check(dialog.message.includes("box.example/alpha"), "peer prompt")
+            dialog.canceled()
+            click("device")
+            panel.tabRequested()
+            check(engine.sharing, "tab")
+            panel.textKey("r")
+            query("network").finish({models: {}})
+            refresh()
+            panel.closeRequested()
+            check(!widget.opened && !engine.sharing, "close")
+            widget.toggle()
+            refresh()
+            break
+        case 4:
+            click("launch")
+            check(!widget.opened && Util.launch.join(" ") === "omarchy-agent --local-model alpha", "Pi")
+            console.log("KILN_PASS")
+            Qt.quit()
+        }
+    }
+}
