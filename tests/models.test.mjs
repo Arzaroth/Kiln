@@ -114,3 +114,23 @@ test("catalogs match and command output only reaches plain text", () => {
     for (const line of (qml + read("Widget.qml")).split("\n").filter(l => l.includes("tooltipText:")))
         assert.match(line, /(?:labels|strings)\.t\("[a-z]+"\)/)
 })
+
+const unsupported = {
+    id: "inkling-2-mini-gufo", kind: "text", name: "Inkling 2 Mini", runtime: "gufo",
+    available: false, reason: "runtime gufo can't run on nvidia-rtx4080-super"
+}
+const oversized = {
+    ...unsupported, id: "inkling-2-mini-llamacpp-cuda", runtime: "llamacpp-cuda-x86",
+    reason: "needs 23.3 GiB GPU-addressable memory, this GPU has 16.0"
+}
+
+function offers(recipes, status = {models: {}}, sharing = false) {
+    return Array.from(models.inventory(parse("list", recipes), status, null, {}, 32.4, "", sharing))
+}
+
+test("free host RAM never overrides the catalog's hardware restrictions", () => {
+    const catalog = [unsupported, oversized]
+    const commands = list => offers(list).flatMap(row => command(row, "setup"))
+    assert.deepEqual(commands(catalog), [])
+    assert.deepEqual(commands([...catalog, recipe]), ["omarchy-models", "use", "--detach", recipe.id])
+})
