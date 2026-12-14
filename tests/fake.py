@@ -106,6 +106,9 @@ def image_command():
             versions["strata"] = "other"
         emit({"name": "kiln", "services": {k: {"image": v} for k, v in versions.items()}})
     elif "ps" in args:
+        if (home / "inspect-once").exists():
+            (home / "inspect-once").unlink()
+            sys.exit(1)
         for item in current.values():
             if mode == "offline":
                 item["Image"] = "custom"
@@ -115,10 +118,17 @@ def image_command():
     else:
         assert args[7:-1] == ["up", "--no-start", "--no-deps", "--no-build", "--force-recreate", "--pull", "never"]
         name = args[-1]
-        if mode == "start-failed":
+        if mode.startswith("inspect-"):
+            (home / "inspect-once").touch()
+        if mode in ["start-failed", "inspect-missing"]:
             current.pop(name)
             containers.write_text(json.dumps(current))
             sys.exit(1)
+        if mode == "inspect-old":
+            sys.exit(1)
+        if mode == "retag-at-create":
+            local[versions[name]] = digest("unexpected")
+            tags.write_text(json.dumps(local))
         current[name] = dict(Service=name, ID=digest(versions[name])[-12:], Image=versions[name], ImageID=local[versions[name]],
                              Health="", State="created")
         containers.write_text(json.dumps(current))

@@ -192,8 +192,9 @@ class Kiln(unittest.TestCase):
 
     def test_image_recovery(self):
         self.image_fixture()
-        for mode in ["pull-failed", "drift", "replaced"]:
-            self.image_job(MODE=mode, error=True)
+        for mode, reason in [("pull-failed", "Image pull failed"), ("drift", "Compose configuration or image changed"),
+                             ("replaced", "Deployment changed while preparing")]:
+            self.assertIn(reason, self.image_job(MODE=mode, error=True))
             self.assertEqual(self.compose.read_text(), self.original)
         self.assertNotIn("--force-recreate", self.calls.read_text())
 
@@ -202,17 +203,42 @@ class Kiln(unittest.TestCase):
         self.assertIn("Deployment changed", self.image_job(MODE="stopped-during-pull", error=True))
         self.assertNotIn("--force-recreate", self.calls.read_text())
 
+    def assert_recovered(self):
+        self.assertEqual(self.compose.read_text(), self.original)
+        service = json.loads((self.home / "containers").read_text())["ollama"]
+        self.assertEqual(service["Image"], "ollama/ollama:0.40.21")
+        self.assertEqual((service["State"], service["Health"]), ("running", "healthy"))
+
+    def test_image_retagged_during_recreation(self):
+        self.image_fixture()
+        self.assertIn("Container image changed", self.image_job(MODE="retag-at-create", error=True))
+        self.assertNotIn("container start", self.calls.read_text())
+        self.image_job("rollback", tag="0.40.21")
+        self.assert_recovered()
+
+    def test_image_pending_recovery(self):
+        self.image_fixture()
+        for mode in ["inspect-created", "inspect-missing", "inspect-old"]:
+            self.assertIn("docker command failed", self.image_job(MODE=mode, error=True))
+            self.assertIn("changed", self.image_job("rollback", tag="0.40.21", MODE="daemon", error=True))
+            self.image_job("rollback", tag="0.40.21")
+            self.assert_recovered()
+            if mode != "inspect-old":
+                state = json.loads(self.cli("images", "check", MODE="offline"))
+                state["offers"]["ollama"].update(image="ollama/ollama:0.40.21", versions=["0.41.0"], problem=None)
+                self.image_state.write_text(json.dumps(state))
+
     def test_image_failed_health(self):
         self.image_fixture()
         self.assertIn("health", self.image_job(MODE="unhealthy", error=True))
         self.image_job("rollback", tag="0.40.21")
-        self.assertEqual(self.compose.read_text(), self.original)
+        self.assert_recovered()
 
     def test_image_missing_container(self):
         self.image_fixture()
         self.assertIn("recreation", self.image_job(MODE="start-failed", error=True))
         self.image_job("rollback", tag="0.40.21")
-        self.assertEqual(self.compose.read_text(), self.original)
+        self.assert_recovered()
 
     def test_service_prerequisites(self):
         for env in [dict(MODE="no-compose"), dict(MODE="collision"), dict(DOCKER_HOST="ssh://example"),

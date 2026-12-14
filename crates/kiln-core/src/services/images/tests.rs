@@ -6,7 +6,11 @@ use axum::{
 };
 use tokio::net::TcpListener;
 
-async fn fixture(uri: Uri, headers: HeaderMap) -> Response {
+async fn fixture(
+    axum::extract::State(other): axum::extract::State<String>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
     if uri.path() == "/token" {
         assert!(uri.query().unwrap().contains(":pull"));
         return json!({"token":"public"}).to_string().into_response();
@@ -43,7 +47,10 @@ async fn fixture(uri: Uri, headers: HeaderMap) -> Response {
         ])
         .into_response(),
         "berriai/litellm" => (
-            [("Link", "<https://elsewhere.invalid/>; rel=\"next\"")],
+            [(
+                "Link",
+                format!("<{other}/v2/berriai/litellm/tags/list?last=tag>; rel=\"next\""),
+            )],
             body(&[]),
         )
             .into_response(),
@@ -53,6 +60,8 @@ async fn fixture(uri: Uri, headers: HeaderMap) -> Response {
 
 #[tokio::test]
 async fn stable_tags_and_pagination() {
+    let untrusted = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let other = format!("http://{}", untrusted.local_addr().unwrap());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let host: &'static str = Box::leak(url.into_boxed_str());
@@ -62,7 +71,7 @@ async fn stable_tags_and_pagination() {
         github: host,
     };
     tokio::spawn(async move {
-        axum::serve(listener, Router::new().fallback(fixture))
+        axum::serve(listener, Router::new().fallback(fixture).with_state(other))
             .await
             .unwrap()
     });
@@ -92,7 +101,10 @@ async fn stable_tags_and_pagination() {
         summary: Value::Null,
         router: None,
     };
-    let offers = discover(&plan, registry).await.unwrap();
+    let offers = tokio::select! {
+        result = discover(&plan,registry) => result.unwrap(),
+        _ = untrusted.accept() => panic!("Cross-origin pagination request"),
+    };
     assert_eq!(offers["ollama"].versions, ["0.41.10", "0.41.2"]);
     assert_eq!(offers["strata"].versions, ["0.2.29-cuda13"]);
     assert_eq!(offers["open-webui"].versions, ["v0.14.0"]);
@@ -106,6 +118,8 @@ async fn stable_tags_and_pagination() {
     assert!(replace_image(&mut plan, "ollama", old, next).is_err());
     plan.source =
         format!("services:\n  ollama:\n    image: &shared {old}\n  other:\n    image: *shared\n");
+    assert!(replace_image(&mut plan, "ollama", old, next).is_err());
+    plan.source = format!("services:\n  ollama:\n    image: {old} # next tag {next}\n");
     assert!(replace_image(&mut plan, "ollama", old, next).is_err());
     for image in [
         "other/ollama:0.1.2",
