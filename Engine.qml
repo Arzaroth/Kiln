@@ -19,6 +19,8 @@ Item {
     readonly property var services: stack ? Models.imageRows(stack.services, images) : []
     readonly property bool imageChecking: imageCheck.running
     property double imageAttempt: 0
+    property bool imageConfirming: false
+    readonly property string imageProblem: imageCheck.problem
     property bool checked: false
     readonly property var release: stack && stack.update ? stack.update : null
     property string page: "models"
@@ -36,7 +38,7 @@ Item {
     readonly property bool loading: deployment.running || listing.running || snapshot.running || (sharing && survey.running)
     readonly property bool sampling: deployment.running || snapshot.running || usage.running || listing.running
     readonly property var modelMemory: Models.modelMemory(stack, status, memory, recipes)
-    readonly property string problem: failure || (sharing ? survey.problem
+    readonly property string problem: failure || (servicesPage && imageProblem) || (sharing ? survey.problem
         : deployment.problem || (servicesPage || modelsPage ? "" : snapshot.problem || listing.problem || usage.problem))
     readonly property string pin: agent.text.trim() === "local" && status
         ? (selected.text.trim().includes("/") || status.models[selected.text.trim()]
@@ -147,7 +149,7 @@ Item {
         onReceived: function(value) {
             root.stack = value
             if (!imageCheck.running && value) root.images = value.images
-            if (root.opened && root.images && root.images.due && root.services.length
+            if (root.opened && root.images && root.images.daily && root.images.due && root.services.length
                 && Date.now() - root.imageAttempt > 3600000) root.checkImages()
         }
     }
@@ -158,13 +160,12 @@ Item {
         command: ["timeout", "180", root.cli, "images", "check"]
         onReceived: function(value) {
             if (value) root.images = value
-            else root.failure = problem
         }
     }
 
     function checkImages() {
-        if (!opened || imageChecking || pending || confirmation) return
-        failure = ""
+        if (!opened || imageChecking || pending || confirmation || imageConfirming) return
+        imageCheck.problem = ""
         imageAttempt = Date.now()
         imageCheck.read()
     }

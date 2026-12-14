@@ -475,7 +475,7 @@ Item {
             finishInventory()
             click("checkImages")
             imageQuery.finish(null, 1)
-            check(engine.failure.includes("Kiln"), "report check failure")
+            check(engine.imageProblem.includes("Kiln"), "report check failure")
             panel.textKey("i")
             imageQuery.finish(cache)
             panel.moveRequested(-1, 0)

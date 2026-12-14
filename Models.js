@@ -233,7 +233,7 @@ function parseImages(data) {
         }
         if (object(undo) && token(undo.token) && typeof undo.previous === "string" && typeof undo.image === "string") {
             const previous = undo.previous.split(":").pop()
-            if (tag(previous)) item.rollback = {tag:previous, token:undo.token, image: clean(undo.image)}
+            if (tag(previous)) item.rollback = {tag:previous, token:undo.token, image:undo.image, previous:undo.previous}
         }
         entries[name] = item
     }
@@ -248,14 +248,15 @@ function imageRows(services, images) {
         const service = services.find(s => s.service === name)
         if (!service && !entry.rollback) continue
         const row = service ? Object.assign({}, service) : {id:"service/" + name, service:name,
-            name:serviceNames[name], image:entry.rollback.image, state:"failed", actions:[]}
+            name:serviceNames[name], image:clean(entry.rollback.image), state:"failed", actions:[]}
         const offer = entry.offer
-        if (offer && offer.container === row.identity && offer.image === row.image) {
+        if (offer && offer.container === row.identity && offer.image === row.imageRef) {
             row.imageOffer = offer
             row.skipped = entry.skipped
             row.latest = offer.versions[0] !== row.skipped ? offer.versions[0] : ""
         }
-        row.rollback = entry.rollback
+        if (entry.rollback && (!service || row.imageRef === entry.rollback.image || row.imageRef === entry.rollback.previous))
+            row.rollback = entry.rollback
         row.actions = row.actions.concat("images")
         result.push(row)
     }
@@ -303,7 +304,7 @@ function parseStack(data) {
         const actions = s.running ? ["stopService"] : ["startService"]
         if (name === "open-webui" && s.running && s.url) actions.unshift("webui")
         services.push({
-            id: "service/" + name, service: name, identity: s.id, name: serviceNames[name], image: clean(s.image),
+            id: "service/" + name, service: name, identity: s.id, name: serviceNames[name], image: clean(s.image), imageRef: s.image,
             state: serviceState(s),
             health: clean(s.health), actions: actions
         })

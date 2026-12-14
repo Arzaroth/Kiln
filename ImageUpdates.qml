@@ -15,7 +15,9 @@ FocusScope {
     signal leave()
     property string service: ""
     property var confirmation: null
-    property int index: 0
+    onConfirmationChanged: backend.imageConfirming = !!confirmation
+    property string selectedTag: ""
+    readonly property int index: Math.max(0, versions.indexOf(selectedTag))
     property string stage: ""
     property string failure: ""
     readonly property var row: backend.services.find(s => s.service === service) || null
@@ -33,7 +35,7 @@ FocusScope {
         service = name
         stage = ""
         failure = ""
-        index = 0
+        selectedTag = versions[0] || ""
         if (!offer && !rollback) backend.checkImages()
     }
     function back() {
@@ -42,7 +44,7 @@ FocusScope {
     }
     function choose(delta) {
         if (versions.length && !busy && !confirmation)
-            index = (index + delta + versions.length) % versions.length
+            selectedTag = versions[(index + delta + versions.length) % versions.length]
     }
     function selection(undo) {
         if (busy || !backend.opened || (undo ? !rollback : !canUpdate)) return null
@@ -71,7 +73,7 @@ FocusScope {
         if (tag && !busy)
             backend.imagePreference(skipped ? "unskip" : "skip", [service, tag, "--token", offer.token])
     }
-    onVersionsChanged: if (index >= versions.length) index = 0
+    onVersionsChanged: if (!versions.includes(selectedTag)) selectedTag = versions[0] || ""
     Keys.onEscapePressed: back()
     Keys.onUpPressed: choose(-1)
     Keys.onDownPressed: choose(1)
@@ -139,7 +141,11 @@ FocusScope {
                 iconSpinning: root.backend.imageChecking
                 enabled: !root.busy
                 tooltipText: root.t("checkImages")
-                onClicked: root.backend.checkImages()
+                onClicked: {
+                    root.failure = ""
+                    root.stage = ""
+                    root.backend.checkImages()
+                }
             }
         }
         Label {
@@ -148,9 +154,9 @@ FocusScope {
         }
         Label {
             visible: !!text
-            color: root.failure || root.backend.failure ? Commons.Color.urgent : Commons.Color.accent
+            color: root.failure || root.backend.imageProblem || root.backend.failure ? Commons.Color.urgent : Commons.Color.accent
             text: {
-                if (root.failure || root.backend.failure) return root.failure || root.backend.failure
+                if (root.failure || root.backend.imageProblem || root.backend.failure) return root.failure || root.backend.imageProblem || root.backend.failure
                 if (root.backend.imageChecking) return root.t("checkingImages")
                 if (root.stage) return root.t(root.stage)
                 if (!root.row) return root.t("imageChanged")
@@ -179,7 +185,7 @@ FocusScope {
                 enabled: !root.busy
                 focusable: false
                 text: modelData + (root.row && root.row.skipped === modelData ? " · " + root.t("skipped") : "")
-                onClicked: root.index = index
+                onClicked: root.selectedTag = modelData
             }
         }
         RowLayout {
