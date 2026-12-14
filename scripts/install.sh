@@ -46,7 +46,7 @@ check_target() {
 
 install_plugin() {
     mkdir -p "$work/new"
-    cp -R "$source_dir"/{manifest.json,*.qml,*.js,i18n,LICENSE} "$work/new/"
+    cp -R "$source_dir"/{manifest.json,qmldir,*.qml,*.js,i18n,LICENSE} "$work/new/"
     omarchy-plugin-validate "$work/new"
     [[ $(jq -er .id "$work/new/manifest.json") == "$id" ]] || fail "Wrong plugin"
     if [[ -e $target || -L $target ]]; then
