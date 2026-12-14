@@ -124,12 +124,14 @@ class Kiln(unittest.TestCase):
         self.assertEqual(source.count("nvidia.com/gpu=all"), 2)
         self.assertEqual(self.calls.read_text().count("--no-recreate"), 4)
 
-    def image_fixture(self):
+    def image_fixture(self, extra=""):
         self.cli("init")
         self.env.update(CATALOG="1", IMAGE_TEST="1")
         for key in ["DOCKER_HOST", "DOCKER_CONTEXT", "COMPOSE_PROJECT_NAME"]:
             self.env.pop(key, None)
         self.compose = self.stack / "compose.yaml"
+        if extra:
+            self.compose.write_text(self.compose.read_text() + extra)
         self.original = self.compose.read_text()
         self.image_state = self.root / "image-updates.json"
         services = {}
@@ -151,8 +153,8 @@ class Kiln(unittest.TestCase):
         token = state["offers" if op == "update" else "rollbacks"][name]["token"]
         return self.cli("images", op, name, tag, "--apply", "--token", token, **options)
 
-    def batch_fixture(self):
-        self.image_fixture()
+    def batch_fixture(self, extra=""):
+        self.image_fixture(extra)
         state = json.loads(self.image_state.read_text())
         state["offers"]["strata"]["versions"] = ["0.2.31-cuda13"]
         state["offers"]["litellm"]["versions"] = ["v1.106.0"]
@@ -192,6 +194,27 @@ class Kiln(unittest.TestCase):
         for item in plan:
             self.image_job("rollback", item["service"], item["image"].split(":")[-1])
         self.assertEqual(self.compose.read_text(), self.original)
+
+    def test_image_batch_names_invalid_reference(self):
+        plan = self.batch_fixture("\nx-other: ghcr.io/niko1221/strata:0.2.27-cuda13\n")
+        message = self.cli("images", "update-all", "--data", json.dumps(plan), "--apply", error=True)
+        self.assertIn("strata: Expected a unique literal image", message)
+        self.assertNotIn("image pull", self.calls.read_text())
+        self.assertEqual(self.compose.read_text(), self.original)
+
+    def test_image_batch_retry_preserves_pending_rollback(self):
+        plan = self.batch_fixture()
+        args = ["images", "update-all", "--apply", "--data"]
+        message = self.cli(*args, json.dumps(plan), MODE="inspect-created", error=True)
+        self.assertIn("ollama: docker command failed", message)
+        remaining = self.cli("images", "update-all")
+        self.assertEqual([u["service"] for u in json.loads(remaining)], ["strata", "litellm"])
+        self.cli(*args, remaining)
+        self.image_job("rollback", tag="0.40.21", MODE="daemon", error=True)
+        self.image_job("rollback", tag="0.40.21")
+        self.assertIn("ollama/ollama:0.40.21", self.compose.read_text())
+        self.assertIn("strata:0.2.31-cuda13", self.compose.read_text())
+        self.assertIn("litellm:v1.106.0", self.compose.read_text())
 
     def test_image_batch_stops_on_failure(self):
         plan = self.batch_fixture()

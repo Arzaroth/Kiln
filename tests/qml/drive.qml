@@ -627,6 +627,15 @@ Item {
             batchDialog.canceled()
             check(!panel.updatingImage && !batchJob.running, "cancel batch")
             panel.textKey("a")
+            statusData.images.offers.strata.token = "c".repeat(64)
+            reloadBatch()
+            batchDialog.confirmed()
+            check(batchView.updates.length === 2 && !batchJob.running && batchView.failure === "imageChanged",
+                "reject changed token even with identical service names and tags")
+            batchView.back()
+            statusData.images.offers.strata.token = candidates[1].token
+            reloadBatch()
+            panel.textKey("a")
             statusData.images.skipped.ollama = "0.41.2"
             reloadBatch()
             batchDialog.confirmed()
@@ -641,9 +650,11 @@ Item {
             reloadBatch()
             click("updateAll (2)")
             batchDialog.confirmed()
+            const sent = JSON.parse(batchJob.command[4])
             check(batchJob.command.slice(0,4).join(" ") === engine.cli + " images update-all --data"
-                && batchJob.command[4] === JSON.stringify(candidates) && batchJob.command[5] === "--apply",
-                "send only reviewed image targets")
+                && batchJob.command[5] === "--apply" && sent.length === candidates.length
+                && candidates.every((item, index) => Object.keys(sent[index]).length === Object.keys(item).length
+                    && Object.keys(item).every(key => sent[index][key] === item[key])), "send only reviewed image targets")
             batchJob.stdout.read('{"service":"ollama","stage":"healthy"}')
             batchJob.stdout.read('{"service":"strata","stage":"pullImage"}')
             batchJob.stdout.read('{"service":"strata","stage":"unexpected"}')
