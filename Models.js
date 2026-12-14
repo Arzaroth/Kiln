@@ -36,6 +36,7 @@ function parse(kind, text) {
     } catch (e) {
         return null
     }
+    if (kind === "services") return parseServices(data)
     if (kind === "stack") return parseStack(data)
     if (kind === "release") return parseRelease(data)
     if (kind === "list") {
@@ -207,6 +208,26 @@ function parseRelease(data) {
 }
 
 const serviceNames = {ollama: "Ollama", strata: "Strata", litellm: "LiteLLM", "open-webui": "Open WebUI"}
+
+function parseServices(data) {
+    if (!object(data) || typeof data.token !== "string" || !/^[a-f0-9]{64}$/.test(data.token)
+        || typeof data.fresh !== "boolean" || typeof data.nvidia !== "boolean"
+        || !Array.isArray(data.rows) || data.rows.length !== 4
+        || !(data.problem === null || typeof data.problem === "string")) return null
+    const settings = data.settings
+    if (settings !== null && (!object(settings) || typeof settings.nvidia !== "boolean"
+        || !Number.isInteger(settings.port) || !["8k", "32k", "128k"].includes(settings.context))) return null
+    const states = ["available", "healthy", "running", "starting", "unhealthy",
+                    "stopped", "startRouter", "needsNvidia", "missingRouter", "undefinedService"]
+    const rows = []
+    for (const id of Object.keys(serviceNames)) {
+        const row = data.rows.find(item => object(item) && item.id === id)
+        if (!row || typeof row.router !== "boolean" || !states.includes(row.state)) return null
+        rows.push({id: id, name: serviceNames[id], state: row.state, router: row.router, image: clean(row.image, 140)})
+    }
+    return {rows: rows, settings: settings, fresh: data.fresh, nvidia: data.nvidia,
+            token: data.token, problem: clean(data.problem, 180), ram: amount(data.ram), gpu: amount(data.gpu)}
+}
 
 function serviceState(service) {
     if (!service.running) return "stopped"

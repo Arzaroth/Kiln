@@ -27,12 +27,13 @@ PanelKeyCatcher {
     property int cursor: 0
     readonly property var choice: backend.confirmation
     property bool adding: false
-    implicitHeight: adding ? add.implicitHeight : Math.max(Style.space(310), layout.implicitHeight)
-    blocked: !!choice || adding
-    Keys.onEscapePressed: adding ? add.back() : dismiss()
+    property bool addingService: false
+    implicitHeight: addingService ? setup.implicitHeight : adding ? add.implicitHeight : Math.max(Style.space(310), layout.implicitHeight)
+    blocked: !!choice || adding || addingService
+    Keys.onEscapePressed: addingService ? setup.back() : adding ? add.back() : dismiss()
     Connections {
         target: root.backend
-        function onOpenedChanged() { add.confirming = false }
+        function onOpenedChanged() { add.confirming = false; setup.confirmation = null }
     }
 
     onOptionsChanged: cursor = 0
@@ -56,6 +57,13 @@ PanelKeyCatcher {
         if (text === "r") reload()
         if (text === "u") backend.checkRelease()
         if (text === "+" && backend.stack && !backend.pending) openCatalog()
+        if (text === "s" && backend.hasCli && !backend.pending) openServices()
+    }
+
+    function openServices() {
+        addingService = true
+        setup.start()
+        setup.forceActiveFocus()
     }
 
     function openCatalog() {
@@ -151,7 +159,7 @@ PanelKeyCatcher {
 
     ColumnLayout {
         id: layout
-        visible: !root.adding
+        visible: !root.adding && !root.addingService
         anchors.fill: parent
         spacing: Style.space(10)
 
@@ -197,17 +205,31 @@ PanelKeyCatcher {
                 }
             }
             Action {
-                visible: !!root.backend.stack
-                enabled: !root.backend.pending
-                text: "+ " + root.labels.t("addModel")
-                onClicked: root.openCatalog()
-            }
-            Action {
                 iconText: "󰑐"
                 tooltipText: root.labels.t("refresh")
                 iconSpinning: root.backend.loading
                 enabled: !root.backend.loading
                 onClicked: root.reload()
+            }
+        }
+
+        RowLayout {
+            visible: root.backend.hasCli
+            Layout.fillWidth: true
+            spacing: Style.space(6)
+            Action {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                enabled: !!root.backend.stack && !root.backend.pending
+                text: "+ " + root.labels.t("addModel")
+                onClicked: root.openCatalog()
+            }
+            Action {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                enabled: !root.backend.pending
+                text: "+ " + root.labels.t("addService")
+                onClicked: root.openServices()
             }
         }
 
@@ -424,6 +446,18 @@ PanelKeyCatcher {
             color: root.muted
             font.pixelSize: Style.font.caption
             text: root.labels.t(root.noMatch ? "browseKeys" : "keys")
+        }
+    }
+
+    AddService {
+        id: setup
+        visible: root.addingService
+        anchors.fill: parent
+        backend: root.backend
+        labels: root.labels
+        onLeave: {
+            root.addingService = false
+            root.forceActiveFocus()
         }
     }
 

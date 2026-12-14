@@ -18,6 +18,7 @@ Item {
     property bool checked: false
     readonly property var release: stack && stack.update ? stack.update : null
     property string page: "models"
+    readonly property bool hasCli: !!stack || !!deployment.problem
     readonly property bool managed: !!stack && !!(stack.models.length || stack.services.length || stack.errors)
     readonly property bool servicesPage: managed && !sharing && page === "services"
     readonly property bool modelsPage: managed && !sharing && page === "models"
