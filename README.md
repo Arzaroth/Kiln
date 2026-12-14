@@ -126,6 +126,10 @@ beside a service to see its newest stable version. Open the row icon to pick
 a tag, skip a release or review an update. **Daily checks** (**d**) is
 optional and runs only while the widget panel is open.
 
+Choose **Update all** (**a**) to review the newest compatible image for
+each running service. The count excludes skipped versions. Kiln updates
+one service at a time and stops on the first failure.
+
 Updating recreates the selected service and checks its health. Back up
 persistent data first. **Roll back** uses the previous local image and
 cannot undo database migrations. See [image updates](brain/features/images.md)

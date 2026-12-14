@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Services → Update all** (**a**) shows the current and proposed image tags for running services. Confirm once to update them in sequence, with progress and rollback for each service. Kiln respects skipped versions and stops at the first failure.
+
 ## [1.5.0] - 2026-12-14
 
 Kiln can now check for Docker image updates from the **Services** tab. Updating Kiln itself leaves running services and models alone. For script installations, click the version button or run `kiln --update`.

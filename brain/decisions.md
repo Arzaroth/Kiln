@@ -44,6 +44,10 @@ Keep the service catalog aligned with the bundled Compose template and the four 
 
 Keep registry checks independent of Kiln releases. Query only the four supported public repositories for explicit service versions. Preserve the variant and major version, and require confirmation before changing a service. Preserve existing volumes. A previous local image can restore a version, while application data may need a separate backup. Leave the rollback decision with the operator.
 
+## 0012 - Stop a batch at the first failed service
+
+Review the exact list once and reuse each service's image checks and recovery path. Finish one health check before restarting another service. Keep successful updates in place so the operator can decide which services to restore after a failure. Reverting an image cannot undo a data migration.
+
 ## Sources
 
 [Plugin identity](../manifest.json), [command boundary](../Models.js), [archive](../scripts/package.sh)

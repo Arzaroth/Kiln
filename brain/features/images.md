@@ -6,6 +6,14 @@ Open **Services** and choose **Check images** or press **i**. Hover over the arr
 
 Checks are manual by default. **Daily checks** or **d** enables a check when the panel is open and the last check was at least 24 hours ago. Opening the panel after the interval triggers a check. A closed panel starts no checks. Kiln never installs an image on a schedule.
 
+## Update all
+
+After checking images, choose **Update all** or press **a** in **Services**. The count includes running services with a matching update. Skipping the newest version excludes that service until you stop skipping it or a newer version appears. To install an older version, use the individual service arrow.
+
+Review the current and proposed tags, back up persistent data and confirm once. Kiln checks the full list before pulling anything. It updates services in the order shown and waits for each health check before proceeding. **Hide** closes the panel while the job continues.
+
+If a step fails, later services stay untouched. Earlier updates remain installed. Inspect the failed service before retrying. Each service keeps its own **Roll back** action after replacement. Check images again to review the remaining updates.
+
 ## Which versions appear?
 
 Kiln uses anonymous tag lists from Docker Hub for Ollama and GHCR for Strata, LiteLLM and Open WebUI. It follows registry pagination and sorts numeric versions newest first. Candidates must be newer, have the same major version, use the same leading `v` convention and match the installed variant. For example, `0.2.27-cuda13` can offer `0.2.31-cuda13`. CUDA 12, ROCm, prerelease and floating tags stay out of that list.
@@ -38,6 +46,15 @@ kiln images rollback SERVICE PREVIOUS_TAG --token ROLLBACK_TOKEN --apply
 For rollback, read `rollbacks.SERVICE.previous` and use only the part after the last colon. For example, `ollama/ollama:0.40.21` gives `0.40.21`. Use the separate `rollbacks.SERVICE.token` from the same result. If Docker temporarily stopped answering during recreation, retry rollback after restoring access. Kiln checks the deployment and any replacement image before it proceeds.
 
 Run `kiln images daily` to opt in to widget checks or `kiln images manual` to disable them. Neither command installs a background service.
+
+For a batch, refresh with `kiln images check`, then save and review the plan in your shell.
+
+```bash
+plan=$(kiln images update-all)
+printf '%s\n' "$plan"
+```
+
+An empty array means no services qualify. To apply the exact list you reviewed, run `kiln images update-all --data "$plan" --apply`. A changed list, container or deployment invalidates the plan.
 
 ## Sources
 
