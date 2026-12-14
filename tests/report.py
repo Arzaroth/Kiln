@@ -7,7 +7,7 @@ import sys
 
 work = Path(sys.argv[1])
 mode = sys.argv[2]
-files = {*Path().glob("*.js"), *Path().glob("*.qml"), *Path("scripts").glob("*.sh")}
+files = {*Path("kiln").rglob("*.py"), *Path().glob("*.js"), *Path().glob("*.qml"), *Path("scripts").glob("*.sh")}
 files.remove(Path("scripts/coverage.sh"))
 hits = {path: {} for path in files}
 
@@ -17,6 +17,10 @@ def merge(path, values):
         if count is not None:
             hits[path][line] = hits[path].get(line, 0) + count
 
+
+for name, data in json.loads((work / "python.json").read_text())["files"].items():
+    hits[Path(name)] = {line: 1 for line in data["executed_lines"]}
+    hits[Path(name)].update({line: 0 for line in data["missing_lines"]})
 
 for record in (work / "node.lcov").read_text().split("end_of_record"):
     source = re.search(r"^SF:(.+)$", record, re.M)

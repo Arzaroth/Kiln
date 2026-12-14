@@ -1,2 +1,6 @@
 /dist/
 /coverage/
+__pycache__/
+.coverage*
+.env
+.env.*
