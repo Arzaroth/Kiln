@@ -54,6 +54,7 @@ PanelKeyCatcher {
     onTabRequested: direction => backend.nextPage(direction)
     onTextKey: function(text) {
         if (text === "r") reload()
+        if (text === "u") backend.checkRelease()
         if (text === "+" && backend.stack && !backend.pending) openCatalog()
     }
 
@@ -65,6 +66,7 @@ PanelKeyCatcher {
 
     function reload() {
         backend.failure = ""
+        backend.checked = false
         backend.refresh()
     }
 
@@ -163,17 +165,20 @@ PanelKeyCatcher {
                     spacing: Style.space(10)
                     Label {
                         Layout.maximumWidth: parent.width - release.implicitWidth - parent.spacing
-                        Layout.alignment: Qt.AlignBaseline
                         text: root.labels.t("title")
                         font.pixelSize: Style.font.heading
                         font.bold: true
                     }
-                    Label {
+                    Action {
                         id: release
-                        Layout.alignment: Qt.AlignBaseline
-                        text: root.backend.version ? "v" + root.backend.version : ""
-                        color: root.muted
-                        font.pixelSize: Style.font.bodySmall
+                        readonly property bool available: !!root.backend.release && root.backend.release.available
+                        text: root.backend.version ? "v" + root.backend.version + (available ? " ↑" : "") : ""
+                        enabled: !!root.backend.release && !root.backend.pending
+                        tooltipText: root.labels.t("updates")
+                        foreground: available ? root.accent : root.muted
+                        horizontalPadding: Style.space(4)
+                        verticalPadding: Style.space(2)
+                        onClicked: root.backend.checkRelease()
                     }
                     Item { Layout.fillWidth: true }
                 }
@@ -250,6 +255,11 @@ PanelKeyCatcher {
             text: {
                 if (root.backend.problem) return root.backend.problem
                 if (root.backend.pending) return root.labels.t("busy").arg(root.backend.target)
+                if (root.backend.checked && root.backend.release) {
+                    const update = root.backend.release
+                    if (update.available) return update.owner || root.labels.t("newVersion").arg(update.latest)
+                    return root.labels.t("currentVersion")
+                }
                 if (root.backend.modelsPage && root.backend.stack.errors)
                     return root.labels.t("offlineRuntime").arg(root.backend.stack.errors)
                 if (root.noMatch) return root.labels.t("noMatch")
@@ -444,6 +454,7 @@ PanelKeyCatcher {
         }
         message: {
             if (!root.choice) return ""
+            if (root.choice.action === "upgrade") return root.labels.t("confirm.upgrade").arg(root.choice.version)
             const row = root.choice.row
             const action = root.choice.action
             const target = row.service || (row.external ? row.id : row.host ? row.dns + "/" + row.recipe : row.recipe)

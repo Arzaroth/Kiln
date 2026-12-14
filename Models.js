@@ -37,6 +37,7 @@ function parse(kind, text) {
         return null
     }
     if (kind === "stack") return parseStack(data)
+    if (kind === "release") return parseRelease(data)
     if (kind === "list") {
         if (!Array.isArray(data) || data.length > 512) return null
         return data.filter(r => object(r) && r.kind === "text" && recipeId(r.id))
@@ -195,6 +196,13 @@ function command(row, action) {
     return []
 }
 
+function parseRelease(data) {
+    if (!object(data) || typeof data.available !== "boolean" || !clean(data.current)) return null
+    const latest = clean(data.latest, 40)
+    if (data.available && !latest) return null
+    return { current: clean(data.current, 40), available: data.available, latest: latest, owner: clean(data.owner, 240) }
+}
+
 function parseStack(data) {
     if (!object(data) || !Array.isArray(data.models) || data.models.length > 512 || !object(data.services)) return null
     const models = []
@@ -239,7 +247,7 @@ function parseStack(data) {
     const errors = Array.isArray(data.errors) ? data.errors.slice(0, 16).map(s => clean(s, 32)).join(", ") : ""
     const fallback = Array.isArray(data.routes) ? data.routes.filter(r => object(r) && Array.isArray(r.fallbacks)
         && r.fallbacks.length).map(r => clean(r.name, 48)).join(", ").slice(0, 160) : ""
-    return { models: models, services: services, errors: errors, fallback: fallback }
+    return { models: models, services: services, errors: errors, fallback: fallback, update: parseRelease(data.update) }
 }
 
 function managedCommand(row, action, cli) {

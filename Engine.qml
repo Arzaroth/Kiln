@@ -15,6 +15,8 @@ Item {
     property var recipes: []
     readonly property string cli: home + "/.local/bin/kiln"
     property var stack: null
+    property bool checked: false
+    readonly property var release: stack && stack.update ? stack.update : null
     property string page: "models"
     readonly property bool managed: !!stack && !!(stack.models.length || stack.services.length || stack.errors)
     readonly property bool servicesPage: managed && !sharing && page === "services"
@@ -93,7 +95,7 @@ Item {
         }
         onExited: function(code, exitStatus) {
             const data = code === 0 && !exitStatus ? Models.parse(kind, output.text) : null
-            problem = data || (kind === "stack" && code === 127) ? "" : (kind === "stack" ? "Kiln" : "omarchy models " + kind) + " · " + (Models.clean(errors.text, 240) || (code ? "exit " + code : "invalid JSON"))
+            problem = data || (kind === "stack" && code === 127) ? "" : (["stack", "release"].includes(kind) ? "Kiln" : "omarchy models " + kind) + " · " + (Models.clean(errors.text, 240) || (code ? "exit " + code : "invalid JSON"))
             received(data)
             if (again) {
                 again = false
@@ -135,6 +137,31 @@ Item {
         onReceived: value => root.stack = value
     }
 
+    Query {
+        id: updates
+        kind: "release"
+        command: ["timeout", "45", root.cli, "--check-update"]
+        onReceived: function(value) {
+            root.pending = ""
+            root.target = ""
+            root.failure = problem
+            if (!value || !root.opened || !root.stack) return
+            root.stack = Object.assign({}, root.stack, {update: value})
+            root.checked = true
+            if (value.available && !value.owner)
+                root.confirmation = {action: "upgrade", version: value.latest}
+        }
+    }
+
+    function checkRelease() {
+        if (!opened || pending || confirmation || !release) return
+        failure = ""
+        checked = false
+        pending = "check"
+        target = "Kiln"
+        updates.read()
+    }
+
     function refresh() {
         deployment.read()
         ram.reload()
@@ -146,6 +173,7 @@ Item {
     }
 
     onOpenedChanged: {
+        checked = false
         confirmation = null
         if (opened) refresh()
         else selectPage("models")
@@ -179,6 +207,13 @@ Item {
         const choice = confirmation
         confirmation = null
         if (!choice || !opened || pending) return
+        if (choice.action === "upgrade") {
+            if (release && release.available && !release.owner && release.latest === choice.version) {
+                checked = false
+                startJob("upgrade", "Kiln", [cli, "--update"])
+            }
+            return
+        }
         const row = rows.find(item => item.id === choice.row.id)
         if (row && row.dns === choice.dns && row.identity === choice.identity) run(row, choice.action)
     }
@@ -192,8 +227,12 @@ Item {
             closeRequested()
             return
         }
+        startJob(action, row.id, argv)
+    }
+
+    function startJob(action, name, argv) {
         pending = action
-        target = row.id
+        target = name
         job.command = argv
         job.running = true
     }
