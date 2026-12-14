@@ -8,7 +8,10 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path, sync::LazyLock};
-use tokio::process::Command;
+use tokio::{
+    process::Command,
+    time::{Duration, Instant, timeout_at},
+};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Endpoint {
@@ -235,6 +238,7 @@ async fn strata_memory(container: &str, row: &mut Value) {
 }
 
 pub async fn inventory() -> Result<Value> {
+    let deadline = Instant::now() + Duration::from_secs(28);
     let current = stack::services().await?;
     let specs = endpoints(&current)?;
     let mut rows = vec![];
@@ -253,7 +257,7 @@ pub async fn inventory() -> Result<Value> {
                 && let Some(row) = rows.first_mut()
                 && row["loaded"] == true
             {
-                strata_memory(container, row).await;
+                let _ = timeout_at(deadline, strata_memory(container, row)).await;
             }
             (name, result)
         });

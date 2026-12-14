@@ -94,6 +94,11 @@ function unavailableRecipe(r) {
     }
 }
 
+function memoryKind(model, recipe) {
+    const kind = model.memory_kind || (recipe && recipe.memory_kind)
+    return kind === "ram" || kind === "vram" ? kind : null
+}
+
 function inventory(recipes, status, network, memory, free, pin, sharing) {
     const rows = []
     const models = status ? status.models : {}
@@ -103,7 +108,8 @@ function inventory(recipes, status, network, memory, free, pin, sharing) {
     function add(id, m, r, remote) {
         const state = phase(m)
         const installed = !!m.unit
-        const held = !remote && state === "running" ? amount(memory[id]) : null
+        const kind = memoryKind(m, r)
+        const held = kind && !remote && state === "running" ? amount(memory[id]) : null
         const needs = amount(r.ram_gib) ?? (r.memory_kind === "vram" ? null : amount(r.memory_gib))
         const setup = !installed || (m.unit === "installing" && state === "failed")
         const blocked = setup ? free !== null && needs !== null && needs > free : m.fits === false
@@ -137,7 +143,7 @@ function inventory(recipes, status, network, memory, free, pin, sharing) {
             recommended: !remote && (r.best === true || status.best === id),
             pinned: pin === id, shared: m.shared === true, state: state,
             memory: held ?? amount(r.memory_gib), measured: held !== null,
-            vram: (m.memory_kind || r.memory_kind) === "vram",
+            vram: kind === "vram",
             context: amount(m.ctx) ?? amount(r.context),
             speed: amount(m.decode_tok_s) ?? amount(r.decode_tok_s),
             download: setup ? amount(r.download_gib) : (amount((m.update || {}).download_bytes) || 0) / 1073741824,
@@ -288,23 +294,29 @@ function parseStack(data) {
     return { models: models, services: services, errors: errors, fallback: fallback, update: parseRelease(data.update) }
 }
 
-function modelMemory(stack, status, measurements) {
+function modelMemory(stack, status, measurements, recipes = []) {
     const totals = {ram: null, vram: null, partial: !stack || !status || !!stack.errors}
-    const seen = new Set()
+    const readings = new Map()
     function add(kind, gib) {
         if (amount(gib) === null) totals.partial = true
         else totals[kind] = (totals[kind] || 0) + gib
     }
     for (const row of stack ? stack.models : []) {
         if (row.state === "available") totals.partial = true
-        if (row.state !== "loaded" || seen.has(row.memoryKey)) continue
-        seen.add(row.memoryKey)
-        add("ram", row.liveRam)
-        add("vram", row.memory)
+        if (row.state !== "loaded") continue
+        const sample = readings.get(row.memoryKey) || {}
+        sample.ram = sample.ram ?? row.liveRam
+        sample.vram = sample.vram ?? row.memory
+        readings.set(row.memoryKey, sample)
+    }
+    for (const sample of readings.values()) {
+        add("ram", sample.ram)
+        add("vram", sample.vram)
     }
     for (const model of status ? Object.values(status.models) : []) {
         if (model.kind !== "text" || model.unit !== "active") continue
-        add(model.memory_kind === "vram" ? "vram" : "ram", measurements[model.recipe])
+        const kind = memoryKind(model, recipes.find(r => r.id === model.recipe))
+        if (kind) add(kind, measurements[model.recipe])
         totals.partial = true
     }
     return totals
