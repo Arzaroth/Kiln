@@ -252,15 +252,14 @@ impl State {
     }
 }
 
-pub async fn apply(name: &str, tag: &str, token: &str, rollback: bool) -> Result<()> {
-    ensure!(stack::SERVICES.contains(&name), "Select a service");
-    let _lock = stack::install_lock()?;
-    let mut state = State::read()?;
-    let mut plan = snapshot().await?;
-    ensure!(
-        token == review(&plan, name)?,
-        "Deployment changed. Check for updates again."
-    );
+async fn target(
+    plan: &Catalog,
+    state: &State,
+    name: &str,
+    tag: &str,
+    token: &str,
+    rollback: bool,
+) -> Result<(String, String, String)> {
     let from = plan.manifest["services"][name]["image"]
         .as_str()
         .context("Missing image")?
@@ -294,6 +293,71 @@ pub async fn apply(name: &str, tag: &str, token: &str, rollback: bool) -> Result
         plan.check_container(name, &previous).await?;
         (format!("{repo}:{tag}"), previous)
     };
+    Ok((from, to, previous_id))
+}
+
+async fn recreate(
+    mut plan: Catalog,
+    mut state: State,
+    name: &str,
+    rollback: bool,
+    to: &str,
+    target_id: &str,
+) -> Result<()> {
+    let dir = config()?.join("stack");
+    report(name, "startContainer");
+    let started = plan
+        .daemon
+        .docker
+        .compose(
+            &dir,
+            &[
+                "up",
+                "-d",
+                "--no-deps",
+                "--no-build",
+                "--force-recreate",
+                "--pull",
+                "never",
+                name,
+            ],
+            300,
+        )
+        .await;
+    plan.current = plan.daemon.docker.services().await?;
+    if !rollback {
+        if let Some(entry) = plan.current.get(name)
+            && entry.image == to
+        {
+            plan.check_container(name, target_id).await?;
+        }
+        state.rollbacks.get_mut(name).unwrap().token = review(&plan, name)?;
+        state.save()?;
+    }
+    started.context("Service recreation failed. Inspect Docker logs before recovery.")?;
+    plan.check_container(name, target_id).await?;
+    let id = health(&plan.daemon, name).await?;
+    ensure!(
+        id == plan.current[name].id,
+        "Container changed during health check"
+    );
+    if rollback {
+        state.rollbacks.remove(name);
+        state.save()?;
+    }
+    Ok(())
+}
+
+pub async fn apply(name: &str, tag: &str, token: &str, rollback: bool) -> Result<()> {
+    ensure!(stack::SERVICES.contains(&name), "Select a service");
+    let _lock = stack::install_lock()?;
+    let mut state = State::read()?;
+    let mut plan = snapshot().await?;
+    ensure!(
+        token == review(&plan, name)?,
+        "Deployment changed. Check for updates again."
+    );
+    let (from, to, previous_id) = target(&plan, &state, name, tag, token, rollback).await?;
     let dir = config()?.join("stack");
     let path = dir.join("compose.yaml");
     let original = plan.source.clone();
@@ -363,47 +427,7 @@ pub async fn apply(name: &str, tag: &str, token: &str, rollback: bool) -> Result
         }
         return Err(error);
     }
-    report(name, "startContainer");
-    let started = plan
-        .daemon
-        .docker
-        .compose(
-            &dir,
-            &[
-                "up",
-                "-d",
-                "--no-deps",
-                "--no-build",
-                "--force-recreate",
-                "--pull",
-                "never",
-                name,
-            ],
-            300,
-        )
-        .await;
-    plan.current = plan.daemon.docker.services().await?;
-    if !rollback {
-        if let Some(entry) = plan.current.get(name)
-            && entry.image == to
-        {
-            plan.check_container(name, &target_id).await?;
-        }
-        state.rollbacks.get_mut(name).unwrap().token = review(&plan, name)?;
-        state.save()?;
-    }
-    started.context("Service recreation failed. Inspect Docker logs before recovery.")?;
-    plan.check_container(name, &target_id).await?;
-    let id = health(&plan.daemon, name).await?;
-    ensure!(
-        id == plan.current[name].id,
-        "Container changed during health check"
-    );
-    if rollback {
-        state.rollbacks.remove(name);
-        state.save()?;
-    }
-    Ok(())
+    recreate(plan, state, name, rollback, &to, &target_id).await
 }
 
 #[cfg(test)]
