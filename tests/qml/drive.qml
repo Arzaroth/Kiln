@@ -600,6 +600,69 @@ Item {
             check(find(panel, o => "versions" in o && "rollback" in o).tag === "0.41.2", "version by mouse")
             click("‹ back")
             check(!panel.updatingImage, "hide image versions")
+            const batchView = find(panel, o => "canBatch" in o)
+            const batchJob = find(batchView, o => o.objectName === "imageInstall")
+            const batchDialog = find(batchView, o => "confirmText" in o)
+            const candidates = [
+                {service:"ollama", image:"ollama/ollama:0.40.21", container:"a".repeat(12), tag:"0.41.2", token:"a".repeat(64)},
+                {service:"strata", image:"ghcr.io/niko1221/strata:0.2.27-cuda13", container:"b".repeat(12),
+                    tag:"0.2.31-cuda13", token:"b".repeat(64)}
+            ]
+            const statusData = {models:[], services:{}, images:{daily:false, due:false, offers:{}, skipped:{}, rollbacks:{}}}
+            for (const item of candidates) {
+                statusData.services[item.service] = {id:item.container, image:item.image, running:true}
+                statusData.images.offers[item.service] = {image:item.image, container:item.container,
+                    versions:[item.tag], token:item.token}
+            }
+            function reloadBatch() {
+                engine.refresh()
+                query("stack").finish(statusData)
+                query("list").finish([])
+                query("status").finish({models:{}})
+            }
+            reloadBatch()
+            click("updateAll (2)")
+            check(batchDialog.opened && batchDialog.selectedIndex === 0 && batchDialog.message.includes("migrationWarning")
+                && batchDialog.message.includes("0.40.21 → 0.41.2") && batchDialog.message.includes("Strata"), "batch review")
+            batchDialog.canceled()
+            check(!panel.updatingImage && !batchJob.running, "cancel batch")
+            panel.textKey("a")
+            statusData.images.skipped.ollama = "0.41.2"
+            reloadBatch()
+            batchDialog.confirmed()
+            check(!batchJob.running && batchView.failure === "imageChanged", "reject changed batch")
+            batchView.back()
+            statusData.services.strata.running = false
+            reloadBatch()
+            panel.textKey("a")
+            check(!batchView.canBatch && !panel.updatingImage, "exclude stopped and skipped services")
+            statusData.images.skipped = {}
+            statusData.services.strata.running = true
+            reloadBatch()
+            click("updateAll (2)")
+            batchDialog.confirmed()
+            check(batchJob.command.slice(0,4).join(" ") === engine.cli + " images update-all --data"
+                && batchJob.command[4] === JSON.stringify(candidates) && batchJob.command[5] === "--apply",
+                "send only reviewed image targets")
+            batchJob.stdout.read('{"service":"ollama","stage":"healthy"}')
+            batchJob.stdout.read('{"service":"strata","stage":"pullImage"}')
+            batchJob.stdout.read('{"service":"strata","stage":"unexpected"}')
+            check(batchView.stages.ollama === "healthy" && batchView.stages.strata === "pullImage"
+                && !batchView.canBatch, "independent progress")
+            check(find(batchView, o => o.text && o.text.includes("Strata") && o.text.endsWith("pullImage")),
+                "live stage shown on correct service")
+            batchJob.finish("strata failed", 1)
+            check(batchView.failure === "strata failed" && !engine.pending, "report partial failure")
+            check(find(batchView, o => o.text && o.text.includes("Strata") && o.text.endsWith("failed")),
+                "failed service no longer shows pull in progress")
+            batchView.back()
+            delete statusData.images.offers.ollama
+            reloadBatch()
+            click("updateAll (1)")
+            batchDialog.confirmed()
+            batchJob.stdout.read('{"service":"strata","stage":"running"}')
+            batchJob.finish("")
+            check(batchView.stage === "imagesUpdated" && !batchView.failure && engine.servicesPage, "batch finished")
             console.log("KILN_PASS")
             Qt.quit()
         }

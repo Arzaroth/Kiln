@@ -140,6 +140,10 @@ ShellRoot {
                 break
             case 15:
                 check(panel.current.latest === "0.2.31-cuda13", "Strata image variant")
+                panel.textKey("a", 0)
+                check(images.visible && !!images.confirmation && images.batch.length === 1, "review all images")
+                keys.keyClick(Qt.Key_Return, 0, 0)
+                check(!panel.updatingImage && !engine.pending && panel.activeFocus, "cancel batch with Enter")
                 panel.moveRequested(-1, 0)
                 panel.activateRequested(0)
                 break

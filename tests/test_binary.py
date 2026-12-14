@@ -151,6 +151,60 @@ class Kiln(unittest.TestCase):
         token = state["offers" if op == "update" else "rollbacks"][name]["token"]
         return self.cli("images", op, name, tag, "--apply", "--token", token, **options)
 
+    def batch_fixture(self):
+        self.image_fixture()
+        state = json.loads(self.image_state.read_text())
+        state["offers"]["strata"]["versions"] = ["0.2.31-cuda13"]
+        state["offers"]["litellm"]["versions"] = ["v1.106.0"]
+        state["offers"]["open-webui"]["versions"] = ["v0.14.1", "v0.14.0"]
+        state["skipped"]["open-webui"] = "v0.14.1"
+        self.image_state.write_text(json.dumps(state))
+        return json.loads(self.cli("images", "update-all"))
+
+    def test_image_batch_review(self):
+        plan = self.batch_fixture()
+        self.assertEqual([u["service"] for u in plan], ["ollama", "strata", "litellm"])
+        self.assertEqual(plan[1]["tag"], "0.2.31-cuda13")
+        self.assertEqual(json.loads(self.cli("images", "update-all", MODE="stopped")), [])
+        args = ["images", "update-all"]
+        self.cli(*args, "--apply", error=True)
+        self.cli(*args, "--data", json.dumps(plan), error=True)
+        self.cli("images", "check", "--data", "[]", error=True)
+        for stale in ([], plan[:-1], plan + plan, [*plan[:-1], dict(plan[-1], tag="v1.107.0")]):
+            self.cli(*args, "--apply", "--data", json.dumps(stale), error=True)
+        confirmed = [*args, "--apply", "--data", json.dumps(plan)]
+        for mode in ("daemon", "stopped", "retagged"):
+            self.cli(*confirmed, MODE=mode, error=True)
+        self.cli("images", "skip", "strata", plan[1]["tag"], "--token", plan[1]["token"])
+        self.cli(*confirmed, error=True)
+        self.assertNotIn("image pull", self.calls.read_text())
+        self.assertEqual(self.compose.read_text(), self.original)
+
+    def test_image_batch_updates(self):
+        plan = self.batch_fixture()
+        output = self.cli("images", "update-all", "--data", json.dumps(plan), "--apply")
+        events = [json.loads(line) for line in output.splitlines()]
+        self.assertEqual([(e["service"], e["stage"]) for e in events],
+                         [(u["service"], stage) for u in plan for stage in
+                          ["pullImage", "configureService", "startContainer", "healthCheck", "healthy"]])
+        self.assertEqual(self.calls.read_text().count("image pull"), 3)
+        self.assertEqual(json.loads(self.cli("images", "update-all")), [])
+        for item in plan:
+            self.image_job("rollback", item["service"], item["image"].split(":")[-1])
+        self.assertEqual(self.compose.read_text(), self.original)
+
+    def test_image_batch_stops_on_failure(self):
+        plan = self.batch_fixture()
+        message = self.cli("images", "update-all", "--data", json.dumps(plan), "--apply",
+                           MODE="strata-pull-failed", error=True)
+        self.assertIn("strata: Image pull failed", message)
+        self.assertEqual(self.calls.read_text().count("image pull"), 2)
+        self.assertEqual(self.compose.read_text(), self.original.replace("0.40.21", "0.41.0"))
+        remaining = json.loads(self.cli("images", "update-all"))
+        self.assertEqual([u["service"] for u in remaining], ["strata", "litellm"])
+        self.image_job("rollback", tag="0.40.21")
+        self.assertEqual(self.compose.read_text(), self.original)
+
     def test_image_preferences(self):
         self.assertFalse(json.loads(self.cli("images", "status"))["daily"])
         self.assertTrue(json.loads(self.cli("images", "daily"))["due"])

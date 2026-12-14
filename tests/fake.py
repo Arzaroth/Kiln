@@ -73,7 +73,7 @@ def image_command():
     local = json.loads(tags.read_text())
     if args[:2] == ["image", "pull"]:
         assert len(args) == 4 and args[2] == "--quiet"
-        if mode == "pull-failed":
+        if mode == "pull-failed" or (mode == "strata-pull-failed" and "/strata:" in args[3]):
             sys.exit(1)
         local[args[3]] = digest(args[3])
         if mode == "retag-during-pull":
