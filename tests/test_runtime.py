@@ -89,3 +89,19 @@ class RuntimeTests(test_core.Sandbox):
             self.assertEqual(stream.getvalue(), b"200\nab")
             self.assertEqual(connection.request.call_args.args[0], method)
             self.assertEqual(connection.request.call_args.args[3]["Authorization"], "Bearer test")
+
+    @patch.object(rt, "query", side_effect=answer)
+    def test_profile(self, query):
+        path = config() / "models"
+        path.mkdir()
+        (path / "Modelfile.demo").write_text("FROM local")
+        (config() / "profiles.json").write_text(json.dumps({
+            "ollama/a:latest": {"context": 8192, "modelfile": "Modelfile.demo", "label": "Custom"},
+            "ollama/b:2": {"modelfile": "../.env"}
+        }))
+        spec, item = rt.target("ollama/a:latest", "opencode")
+        self.assertEqual((item["context"], item["label"]), (8192, "Custom"))
+        rt.manage("create", "ollama/a:latest")
+        self.assertEqual(self.output.call_args.kwargs["data"], b"FROM local")
+        with self.assertRaises(rt.Error):
+            rt.manage("create", "ollama/b:2")

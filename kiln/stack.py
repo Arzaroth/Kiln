@@ -112,7 +112,7 @@ def services():
         if name not in SERVICES or not re.fullmatch("[a-f0-9]{12,64}", item["ID"]):
             continue
         running = item["State"] == "running"
-        row = dict(id=item["ID"], running=running, health=item["Health"] or item["State"])
+        row = dict(id=item["ID"], running=running, image=item.get("Image", ""), health=item["Health"] or item["State"])
         for port in item.get("Publishers") or []:
             if name == "open-webui" and port["TargetPort"] == 8080 and port["PublishedPort"]:
                 host = port["URL"]

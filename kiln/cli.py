@@ -33,7 +33,7 @@ def parser():
         if action == "remove":
             command.add_argument("--yes", required=True, action="store_true")
         if action == "create":
-            command.add_argument("file", type=Path)
+            command.add_argument("file", type=Path, nargs="?")
             command.add_argument("--quantize")
     return main
 

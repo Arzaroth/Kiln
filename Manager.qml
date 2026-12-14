@@ -59,7 +59,7 @@ PanelKeyCatcher {
 
     function facts(row) {
         if (row.incompatible) return row.runtime
-        if (row.service) return row.health
+        if (row.service) return row.image || row.health
         const parts = []
         if (row.external) {
             parts.push(row.runtime)
@@ -84,7 +84,12 @@ PanelKeyCatcher {
                 return labels.t("fallback").arg(backend.stack.fallback)
             return labels.t("service." + row.service)
         }
-        if (row.external) return row.id
+        if (row.external) {
+            const budget = []
+            if (row.budgetVram) budget.push(labels.t("vram").arg(number(row.budgetVram, 1)))
+            if (row.budgetRam) budget.push(labels.t("ram").arg(number(row.budgetRam, 1)))
+            return row.id + (budget.length ? "\n" + labels.t("budget").arg(budget.join(" · ")) : "")
+        }
         if (row.state === "gpuLimit")
             return labels.t("gpuReason").arg(number(row.gpuNeeded, 1)).arg(number(row.gpuTotal, 1))
         if (row.state === "unsupported") return labels.t("runtimeReason").arg(row.device)

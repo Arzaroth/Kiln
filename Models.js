@@ -200,14 +200,15 @@ function parseStack(data) {
     const models = []
     const services = []
     const known = ["ollama", "strata", "litellm", "open-webui"]
+    const names = {ollama: "Ollama", strata: "Strata", litellm: "LiteLLM", "open-webui": "Open WebUI"}
     for (const name of known) {
         const s = data.services[name]
         if (!object(s) || typeof s.running !== "boolean" || !/^[a-f0-9]{12,64}$/.test(s.id)) continue
         const actions = s.running ? ["stopService"] : ["startService"]
         if (name === "open-webui" && s.running && s.url) actions.unshift("webui")
         services.push({
-            id: "service/" + name, service: name, identity: s.id, name: name,
-            state: s.running ? (s.health === "healthy" ? "healthy" : "running") : "stopped",
+            id: "service/" + name, service: name, identity: s.id, name: names[name], image: clean(s.image),
+            state: s.running ? (s.health === "healthy" ? "healthy" : s.health === "unhealthy" ? "failed" : "running") : "stopped",
             health: clean(s.health), actions: actions
         })
     }
@@ -220,7 +221,8 @@ function parseStack(data) {
         const actions = ["opencode", "pi"]
         if (m.kind === "ollama") actions.push(m.loaded ? "unload" : "load", "remove")
         models.push({
-            id: m.id, external: true, runtime: m.runtime, name: m.model,
+            id: m.id, external: true, runtime: m.runtime, name: clean(m.label) || m.model,
+            budgetRam: amount(m.ram_gib), budgetVram: amount(m.vram_gib),
             state: m.loaded === true ? "loaded" : m.loaded === false ? "idle" : "available",
             memory: amount(m.vram) === null ? null : m.vram / 1073741824,
             measured: true, vram: true, context: amount(m.context), quant: clean(m.quant, 24),

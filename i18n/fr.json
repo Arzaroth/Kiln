@@ -86,5 +86,6 @@
   "fallback": "Ces routes de secours peuvent envoyer les requêtes dans le cloud : %1",
   "contention": "Un autre moteur a chargé un modèle. Vérifiez la mémoire GPU disponible avant de lancer une session.",
   "emptyStack": "Aucun modèle trouvé. Vérifiez les services ou actualisez.",
-  "offlineRuntime": "Impossible de lire les modèles de %1"
+  "offlineRuntime": "Impossible de lire les modèles de %1",
+  "budget": "Utilisation estimée · %1"
 }

@@ -86,5 +86,6 @@
   "fallback": "Routes with fallback providers may send requests to the cloud: %1",
   "contention": "Another runtime has a loaded model. Check free GPU memory before launching.",
   "emptyStack": "No models found. Check Services or refresh.",
-  "offlineRuntime": "Could not read models from %1"
+  "offlineRuntime": "Could not read models from %1",
+  "budget": "Estimated usage · %1"
 }

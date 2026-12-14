@@ -12,6 +12,11 @@ WIRE = Path(__file__).with_name("wire.py")
 MODEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,199}")
 
 
+def profiles():
+    path = config() / "profiles.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
 def endpoints(current):
     result = {}
     if current.get("litellm", {}).get("running"):
@@ -21,7 +26,7 @@ def endpoints(current):
     path = config() / "endpoints.json"
     if path.exists():
         for name, spec in json.loads(path.read_text()).items():
-            if (not re.fullmatch("[a-z][a-z0-9-]{0,30}", name) or name in ("ollama", "strata", "service")
+            if (not re.fullmatch("[a-z][a-z0-9-]{0,30}", name) or name in ("ollama", "strata", "service", "omarchy")
                     or spec["kind"] not in ("ollama", "llama.cpp", "lmstudio", "openai")
                     or not 1 <= int(spec["port"]) <= 65535):
                 raise Error("Invalid endpoint in endpoints.json")
@@ -81,6 +86,7 @@ def discover(name, spec, current):
         entries = [dict(id=m["id"], loaded=None, context=spec.get("context"))
                    for m in query(spec, "/v1/models")["data"]]
     result = []
+    presets = profiles()
     for item in entries:
         model = item["id"]
         if not local_name(model):
@@ -88,7 +94,11 @@ def discover(name, spec, current):
         actions = ["opencode", "pi"]
         if kind == "ollama":
             actions += ["unload" if item["loaded"] else "load", "remove"]
-        result.append(dict(item, id=name + "/" + model, model=model, runtime=name,
+        identity = name + "/" + model
+        preset = presets.get(identity, {})
+        item["context"] = item.get("context") or preset.get("context")
+        result.append(dict(item, id=identity, model=model, runtime=name, label=preset.get("label"),
+                           vram_gib=preset.get("vram_gib"), ram_gib=preset.get("ram_gib"),
                            kind=kind, actions=actions))
     return result
 
@@ -96,7 +106,8 @@ def discover(name, spec, current):
 def inventory():
     current = services()
     configured = endpoints(current)
-    rows, errors = [], []
+    rows = []
+    errors = [name for name in ("ollama", "strata") if current.get(name, {}).get("running") and name not in configured]
     for name, spec in configured.items():
         try:
             rows.extend(discover(name, spec, current))
@@ -126,6 +137,10 @@ def manage(action, identity, modelfile=None, quantize=None):
     spec, item = target(identity, action)
     model = item["model"]
     if action == "create":
+        if not modelfile:
+            filename = profiles().get(identity, {}).get("modelfile", "")
+            if re.fullmatch(r"Modelfile[.a-zA-Z0-9_-]*", filename):
+                modelfile = config() / "models" / filename
         if "container" not in spec or not modelfile:
             raise Error("Creation requires a Compose Ollama service and a Modelfile")
         create = """set -eu
