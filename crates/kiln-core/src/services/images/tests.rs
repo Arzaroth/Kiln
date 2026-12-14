@@ -83,7 +83,7 @@ async fn stable_tags_and_pagination() {
             )
         })
         .collect();
-    let plan = Catalog {
+    let mut plan = Catalog {
         source,
         manifest,
         current,
@@ -97,6 +97,16 @@ async fn stable_tags_and_pagination() {
     assert_eq!(offers["strata"].versions, ["0.2.29-cuda13"]);
     assert_eq!(offers["open-webui"].versions, ["v0.14.0"]);
     assert_eq!(offers["litellm"].problem.as_deref(), Some("registryFailed"));
+    assert!(!registry::newer("0.9.9", "1.0.0"));
+    assert!(registry::split("other", "ollama/ollama:0.1.0").is_none());
+    let old = "ollama/ollama:0.40.21";
+    let next = "ollama/ollama:0.40.22";
+    plan.source =
+        format!("services:\n  ollama:\n    image: {old}\n    environment:\n      OTHER: {old}\n");
+    assert!(replace_image(&mut plan, "ollama", old, next).is_err());
+    plan.source =
+        format!("services:\n  ollama:\n    image: &shared {old}\n  other:\n    image: *shared\n");
+    assert!(replace_image(&mut plan, "ollama", old, next).is_err());
     for image in [
         "other/ollama:0.1.2",
         "ollama/ollama:latest",

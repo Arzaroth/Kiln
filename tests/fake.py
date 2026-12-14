@@ -70,12 +70,21 @@ def image_command():
         assert len(args) == 4 and args[2] == "--quiet"
         if mode == "pull-failed":
             sys.exit(1)
+        if mode == "retag-during-pull":
+            (home / "pulled").touch()
+        if mode == "stopped-during-pull":
+            current["ollama"]["State"] = "exited"
+            containers.write_text(json.dumps(current))
         if mode == "replaced":
             current["ollama"]["ID"] = "e" * 12
             containers.write_text(json.dumps(current))
     elif args[0] == "image":
         assert args[1:4] == ["inspect", "--format", "{{.Id}}"]
-        print(digest("different" if mode == "retagged" else args[4]))
+        if mode == "bad-id":
+            print("invalid")
+        else:
+            changed = mode == "retagged" or ((home / "pulled").exists() and args[4].endswith("0.40.21"))
+            print(digest("different" if changed else args[4]))
     elif args[0] == "container":
         assert args[1:4] == ["inspect", "--format", "{{.Image}}"]
         print(digest(next(item["Image"] for item in current.values() if item["ID"] == args[4])))
@@ -87,6 +96,8 @@ def image_command():
         for item in current.values():
             if mode == "offline":
                 item["Image"] = "custom"
+            if mode == "stopped":
+                item["State"] = "exited"
             emit(item)
     else:
         assert args[7:-1] == ["up", "-d", "--no-deps", "--no-build", "--force-recreate", "--pull", "never"]

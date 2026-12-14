@@ -539,7 +539,17 @@ Item {
             click("versions")
             check(query("images").running && panel.updatingImage, "row checks when uncached")
             query("images").finish({daily:false,due:false,offers:{},skipped:{},rollbacks:{}})
+            const versionsPage = find(panel, o => "versions" in o && "rollback" in o)
+            find(versionsPage, b => b.clicked && b.tooltipText === "checkImages").clicked()
+            const currentImage = panel.current.image
+            query("images").finish({daily:false,due:false,offers:{ollama:{image:currentImage,
+                container:panel.current.identity,token:"a".repeat(64),versions:["0.42.0","0.41.2"]}},skipped:{},rollbacks:{}})
+            break
+        case 11:
+            click("0.41.2")
+            check(find(panel, o => "versions" in o && "rollback" in o).tag === "0.41.2", "version by mouse")
             click("‹ back")
+            check(!panel.updatingImage, "hide image versions")
             console.log("KILN_PASS")
             Qt.quit()
         }

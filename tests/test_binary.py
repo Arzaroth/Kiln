@@ -170,6 +170,7 @@ class Kiln(unittest.TestCase):
         self.assertEqual(self.compose.read_text(), self.original.replace("0.40.21", "0.41.0"))
         self.assertIsNotNone(self.services()["settings"])
         self.image_job(name="strata", tag="0.41.0-cuda13")
+        self.image_job("rollback", tag="0.40.19", error=True)
         self.image_job("rollback", tag="0.40.21", MODE="retagged", error=True)
         self.image_job("rollback", tag="0.40.21")
         self.image_job("rollback", "strata", "0.2.27-cuda13")
@@ -177,11 +178,25 @@ class Kiln(unittest.TestCase):
         self.assertFalse(json.loads(self.cli("images", "status"))["rollbacks"])
         self.assertEqual(self.calls.read_text().count("image pull"), 2)
 
+    def test_image_deployment_guards(self):
+        self.image_fixture()
+        for mode, message in [("bad-id", "Invalid image ID"), ("stopped", "Start the configured"),
+                              ("no-devices", "CDI"), ("retagged", "Container image changed"),
+                              ("retag-during-pull", "Previous image changed")]:
+            self.assertIn(message, self.image_job(MODE=mode, error=True))
+        self.assertNotIn("--force-recreate", self.calls.read_text())
+        self.assertEqual(self.compose.read_text(), self.original)
+
     def test_image_recovery(self):
         self.image_fixture()
         for mode in ["pull-failed", "drift", "replaced"]:
             self.image_job(MODE=mode, error=True)
             self.assertEqual(self.compose.read_text(), self.original)
+        self.assertNotIn("--force-recreate", self.calls.read_text())
+
+    def test_image_stopped_during_pull(self):
+        self.image_fixture()
+        self.assertIn("Deployment changed", self.image_job(MODE="stopped-during-pull", error=True))
         self.assertNotIn("--force-recreate", self.calls.read_text())
 
     def test_image_failed_health(self):
