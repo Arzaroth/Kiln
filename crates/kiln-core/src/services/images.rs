@@ -33,8 +33,15 @@ struct State {
 struct Rollback {
     previous: String,
     original_id: String,
+    pending: Option<Pending>,
     image: String,
     token: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Pending {
+    container: String,
+    target_id: String,
 }
 
 fn now() -> Result<u64> {
@@ -71,6 +78,10 @@ impl State {
 }
 
 fn review(plan: &Catalog, name: &str) -> Result<String> {
+    review_for(plan, name, plan.current.get(name).map(|s| s.id.as_str()))
+}
+
+fn review_for(plan: &Catalog, name: &str, container: Option<&str>) -> Result<String> {
     let digest = fingerprint(&plan.manifest, &plan.source, &plan.inputs)?;
     Ok(format!(
         "{:x}",
@@ -78,7 +89,7 @@ fn review(plan: &Catalog, name: &str) -> Result<String> {
             &plan.daemon,
             digest,
             name,
-            plan.current.get(name).map(|s| &s.id)
+            container
         ))?)
     ))
 }
@@ -190,6 +201,10 @@ fn replace_image(plan: &mut Catalog, name: &str, from: &str, to: &str) -> Result
         "Expected a unique literal image in compose.yaml"
     );
     let source = plan.source.replacen(from, to, 1);
+    ensure!(
+        source.matches(to).count() == 1,
+        "The new image reference would prevent rollback"
+    );
     before["services"][name]["image"] = json!(to);
     ensure!(
         stack::yaml(&source)? == before,
@@ -310,14 +325,14 @@ async fn recreate(
 ) -> Result<()> {
     let dir = config()?.join("stack");
     report(name, "startContainer");
-    let started = plan
+    let created = plan
         .daemon
         .docker
         .compose(
             &dir,
             &[
                 "up",
-                "-d",
+                "--no-start",
                 "--no-deps",
                 "--no-build",
                 "--force-recreate",
@@ -332,22 +347,68 @@ async fn recreate(
     plan.current = plan.daemon.docker.services().await?;
     if !rollback {
         if let Some(entry) = plan.current.get(name) {
-            if entry.image == to {
-                plan.check_container(name, target_id).await?;
-            } else {
-                ensure!(
-                    previous.is_some_and(|p| p.id == entry.id),
-                    "Unexpected replacement container"
-                );
-            }
+            ensure!(
+                entry.image == to || previous.is_some_and(|p| p.id == entry.id),
+                "Unexpected replacement container"
+            );
         }
-        state.rollbacks.get_mut(name).unwrap().token = review(&plan, name)?;
+        let undo = state.rollbacks.get_mut(name).unwrap();
+        undo.token = review(&plan, name)?;
+        undo.pending = None;
         state.save()?;
     }
-    started.context("Service recreation failed. Inspect Docker logs before recovery.")?;
+    created.context("Service recreation failed. Inspect Docker logs before recovery.")?;
     plan.check_container(name, target_id).await?;
-    health(&plan.daemon, name, Some(plan.current[name].id.clone())).await?;
+    let entry = &plan.current[name];
+    ensure!(
+        !entry.running && entry.image == to,
+        "Unexpected container state before start"
+    );
+    stack::output(
+        plan.daemon
+            .docker
+            .command()
+            .args(["container", "start", &entry.id]),
+        &[],
+        300,
+    )
+    .await
+    .context("Service start failed. Inspect Docker logs before recovery.")?;
+    health(&plan.daemon, name, Some(entry.id.clone())).await?;
     Ok(())
+}
+
+async fn recover_pending(
+    state: &mut State,
+    plan: &Catalog,
+    name: &str,
+    token: &str,
+) -> Result<String> {
+    let current = review(plan, name)?;
+    let Some(undo) = state.rollbacks.get_mut(name) else {
+        return Ok(token.into());
+    };
+    let Some(pending) = &undo.pending else {
+        return Ok(token.into());
+    };
+    ensure!(
+        undo.token == token && review_for(plan, name, Some(&pending.container))? == token,
+        "Deployment changed during recreation"
+    );
+    if let Some(entry) = plan.current.get(name) {
+        if entry.id == pending.container {
+            plan.check_container(name, &undo.original_id).await?;
+        } else {
+            ensure!(
+                entry.image == undo.image,
+                "Unexpected replacement container"
+            );
+            plan.check_container(name, &pending.target_id).await?;
+        }
+    }
+    undo.pending = None;
+    undo.token = current.clone();
+    Ok(current)
 }
 
 pub async fn apply(name: &str, tag: &str, token: &str, rollback: bool) -> Result<()> {
@@ -355,6 +416,13 @@ pub async fn apply(name: &str, tag: &str, token: &str, rollback: bool) -> Result
     let _lock = stack::install_lock()?;
     let mut state = State::read()?;
     let mut plan = snapshot().await?;
+    let recovered;
+    let token = if rollback {
+        recovered = recover_pending(&mut state, &plan, name, token).await?;
+        recovered.as_str()
+    } else {
+        token
+    };
     ensure!(
         token == review(&plan, name)?,
         "Deployment changed. Check for updates again."
@@ -423,6 +491,10 @@ pub async fn apply(name: &str, tag: &str, token: &str, rollback: bool) -> Result
                 Rollback {
                     previous: from,
                     original_id: previous_id,
+                    pending: Some(Pending {
+                        container: plan.current[name].id.clone(),
+                        target_id: target_id.clone(),
+                    }),
                     image: to.clone(),
                     token: review(&plan, name)?,
                 },

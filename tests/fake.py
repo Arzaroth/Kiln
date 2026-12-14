@@ -91,6 +91,13 @@ def image_command():
             print("invalid")
         else:
             print(digest("different") if mode == "retagged" else local[args[4]])
+    elif args[:2] == ["container", "start"]:
+        assert len(args) == 3
+        target = next(item for item in current.values() if item["ID"] == args[2])
+        assert target["State"] == "created"
+        target["State"] = "running"
+        target["Health"] = "unhealthy" if mode == "unhealthy" else "healthy"
+        containers.write_text(json.dumps(current))
     elif args[0] == "container":
         assert args[1:4] == ["inspect", "--format", "{{.Image}}"]
         print(next(item["ImageID"] for item in current.values() if item["ID"] == args[4]))
@@ -106,14 +113,14 @@ def image_command():
                 item["State"] = "exited"
             emit(item)
     else:
-        assert args[7:-1] == ["up", "-d", "--no-deps", "--no-build", "--force-recreate", "--pull", "never"]
+        assert args[7:-1] == ["up", "--no-start", "--no-deps", "--no-build", "--force-recreate", "--pull", "never"]
         name = args[-1]
         if mode == "start-failed":
             current.pop(name)
             containers.write_text(json.dumps(current))
             sys.exit(1)
         current[name] = dict(Service=name, ID=digest(versions[name])[-12:], Image=versions[name], ImageID=local[versions[name]],
-                             Health="unhealthy" if mode == "unhealthy" else "healthy", State="running")
+                             Health="", State="created")
         containers.write_text(json.dumps(current))
 
 
