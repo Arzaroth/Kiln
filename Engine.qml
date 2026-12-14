@@ -7,6 +7,7 @@ import "Models.js" as Models
 Item {
     id: root
     visible: false
+    property string version: ""
     property bool opened: false
     property bool sharing: false
     property string home: Quickshell.env("HOME")
@@ -53,6 +54,10 @@ Item {
         selectPage(pages[(index + direction + pages.length) % pages.length])
     }
 
+    FileView {
+        path: Qt.resolvedUrl("manifest.json")
+        onLoaded: root.version = JSON.parse(text()).version
+    }
     WatchedFile { id: agent; path: root.home + "/.config/omarchy/defaults/agent" }
     WatchedFile { id: selected; path: root.home + "/.config/omarchy/defaults/local-model" }
     FileView {

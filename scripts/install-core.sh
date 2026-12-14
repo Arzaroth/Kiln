@@ -16,6 +16,7 @@ mkdir -p "$base" "$(dirname "$bin")"
 stage=$(mktemp -d "$base/.install.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/core/kiln"
+cp "$root/manifest.json" "$stage/core/"
 cp -R "$root"/kiln/{*.py,templates} "$stage/core/kiln/"
 touch "$stage/core/.kiln-install"
 "$stage/core/kiln/cli.py" --help >/dev/null

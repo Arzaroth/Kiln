@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "arzaroth.local-models",
   "name": "Kiln",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Arzaroth",
   "license": "MIT",
   "description": "Set up coding models, open Pi and manage models shared over Tailscale.",

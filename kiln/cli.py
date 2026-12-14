@@ -6,7 +6,8 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 import yaml
 
@@ -15,6 +16,8 @@ from kiln import clients, config, runtime, stack
 
 def parser():
     main = argparse.ArgumentParser(prog="kiln", description="Manage local AI runtimes and coding sessions")
+    version = json.loads((ROOT / "manifest.json").read_text())["version"]
+    main.add_argument("--version", action="version", version=f"Kiln {version}")
     commands = main.add_subparsers(dest="command", required=True)
     commands.add_parser("init", help="prepare private Compose files without starting services")
     commands.add_parser("adopt", help="move a trusted Compose deployment into Kiln").add_argument("directory", type=Path)

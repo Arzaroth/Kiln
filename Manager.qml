@@ -139,10 +139,24 @@ PanelKeyCatcher {
             Column {
                 Layout.fillWidth: true
                 spacing: Style.space(4)
-                Label {
-                    text: root.labels.t("title")
-                    font.pixelSize: Style.font.heading
-                    font.bold: true
+                RowLayout {
+                    width: parent.width
+                    spacing: Style.space(10)
+                    Label {
+                        Layout.maximumWidth: parent.width - release.implicitWidth - parent.spacing
+                        Layout.alignment: Qt.AlignBaseline
+                        text: root.labels.t("title")
+                        font.pixelSize: Style.font.heading
+                        font.bold: true
+                    }
+                    Label {
+                        id: release
+                        Layout.alignment: Qt.AlignBaseline
+                        text: root.backend.version ? "v" + root.backend.version : ""
+                        color: root.muted
+                        font.pixelSize: Style.font.bodySmall
+                    }
+                    Item { Layout.fillWidth: true }
                 }
                 Label {
                     width: parent.width
