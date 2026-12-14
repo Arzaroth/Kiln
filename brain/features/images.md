@@ -18,7 +18,7 @@ Back up persistent data before updating. During a restart, other clients can see
 
 1. Select the version and choose **Update image**. Check the service and tag in the confirmation.
 2. Kiln pulls that image before editing the Compose file. It checks the local daemon, service identity, image ID, routes, credentials and configuration again. A failed pull leaves the running service alone.
-3. Kiln replaces only the selected image reference, recreates that service without dependencies and reports Docker health. **Running** means Docker reports no health check. Test a real request before relying on the service.
+3. Kiln replaces only the selected image reference, creates the replacement without starting it and verifies its local image ID. It starts only that container by ID and reports Docker health. **Running** means Docker reports no health check. Test a real request before relying on the service.
 4. If startup fails, inspect the service logs and select **Roll back** to restore the previous local image. The action also appears after a successful update and can recover a container missing after a failed recreation. Rollback asks for confirmation and restarts the service. It cannot reverse a database migration. Restore a compatible backup when required.
 
 Keep the previous image locally until validation is complete. Kiln saves one rollback target per service in `~/.config/kiln/image-updates.json`, along with check results and preferences. Removing or retagging the image, editing configuration outside Kiln or replacing a container can invalidate the saved target. Review the current deployment before making manual repairs. A rollback that restores the Compose tag but fails to start the service leaves that tag in place for recovery.
@@ -35,7 +35,9 @@ kiln images status
 kiln images rollback SERVICE PREVIOUS_TAG --token ROLLBACK_TOKEN --apply
 ```
 
-For rollback use the tag from `rollbacks.SERVICE.previous` and the separate `rollbacks.SERVICE.token`. Run `kiln images daily` to opt in to widget checks or `kiln images manual` to disable them. Neither command installs a background service.
+For rollback, read `rollbacks.SERVICE.previous` and use only the part after the last colon. For example, `ollama/ollama:0.40.21` gives `0.40.21`. Use the separate `rollbacks.SERVICE.token` from the same result. If Docker temporarily stopped answering during recreation, retry rollback after restoring access. Kiln checks the deployment and any replacement image before it proceeds.
+
+Run `kiln images daily` to opt in to widget checks or `kiln images manual` to disable them. Neither command installs a background service.
 
 ## Sources
 
