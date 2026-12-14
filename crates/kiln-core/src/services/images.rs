@@ -317,7 +317,7 @@ async fn target(
 
 async fn recreate(
     mut plan: Catalog,
-    mut state: State,
+    state: &mut State,
     name: &str,
     rollback: bool,
     to: &str,
@@ -415,10 +415,20 @@ pub async fn apply(name: &str, tag: &str, token: &str, rollback: bool) -> Result
     ensure!(stack::SERVICES.contains(&name), "Select a service");
     let _lock = stack::install_lock()?;
     let mut state = State::read()?;
+    apply_one(&mut state, name, tag, token, rollback).await
+}
+
+async fn apply_one(
+    state: &mut State,
+    name: &str,
+    tag: &str,
+    token: &str,
+    rollback: bool,
+) -> Result<()> {
     let mut plan = snapshot().await?;
     let recovered;
     let token = if rollback {
-        recovered = recover_pending(&mut state, &plan, name, token).await?;
+        recovered = recover_pending(state, &plan, name, token).await?;
         recovered.as_str()
     } else {
         token
@@ -427,7 +437,7 @@ pub async fn apply(name: &str, tag: &str, token: &str, rollback: bool) -> Result
         token == review(&plan, name)?,
         "Deployment changed. Check for updates again."
     );
-    let (from, to, previous_id) = target(&plan, &state, name, tag, token, rollback).await?;
+    let (from, to, previous_id) = target(&plan, state, name, tag, token, rollback).await?;
     let dir = config()?.join("stack");
     let path = dir.join("compose.yaml");
     let original = plan.source.clone();
