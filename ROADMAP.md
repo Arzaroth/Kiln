@@ -1,6 +1,6 @@
 # Kiln roadmap
 
-Kiln makes the local coding model operations available in Omarchy accessible from a single bar panel. The engine remains part of the OS.
+Kiln manages existing model servers and native Omarchy recipes. See the [glossary](brain/glossary.md) and [decisions](brain/decisions.md) for boundaries.
 
 ## M0 - Foundation
 
@@ -15,7 +15,15 @@ Kiln makes the local coding model operations available in Omarchy accessible fro
 - [x] Discover tailnet peers and offer sharing and pairing.
 - [x] Support keyboard navigation and English and French labels.
 
-## M2 - First release
+## M2 - Independent runtime management
+
+- [x] Adopt an existing Compose project in place and preserve its service identities.
+- [x] Support a standalone CLI, optional desktop and private deployment templates.
+- [x] List Ollama, Strata and loopback providers. Manage Ollama weights and service lifecycles.
+- [x] Show GPU contention, model budgets and routing fallbacks.
+- [x] Launch OpenCode, Pi and Open WebUI.
+
+## M3 - First release
 
 - [ ] Verify on a dedicated Omarchy desktop with an existing model and a consenting peer.
 - [ ] Publish the first archive and verify a release install in a clean profile.

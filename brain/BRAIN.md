@@ -11,6 +11,8 @@
 
 | Question | Answer |
 | --- | --- |
+| How do I adopt or deploy a stack? | [Deployment](architecture/deployment.md) |
+| How do I open OpenCode, manage weights or pause the GPU? | [Runtimes](features/runtimes.md) |
 | Which component starts commands? | [Runtime](architecture/overview.md) |
 | Why is a model missing or Start unavailable? | [Models](features/models.md) |
 | Which identity is sent to Pair or Pi? | [Sharing](features/sharing.md) |

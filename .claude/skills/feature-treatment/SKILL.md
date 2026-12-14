@@ -11,6 +11,7 @@ Identify the branch with `wt list` and work in its existing checkout. Fetch orig
 
 Read [project invariants](../../../CLAUDE.md) and inspect the whole diff. Review these failure modes independently.
 
+- Check deployment identity, secret handling, provider isolation, GPU transitions and rollback. Exercise clients against a temporary local HTTP server.
 - Check native command flags against the target Omarchy version. Look for writes bypassing the engine.
 - Check recipe, DNS and host validation, argument boundaries, plain text labels and separation of local and remote operations.
 - Exercise stale selections, changed hosts, cancellation, concurrent clicks and failures. Check that removal still requires confirmation and defaults to Cancel.
@@ -26,6 +27,7 @@ Verify each finding. Commit confirmed fixes as new layers. Use the `brain` skill
 ```bash
 git diff --check origin/master...HEAD
 shellcheck scripts/*.sh tests/*.sh tests/qml/*.sh
+python3 -m unittest discover -s tests
 node --test tests/*.mjs
 tests/qml/run.sh
 scripts/coverage.sh --check

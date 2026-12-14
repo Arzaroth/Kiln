@@ -12,6 +12,14 @@ Omarchy owns lifecycle and networking. An independent panel can use the same com
 
 QML and its JavaScript helper load directly from the repository. This supports native plugin installation and a small, reproducible release archive without a runtime build step.
 
+## 0004 - Keep deployment state independent of the bar
+
+The Python CLI works without a graphical shell. The bar is one client. Retain the adopted Compose project name so its volumes, network and service labels survive. A private profile can change display names and estimated budgets without publishing workload data.
+
+## 0005 - Keep coding sessions separate from routing
+
+An alias may have remote fallbacks. The session bridge connects to one chosen runtime for the lifetime of the client. Open WebUI and other existing applications retain their routing policy.
+
 ## Sources
 
 [Plugin identity](../manifest.json), [command boundary](../Models.js), [archive](../scripts/package.sh)

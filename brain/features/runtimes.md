@@ -1,0 +1,49 @@
+# Runtime operations
+
+Use `kiln list` for services and model IDs. Installed weights, a healthy container and a loaded model are separate states. Strata can remain healthy with the model idle. Its status command supplies the model ID, context and resident state. Ollama supplies the tags, quantization, disk size and [resident model data](https://docs.ollama.com/api/ps).
+
+## Models and GPU
+
+| Operation | Command |
+| --- | --- |
+| Download or refresh a tag | `kiln pull ollama/NAME:TAG` |
+| Build a custom model | `kiln create ollama/NAME:TAG PATH` |
+| Quantize suitable source weights | `kiln create ollama/NAME:TAG PATH --quantize q4_0` |
+| Preload for ten minutes | `kiln load ollama/NAME:TAG` |
+| Release memory | `kiln unload ollama/NAME:TAG` |
+| Delete a tag | `kiln remove ollama/NAME:TAG --yes` |
+| Start or stop one existing container | `kiln start SERVICE` or `kiln stop SERVICE` |
+| Stop the competing container and start the target | `kiln switch ollama` or `kiln switch strata` |
+| Pause running GPU services and restore those same containers | `kiln gaming on` then `kiln gaming off` |
+
+Service changes affect every client. Stopping Ollama can trigger a router's cloud fallback. No global gaming hooks are installed. GPU budgets are estimates, and idle unloading remains under the runtime's control. Switching is explicit. It does not stop unrelated applications. A failed start command attempts to restore the previous service.
+
+For Compose Ollama, put deployment Modelfiles under `~/.config/kiln/models`. Keep experimental prompts and benchmarks in a separate workspace. Use an installed base tag as FROM, since paths inside a Modelfile refer to files inside the container. Store optional metadata in `~/.config/kiln/profiles.json`.
+
+```json
+{
+  "ollama/example:latest": {
+    "label": "Example",
+    "modelfile": "Modelfile.example",
+    "context": 8192,
+    "vram_gib": 7.5,
+    "ram_gib": 2
+  }
+}
+```
+
+A profile supplies defaults for display and client context. A reported live context takes precedence. Omit PATH from `kiln create` to select the profile's Modelfile. The operation can replace an existing tag.
+
+## Clients
+
+OpenCode runs standalone with a temporary [custom provider](https://opencode.ai/docs/providers/). Pi receives a temporary extension. For both, a per-session loopback bridge accepts only authenticated chat completions for the selected model. The real base URL and provider credential stay out of agent configuration. The bridge closes with the client. Runtime support for tools, context size and streaming varies. An application's optional plugins and other integrations have their own network behavior.
+
+The adopted Compose stack uses its LiteLLM container as the Python execution environment on the private network. The helper connects directly to Ollama or Strata using the internal service names. Requests bypass the alias router. Keep LiteLLM running for that network access. Strata credentials must be available as STRATA_API_KEY there. Open WebUI continues to use its configured router.
+
+Loopback sources use endpoints.json as shown in the [README](../../README.md#connect-runtimes). Supported kinds are ollama, lmstudio, llama.cpp and openai. An optional key_env names an environment variable. Use a port serving /v1/models and /v1/chat/completions for compatible servers. Only Ollama uses the additional management API. The operator owns endpoint trust and any upstream routing. Conventional remote Ollama tags are filtered.
+
+For native recipes use `kiln opencode omarchy/RECIPE` or `kiln pi omarchy/RECIPE`. Omarchy supplies the provider overlay and retains ownership of setup and pairing.
+
+## Sources
+
+[Runtime inventory](../../kiln/runtime.py), [transport](../../kiln/wire.py), [client sessions](../../kiln/clients.py), [client tests](../../tests/test_clients.py), [model rows](../../Models.js)

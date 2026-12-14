@@ -1,27 +1,29 @@
 <img src="icon.svg" width="88" alt="">
 
-# Kiln for Omarchy
+# Kiln
 
-**Status** · Installable from source on Omarchy 4.6. The release installer needs a published tag.
+Manage local AI runtimes from a Linux terminal or the Omarchy bar.
+Inspect loaded models, open OpenCode or Pi, manage Ollama weights and
+control a Docker Compose deployment without changing your agent defaults.
 
-A bar panel for managing coding models on Omarchy 4.6. Use it to find a model
-that fits this computer, watch its download, open Pi, or connect to a model
-shared by another machine. It works with the built-in Agents widget disabled.
-The panel uses Omarchy's own catalog, model engine and default agent.
+**Status** · Installable from source. The release installer needs a published tag.
 
 ## Install
 
-Review the source first. A bar plugin runs inside your desktop shell. Install
-directly from Git with Omarchy's own plugin manager.
+The core needs Python 3.11 or newer and PyYAML. Docker with Compose v2 is
+needed for managed containers. The optional bar widget needs Omarchy 4.6.
+Review the source before installation. Run one of these from the checkout.
 
 ```bash
-omarchy plugin add https://github.com/Arzaroth/Kiln.git --enable
+scripts/install-core.sh    # CLI only
+scripts/install.sh         # CLI and Omarchy widget
 ```
 
-Update this installation with `omarchy plugin update arzaroth.local-models`.
-If you already have a source checkout, `scripts/install.sh` copies just the
-runtime and licence. Run it again to upgrade that copy. Pick one installation
-method per machine.
+The installer puts the command in `~/.local/bin`. Run the same script to
+upgrade. The CLI works independently of the desktop. To manage the widget
+with Git instead, install the CLI separately and use
+`omarchy plugin add https://github.com/Arzaroth/Kiln.git --enable`.
+Use `omarchy plugin update arzaroth.local-models` for that widget.
 
 Once a [release](https://github.com/Arzaroth/Kiln/releases) is available,
 download and review the installer, then run it with `--release` for the
@@ -40,7 +42,53 @@ Click the memory chip on the bar or run
 `omarchy-shell arzaroth.local-models toggle`. The interface follows the
 shell language, with English and French translations.
 
-## This computer
+## Start here
+
+```bash
+kiln list
+kiln list --json
+kiln routes
+kiln opencode strata/qwen3.8-flash-next-iq2_xs
+kiln pi ollama/example:latest
+kiln webui
+```
+
+Use a runtime/model ID printed by `kiln list`. Launching a client can
+load weights on the first request. The list reads metadata only.
+OpenCode and Pi use a temporary provider scoped to the selected model.
+Open WebUI uses your deployment's configured routes, including any external
+providers and fallbacks. Check `kiln routes` before sending private data.
+
+- **Models** shows installed Ollama models, the Strata model and configured
+  loopback endpoints. Choose OpenCode or Pi, or load, unload or remove an
+  Ollama model. Disk sizes can include layers shared by multiple tags.
+- **Services** shows service versions, health, start and stop controls, the
+  WebUI launcher and any aliases with configured LiteLLM fallbacks.
+- **Omarchy** shows the native catalog. **Tailnet** manages native shares.
+  Without a deployment or endpoints, the widget shows just the native views.
+
+### Connect runtimes
+
+Read the [deployment guide](brain/architecture/deployment.md) before
+choosing a setup. `kiln adopt DIRECTORY` moves the configuration of an
+existing compatible Compose project to `~/.config/kiln/stack` and leaves
+compatibility links. `kiln init` writes a new private configuration.
+Neither command starts a service. You can also use loopback endpoints
+without Compose by creating `~/.config/kiln/endpoints.json`.
+
+```json
+{
+  "studio": {"kind": "lmstudio", "port": 1234},
+  "cpp": {"kind": "llama.cpp", "port": 8081, "context": 8192},
+  "local": {"kind": "ollama", "port": 11434}
+}
+```
+
+Use only trusted endpoints. A local port can itself proxy remote models.
+The [runtime guide](brain/features/runtimes.md) covers custom models,
+GPU sharing, clients and limitations.
+
+## Omarchy catalog
 
 Select a row to see its recipe ID and available actions. Installed models
 come first, followed by compatible coding models. **Recommended** comes
@@ -94,7 +142,7 @@ use `omarchy models forget HOST`.
 | Up / Down or k / j | Select a model |
 | Left / Right or h / l | Select an action |
 | Enter or Space | Invoke the selected action |
-| Tab | Switch between this computer and the tailnet |
+| Tab / Shift+Tab | Next / previous tab |
 | r | Refresh the current view |
 | Delete or x | Request removal |
 | Esc | Cancel a confirmation or close the panel |
@@ -114,11 +162,13 @@ omarchy plugin disable arzaroth.local-models
 omarchy plugin remove arzaroth.local-models
 ```
 
-Removing the widget leaves models, defaults, downloads and shares in place.
+Removing the widget leaves the CLI, configuration, containers, models,
+defaults, downloads and shares in place. Keep the private deployment
+directory while the original project uses its compatibility links.
 
 ## Development
 
-Use Node 22, Ruby 3.4, Python 3, Qt 6 Declarative, jq and ShellCheck.
+Use Node 22, Ruby 3.4, Python 3.11+, Qt 6 Declarative, jq and ShellCheck.
 Keep the virtual environment outside the plugin directory because Omarchy
 rejects symlinks in plugins.
 
@@ -126,13 +176,15 @@ rejects symlinks in plugins.
 python3 -m venv /tmp/kiln-venv
 source /tmp/kiln-venv/bin/activate
 pip install --require-hashes -r tests/requirements.txt
+pip install coverage==7.18.0 PyYAML==6.0.4
 gem install --no-document bashcov -v 4.0.3
 shellcheck scripts/*.sh tests/*.sh tests/qml/*.sh
+python3 -m unittest discover -s tests
 tests/qml/run.sh
 scripts/coverage.sh --check
 ```
 
-The 98% floor includes the Qt panel, model logic and distribution scripts.
+The 98% floor includes Python, the Qt panel, model logic and distribution scripts.
 See [testing](brain/architecture/testing.md) for individual suites and reports.
 
 
@@ -148,6 +200,6 @@ target without contacting a model or a peer.
 Kiln is an independent implementation for the Omarchy shell. Development
 involved reading Omarchy's Agents widget, Local Models service and native
 commands. The widget uses the shell's shared controls and delegates model
-operations to Omarchy. Kiln ships its own UI, command adapter and tests.
+operations for native recipes to Omarchy. Kiln ships its own UI, command adapter and tests.
 
 [MIT](LICENSE) · [Source](https://git.arzaroth.com/Arzaroth/Kiln) · [GitHub mirror](https://github.com/Arzaroth/Kiln)
