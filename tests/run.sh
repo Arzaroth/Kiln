@@ -27,7 +27,19 @@ MOCK
 mkdir -p "$work/home/.local/bin"
 cat > "$work/home/.local/bin/kiln" <<'MOCK'
 #!/bin/bash
-if [[ $* != "list --json" ]]; then
+if [[ $1 == catalog ]]; then
+    case "$2" in
+        engines) echo '["ollama"]' ;;
+        search) echo '["demo"]' ;;
+        variants) echo '["4b"]' ;;
+        preview) echo '{"model":"demo:4b","free":{"ram":10,"disk":30,"gpu":5},"need":4,"cache":1,"disk":3,"verdict":"gpuFit","token":"preview"}' ;;
+        install)
+            [[ $4 == *'"token":"preview"'* ]] || exit 1
+            echo '{"stage":"pulling","completed":5,"total":10}'
+            exec /usr/bin/sleep 10 ;;
+        *) exit 1 ;;
+    esac
+elif [[ $* != "list --json" ]]; then
     echo "$*" >> "$HOME/actions"
     exit 1
 elif [[ -f $HOME/actions ]]; then

@@ -23,6 +23,8 @@ ShellRoot {
 
         onTriggered: {
             if (engine.loading || engine.pending) return
+            const add = panel.children.find(child => "engines" in child)
+            if (stage !== 10 && add.busy) return
             switch (stage) {
             case 0:
                 check(engine.version === Quickshell.env("EXPECTED_VERSION"), "manifest version")
@@ -75,6 +77,35 @@ ShellRoot {
                 check(engine.confirmation.action === "stopService" && !engine.pending, "service confirmation")
                 engine.opened = false
                 check(!engine.confirmation && engine.modelsPage, "reset on close")
+                engine.opened = true
+                panel.openCatalog()
+                break
+            case 5:
+                check(add.runtime === "ollama", "runtime choice")
+                add.query("search")
+                break
+            case 6:
+                check(add.results[0] === "demo", "catalog result")
+                add.pick(add.results[0])
+                break
+            case 7:
+                check(add.results[0] === "4b", "variant")
+                add.pick(add.results[0])
+                break
+            case 8:
+                check(add.review.model === "demo:4b", "model preview")
+                add.confirming = true
+                break
+            case 9:
+                add.apply()
+                break
+            case 10:
+                if (!add.progress) return
+                check(add.fraction === 0.5, "streamed download progress")
+                add.cancel()
+                break
+            case 11:
+                check(add.page === "failed" && add.failure, "canceled process")
                 console.log("MANAGER_PASS")
                 Qt.quit()
             }
