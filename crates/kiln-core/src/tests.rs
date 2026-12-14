@@ -112,3 +112,26 @@ fn edits() {
         assert!(reconfigure::route(text, "x", "strata", "model").is_err())
     }
 }
+
+#[test]
+fn gguf_uses_explicit_attention_widths_and_ignores_truncated_fields() {
+    use std::io::{Seek, Write};
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(b"GGUF").unwrap();
+    for (field, value) in [
+        ("block_count", 32u32),
+        ("attention.head_count_kv", 8),
+        ("attention.key_length", 128),
+        ("attention.value_length", 64),
+    ] {
+        write!(file, "llama.{field}\x04\0\0\0").unwrap();
+        file.write_all(&value.to_le_bytes()).unwrap();
+    }
+    file.write_all(b"llama.context_length\x04\0\0\0\xff")
+        .unwrap();
+    file.rewind().unwrap();
+    assert_eq!(
+        fit::gguf(&mut file).unwrap(),
+        json!({"kv":98304.0,"limit":0})
+    );
+}

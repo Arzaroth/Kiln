@@ -236,6 +236,17 @@ class Kiln(unittest.TestCase):
         self.assertIn("WebUI setup", self.catalog("install", data, MODE="env", error=True))
         self.assertNotIn("--force-recreate", self.calls.read_text())
 
+    def test_reject_invalid_imports_before_install(self):
+        self.cli("init")
+        self.assertIn("absolute file path", self.catalog("preview", LOCAL, error=True))
+        path = self.home / "demo.gguf"
+        request = dict(LOCAL, source="file")
+        path.write_text("# base\n\nFROM demo\nFROM other")
+        self.assertIn("one installed FROM", self.catalog("preview", request, error=True))
+        path.write_bytes(b"x" * (1048576 + 1))
+        self.assertIn("under 1 MiB", self.catalog("preview", request, error=True))
+        self.assertNotIn("ollama create", self.calls.read_text())
+
     def test_import(self):
         self.cli("init")
         file = self.home / "demo.gguf"
