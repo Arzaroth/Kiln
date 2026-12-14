@@ -30,7 +30,7 @@ Item {
     property string target: ""
     property var confirmation: null
     readonly property bool loading: deployment.running || listing.running || snapshot.running || (sharing && survey.running)
-    readonly property bool sampling: deployment.running || snapshot.running || usage.running
+    readonly property bool sampling: deployment.running || snapshot.running || usage.running || listing.running
     readonly property var modelMemory: Models.modelMemory(stack, status, memory, recipes)
     readonly property string problem: failure || (sharing ? survey.problem
         : deployment.problem || (servicesPage || modelsPage ? "" : snapshot.problem || listing.problem || usage.problem))
@@ -117,9 +117,12 @@ Item {
         kind: "status"
         onReceived: function(value) {
             root.status = value
-            if (value && Object.keys(value.models).some(id => value.models[id].unit === "active"))
+            const active = value ? Object.values(value.models).filter(m => m.unit === "active" && m.kind === "text") : []
+            if (active.length) {
+                if (!root.opened && !listing.running && active.some(m =>
+                    !Models.memoryKind(m, root.recipes.find(r => r.id === m.recipe)))) listing.read()
                 usage.read()
-            else root.memory = ({})
+            } else root.memory = ({})
         }
     }
     Query {
