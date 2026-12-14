@@ -1,0 +1,40 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+  publish:
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check the tag and extract release notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(jq -er .version manifest.json)
+          [[ $TAG == "v$version" ]]
+          awk -v v="[$version]" '/^## / {active=($2==v); next} active' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md
+      - name: Build and verify the archive
+        run: |
+          scripts/package.sh
+          (cd dist && sha256sum -c SHA256SUMS)
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Kiln ${TAG#v}" --notes-file notes.md dist/*.tar.gz dist/SHA256SUMS
