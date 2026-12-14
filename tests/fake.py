@@ -84,10 +84,16 @@ elif cmd == "docker":
         else:
             if mode == "no-devices":
                 sys.exit(1)
+            devices = [] if mode == "cpu" else [{"ID": "nvidia.com/gpu=all"}]
             if mode == "malformed":
-                emit([{}])
+                devices = [{}]
+            if args[-1] == "{{json .}}":
+                info = {"ID": "other" if mode == "daemon" else "test"}
+                if mode != "legacy":
+                    info["DiscoveredDevices"] = devices
+                emit(info)
             else:
-                emit([] if mode == "cpu" else [{"ID": "nvidia.com/gpu=all"}])
+                emit(devices)
     elif args[0] in ("container", "network", "volume"):
         assert "label=com.docker.compose.project=kiln" in args
         if mode == "collision" and args[0] == "volume":
