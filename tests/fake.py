@@ -101,6 +101,16 @@ elif cmd == "docker":
             sys.exit(1)
     elif args[0] == "start" and args[1] == ids["strata"] and mode == "fail":
         sys.exit(1)
+    elif args[0] == "top":
+        assert args == ["top", ids["strata"], "-eo", "pid,rss,comm"]
+        print("PID RSS COMMAND\n10 9000 python3\n11 1024 strata-vision\n12 2048 strata\n13 512 strata-split-2-\n")
+    elif "--query-compute-apps=pid,used_gpu_memory" in args:
+        assert args[1] == ids["strata"]
+        if mode == "cpu":
+            sys.exit(1)
+        print("10, 500\n12, 72\n12, 8\n11, 24\n999, 177")
+        if mode == "unsupported":
+            print("13, [N/A]")
     elif "status" in args:
         emit(dict(snapshot=dict(model=dict(id="demo-q", loaded=mode != "idle", context=8192))))
     elif "nvidia-smi" in args:
@@ -142,7 +152,7 @@ elif cmd == "docker":
             print("x" * (2 << 20))
             sys.exit()
         if path == "/api/ps":
-            emit(dict(models=[dict(name="demo:latest", size_vram=1024, context_length=8192)]))
+            emit(dict(models=[dict(name="demo:latest", size=512 if mode == "unsupported" else 4096, size_vram=1024, context_length=8192)]))
         elif path == "/api/tags":
             emit(dict(models=[dict(name="demo:latest", size=2**31), dict(name="idle:2"),
                               dict(name="skip:cloud"), dict(name="remote", remote_host="remote")]))

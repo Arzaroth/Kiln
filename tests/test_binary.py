@@ -109,6 +109,25 @@ class Kiln(unittest.TestCase):
             "router_settings": {"fallbacks": [{"demo": ["remote"]}]}}))
         self.assertEqual(json.loads(self.cli("routes")), [dict(name="demo", model=None, fallbacks=["remote"])])
 
+    def test_live_memory(self):
+        self.cli("init")
+
+        def inventory(mode):
+            return json.loads(self.cli("list", "--json", MODE=mode))["models"]
+
+        ollama, idle, strata = inventory("idle")
+        self.assertEqual((ollama["ram"], ollama["vram"]), (3072, 1024))
+        self.assertIsNone(idle["ram"])
+        self.assertIsNone(strata.get("ram"))
+        self.assertNotIn("docker top", self.calls.read_text())
+        strata = inventory("")[2]
+        self.assertEqual(strata["ram"], 3584 * 1024)
+        self.assertEqual(strata["vram"], 104 * 1024**2)
+        self.assertIsNone(inventory("cpu")[2].get("vram"))
+        ollama, _, strata = inventory("unsupported")
+        self.assertIsNone(ollama["ram"])
+        self.assertIsNone(strata.get("vram"))
+
     def test_models(self):
         self.cli("init")
         preset = {"ollama/idle:2": dict(label="Mine", modelfile="Modelfile.demo", context=4096)}
