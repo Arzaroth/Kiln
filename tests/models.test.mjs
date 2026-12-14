@@ -227,7 +227,7 @@ test("bar memory totals count live local allocations once per endpoint", () => {
     const items = [row("one"), row("alias"), row("two", {port: 11435, vram: 0}), row("idle", {loaded: false, port: 1})]
     assert.deepEqual(readings(items), {ram: 2, vram: 2, partial: false})
     assert.deepEqual(readings([]), {ram: null, vram: null, partial: false})
-    const native = {a: {...local, recipe: "a"}, b: {...local, recipe: "b", memory_kind: "vram"},
+    const native = {a: {...local, recipe: "a", memory_kind: "ram"}, b: {...local, recipe: "b", memory_kind: "vram"},
         c: {...local, recipe: "c", unit: "inactive"}, d: {...local, recipe: "d", kind: "image"}}
     assert.deepEqual(readings(items, native, {a: 4, b: 3, c: 100, d: 200}),
         {ram: 6, vram: 5, partial: true})

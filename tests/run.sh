@@ -18,7 +18,7 @@ cat > "$work/bin/omarchy-models" <<'MOCK'
 #!/bin/bash
 case "$*" in
     "list --json") echo '[{"id":"beta","kind":"text","available":true,"best":true}]' ;;
-    "status --json") echo '{"models":{"alpha":{"recipe":"alpha","kind":"text","unit":"active","sub_state":"running"}}}' ;;
+    "status --json") echo '{"models":{"alpha":{"recipe":"alpha","memory_kind":"ram","kind":"text","unit":"active","sub_state":"running"}}}' ;;
     "memory --json") echo '{"alpha":12.3}' ;;
     "network --json") echo '{"can_share":true,"models":{"box/alpha":{"id":"box/alpha","recipe":"alpha","host":"box","dns":"box.example","kind":"text","unit":"active"}}}' ;;
     *) printf '%s\n' "$*" >> "$HOME/actions"; echo "mock refusal" >&2; exit 1 ;;

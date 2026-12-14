@@ -47,7 +47,7 @@ Item {
         const query = kind => find(engine, o => o.kind === kind)
         const job = find(engine, o => "lastLine" in o)
         const progress = find(engine, o => o.watchChanges === true)
-        const alpha = {recipe: "alpha", kind: "text", unit: "active", ctx: 8192, decode_tok_s: 9,
+        const alpha = {recipe: "alpha", memory_kind: "ram", kind: "text", unit: "active", ctx: 8192, decode_tok_s: 9,
             update: {download_bytes: 4096}}
         const status = {vram_free_gib: 8, models: {alpha: alpha}}
         const recipes = [{id: "beta", kind: "text", available: true, download_gib: 3,
