@@ -8,7 +8,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "Models.js" as Models
 
-FocusScope {
+Item {
     id: root
     required property Engine backend
     required property Commons.Translations labels
