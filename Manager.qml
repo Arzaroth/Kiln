@@ -28,12 +28,13 @@ PanelKeyCatcher {
     readonly property var choice: backend.confirmation
     property bool adding: false
     property bool addingService: false
-    implicitHeight: addingService ? setup.implicitHeight : adding ? add.implicitHeight : Math.max(Style.space(310), layout.implicitHeight)
-    blocked: !!choice || adding || addingService
-    Keys.onEscapePressed: addingService ? setup.back() : adding ? add.back() : dismiss()
+    property bool updatingImage: false
+    implicitHeight: updatingImage ? images.implicitHeight : addingService ? setup.implicitHeight : adding ? add.implicitHeight : Math.max(Style.space(310), layout.implicitHeight)
+    blocked: !!choice || adding || addingService || updatingImage
+    Keys.onEscapePressed: updatingImage ? images.back() : addingService ? setup.back() : adding ? add.back() : dismiss()
     Connections {
         target: root.backend
-        function onOpenedChanged() { add.confirming = false; setup.confirmation = null }
+        function onOpenedChanged() { add.confirming = false; setup.confirmation = null; images.confirmation = null }
     }
 
     onOptionsChanged: cursor = 0
@@ -49,15 +50,29 @@ PanelKeyCatcher {
             cursor = (cursor + dx + actions.length) % actions.length
         }
     }
-    onActivateRequested: if (current && actions[cursor]) backend.request(current.id, actions[cursor])
+    onActivateRequested: {
+        if (actions[cursor] === "images") openImages(current)
+        else if (current && actions[cursor]) backend.request(current.id, actions[cursor])
+    }
     onDeleteRequested: if (current) backend.request(current.id, "remove")
     onCloseRequested: dismiss()
     onTabRequested: direction => backend.nextPage(direction)
     onTextKey: function(text) {
         if (text === "r") reload()
+        if (text === "i" && backend.servicesPage && backend.images) backend.checkImages()
+        if (text === "d" && backend.servicesPage && backend.images)
+            backend.imagePreference(backend.images.daily ? "manual" : "daily")
         if (text === "u") backend.checkRelease()
         if (text === "+" && backend.stack && !backend.pending) openCatalog()
         if (text === "s" && backend.hasCli && !backend.pending) openServices()
+    }
+
+    function openImages(row) {
+        if (!row || backend.pending) return
+        selection = row.id
+        updatingImage = true
+        images.start(row.service)
+        images.forceActiveFocus()
     }
 
     function openServices() {
@@ -83,7 +98,7 @@ PanelKeyCatcher {
     }
 
     function inlineAction(action) {
-        return action === "load" || action === "unload"
+        return action === "load" || action === "unload" || action === "images"
     }
 
     function facts(row) {
@@ -163,7 +178,7 @@ PanelKeyCatcher {
 
     ColumnLayout {
         id: layout
-        visible: !root.adding && !root.addingService
+        visible: !root.adding && !root.addingService && !root.updatingImage
         anchors.fill: parent
         spacing: Style.space(10)
 
@@ -295,6 +310,23 @@ PanelKeyCatcher {
             }
         }
 
+        RowLayout {
+            visible: root.backend.servicesPage && !!root.backend.images
+            Layout.fillWidth: true
+            enabled: !root.backend.imageChecking && !root.backend.pending
+            Action {
+                Layout.fillWidth: true
+                text: root.labels.t(root.backend.imageChecking ? "checkingImages" : "checkImages")
+                onClicked: root.backend.checkImages()
+            }
+            Action {
+                selected: !!root.backend.images && root.backend.images.daily
+                text: root.labels.t("daily")
+                tooltipText: root.labels.t("schedule")
+                onClicked: root.backend.imagePreference(selected ? "manual" : "daily")
+            }
+        }
+
         ListView {
             id: models
             Layout.fillWidth: true
@@ -344,12 +376,16 @@ PanelKeyCatcher {
                     visible: !!action
                     enabled: !root.backend.pending
                     selected: tile.chosen && root.actions[root.cursor] === action
-                    iconText: action === "load" ? "" : ""
-                    tooltipText: action === "load" ? root.labels.t("load") : root.labels.t("unload")
-                    foreground: action === "load" ? root.accent : root.ink
+                    readonly property bool imageAction: action === "images"
+                    readonly property string latest: tile.row && tile.row.latest || ""
+                    iconText: imageAction ? (latest ? "󰁞" : "󰑐") : action === "load" ? "" : ""
+                    tooltipText: imageAction ? (latest ? root.labels.t("upgradeable").arg(latest) : root.labels.t("versions"))
+                        : action === "load" ? root.labels.t("load") : root.labels.t("unload")
+                    foreground: latest || action === "load" ? root.accent : root.ink
                     onClicked: {
                         root.selection = tile.row.id
-                        root.backend.request(tile.row.id, action)
+                        if (imageAction) root.openImages(tile.row)
+                        else root.backend.request(tile.row.id, action)
                     }
                 }
                 Column {
@@ -468,6 +504,18 @@ PanelKeyCatcher {
             color: root.muted
             font.pixelSize: Style.font.caption
             text: root.labels.t(root.noMatch ? "browseKeys" : "keys")
+        }
+    }
+
+    ImageUpdates {
+        id: images
+        visible: root.updatingImage
+        anchors.fill: parent
+        backend: root.backend
+        labels: root.labels
+        onLeave: {
+            root.updatingImage = false
+            root.forceActiveFocus()
         }
     }
 

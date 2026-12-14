@@ -1,0 +1,226 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import Quickshell.Io
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+import "Models.js" as Models
+
+FocusScope {
+    id: root
+    required property Engine backend
+    required property Commons.Translations labels
+    signal leave()
+    property string service: ""
+    property var confirmation: null
+    property int index: 0
+    property string stage: ""
+    property string failure: ""
+    readonly property var row: backend.services.find(s => s.service === service) || null
+    readonly property var offer: row && row.imageOffer
+    readonly property var rollback: row && row.rollback
+    readonly property var versions: offer ? offer.versions : []
+    readonly property string tag: versions[index] || ""
+    readonly property bool skipped: !!tag && row.skipped === tag
+    readonly property bool busy: !!backend.pending || backend.imageChecking
+    readonly property bool canUpdate: !!tag && row.state !== "stopped" && !busy
+    implicitHeight: Math.max(Style.space(340), layout.implicitHeight)
+
+    function t(key) { return labels.t(key) }
+    function start(name) {
+        service = name
+        stage = ""
+        failure = ""
+        index = 0
+        if (!offer && !rollback) backend.checkImages()
+    }
+    function back() {
+        if (job.running) backend.closeRequested()
+        else leave()
+    }
+    function choose(delta) {
+        if (versions.length && !busy && !confirmation)
+            index = (index + delta + versions.length) % versions.length
+    }
+    function selection(undo) {
+        if (busy || !backend.opened || (undo ? !rollback : !canUpdate)) return null
+        return {service:service, undo:undo, tag:undo ? rollback.tag : tag,
+            token:undo ? rollback.token : offer.token, identity:row.identity}
+    }
+    function review(undo) {
+        confirmation = selection(undo)
+    }
+    function apply() {
+        const plan = confirmation
+        confirmation = null
+        if (!plan || JSON.stringify(plan) !== JSON.stringify(selection(plan.undo))) {
+            failure = t("imageChanged")
+            return
+        }
+        backend.pending = "image"
+        backend.target = row.name
+        stage = ""
+        failure = ""
+        job.command = [backend.cli, "images", plan.undo ? "rollback" : "update", service,
+            plan.tag, "--token", plan.token, "--apply"]
+        job.running = true
+    }
+    function skip() {
+        if (tag && !busy)
+            backend.imagePreference(skipped ? "unskip" : "skip", [service, tag, "--token", offer.token])
+    }
+    onVersionsChanged: if (index >= versions.length) index = 0
+    Keys.onEscapePressed: back()
+    Keys.onUpPressed: choose(-1)
+    Keys.onDownPressed: choose(1)
+    Keys.onReturnPressed: review(false)
+
+    Process {
+        id: job
+        objectName: "imageInstall"
+        stdout: SplitParser {
+            onRead: function(line) {
+                try {
+                    const value = JSON.parse(line)
+                    if (value.service === root.service && ["pullImage", "configureService", "startContainer",
+                        "healthCheck", "healthy", "running"].includes(value.stage)) root.stage = value.stage
+                } catch (error) {}
+            }
+        }
+        stderr: StdioCollector { id: errors; waitForEnd: true }
+        onExited: function(code, status) {
+            if (code || status) {
+                root.failure = Models.clean(errors.text, 240) || root.t("deployFailed")
+                root.stage = ""
+            }
+            root.backend.pending = ""
+            root.backend.target = ""
+            root.backend.selectPage("services")
+            root.backend.refresh()
+        }
+    }
+
+    component Label: Text {
+        Layout.fillWidth: true
+        textFormat: Text.PlainText
+        color: Commons.Color.popups.text
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+        wrapMode: Text.Wrap
+    }
+
+    component Action: Button {
+        foreground: Commons.Color.popups.text
+        horizontalPadding: Style.space(8)
+        verticalPadding: Style.space(7)
+        focusable: true
+        opacity: enabled ? 1 : 0.55
+    }
+
+    ColumnLayout {
+        id: layout
+        anchors.fill: parent
+        spacing: Style.space(10)
+        enabled: !root.confirmation
+        RowLayout {
+            Action {
+                text: job.running ? root.t("hideService") : "‹ " + root.t("back")
+                onClicked: root.back()
+            }
+            Label {
+                text: root.row ? root.row.name : root.service
+                font.bold: true
+                horizontalAlignment: Text.AlignHCenter
+            }
+            Action {
+                iconText: "󰑐"
+                iconSpinning: root.backend.imageChecking
+                enabled: !root.busy
+                tooltipText: root.t("checkImages")
+                onClicked: root.backend.checkImages()
+            }
+        }
+        Label {
+            visible: !!root.row
+            text: root.row ? root.row.image : ""
+        }
+        Label {
+            visible: !!text
+            color: root.failure || root.backend.failure ? Commons.Color.urgent : Commons.Color.accent
+            text: {
+                if (root.failure || root.backend.failure) return root.failure || root.backend.failure
+                if (root.backend.imageChecking) return root.t("checkingImages")
+                if (root.stage) return root.t(root.stage)
+                if (!root.row) return root.t("imageChanged")
+                if (!root.offer) return root.t("checkAgain")
+                if (root.offer.problem) return root.t(root.offer.problem === "registryFailed" ? "registryFailed" : "unsupportedImage")
+                if (!root.tag) return root.t("imageCurrent")
+                return root.row.state === "stopped" ? root.t("startFirst") : root.t("selectVersion")
+            }
+        }
+        ListView {
+            id: list
+            visible: count > 0 && !job.running
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(count, 5) * Style.space(36)
+            clip: true
+            currentIndex: root.index
+            model: root.versions
+            highlightMoveDuration: 0
+            boundsBehavior: Flickable.StopAtBounds
+            delegate: Action {
+                required property string modelData
+                required property int index
+                width: list.width
+                height: Style.space(36)
+                selected: root.index === index
+                enabled: !root.busy
+                focusable: false
+                text: modelData + (root.row && root.row.skipped === modelData ? " · " + root.t("skipped") : "")
+                onClicked: root.index = index
+            }
+        }
+        RowLayout {
+            visible: !!root.tag && !job.running
+            Action {
+                Layout.fillWidth: true
+                enabled: !root.busy
+                text: root.t(root.skipped ? "unskip" : "skip")
+                onClicked: root.skip()
+            }
+            Action {
+                Layout.fillWidth: true
+                enabled: root.canUpdate
+                selected: true
+                text: root.t("imageUpdate")
+                onClicked: root.review(false)
+            }
+        }
+        Action {
+            Layout.fillWidth: true
+            visible: !!root.rollback && !job.running
+            enabled: !root.busy
+            text: root.rollback ? root.t("previousImage").arg(root.rollback.tag) : ""
+            onClicked: root.review(true)
+        }
+    }
+    ConfirmDialog {
+        id: dialog
+        anchors.fill: parent
+        opened: !!root.confirmation
+        message: !root.confirmation ? "" : root.t(root.confirmation.undo ? "confirm.rollbackImage" : "confirm.imageUpdate")
+            .arg(root.service).arg(root.confirmation.tag) + "\n" + root.t("migrationWarning")
+        cancelText: root.t("cancel")
+        confirmText: root.t(root.confirmation && root.confirmation.undo ? "rollbackImage" : "update")
+        onOpenedChanged: {
+            selectedIndex = 0
+            if (opened) forceActiveFocus()
+            else root.forceActiveFocus()
+        }
+        Keys.onPressed: function(event) { handleKey(event); event.accepted = true }
+        onCanceled: root.confirmation = null
+        onConfirmed: root.apply()
+    }
+}

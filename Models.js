@@ -38,6 +38,7 @@ function parse(kind, text) {
     }
     if (kind === "services") return parseServices(data)
     if (kind === "stack") return parseStack(data)
+    if (kind === "images") return parseImages(data)
     if (kind === "release") return parseRelease(data)
     if (kind === "list") {
         if (!Array.isArray(data) || data.length > 512) return null
@@ -215,6 +216,52 @@ function parseRelease(data) {
 
 const serviceNames = {ollama: "Ollama", strata: "Strata", litellm: "LiteLLM", "open-webui": "Open WebUI"}
 
+function parseImages(data) {
+    if (!object(data) || typeof data.daily !== "boolean" || typeof data.due !== "boolean"
+        || !object(data.offers) || !object(data.skipped) || !object(data.rollbacks)) return null
+    const entries = {}
+    const tag = v => typeof v === "string" && /^v?\d+\.\d+\.\d+(?:-[a-z0-9-]+)?$/.test(v) && v.length <= 64
+    const token = v => typeof v === "string" && /^[a-f0-9]{64}$/.test(v)
+    for (const name of Object.keys(serviceNames)) {
+        const offer = data.offers[name]
+        const undo = data.rollbacks[name]
+        const item = {}
+        if (object(offer) && token(offer.token) && typeof offer.container === "string"
+            && typeof offer.image === "string" && Array.isArray(offer.versions) && offer.versions.every(tag)) {
+            item.offer = offer
+            item.skipped = tag(data.skipped[name]) ? data.skipped[name] : ""
+        }
+        if (object(undo) && token(undo.token) && typeof undo.previous === "string" && typeof undo.image === "string") {
+            const previous = undo.previous.split(":").pop()
+            if (tag(previous)) item.rollback = {tag:previous, token:undo.token, image: clean(undo.image)}
+        }
+        entries[name] = item
+    }
+    return {daily:data.daily, due:data.due, entries:entries}
+}
+
+function imageRows(services, images) {
+    if (!images) return services
+    const result = []
+    for (const name of Object.keys(serviceNames)) {
+        const entry = images.entries[name]
+        const service = services.find(s => s.service === name)
+        if (!service && !entry.rollback) continue
+        const row = service ? Object.assign({}, service) : {id:"service/" + name, service:name,
+            name:serviceNames[name], image:entry.rollback.image, state:"failed", actions:[]}
+        const offer = entry.offer
+        if (offer && offer.container === row.identity && offer.image === row.image) {
+            row.imageOffer = offer
+            row.skipped = entry.skipped
+            row.latest = offer.versions[0] !== row.skipped ? offer.versions[0] : ""
+        }
+        row.rollback = entry.rollback
+        row.actions = row.actions.concat("images")
+        result.push(row)
+    }
+    return result
+}
+
 function parseServices(data) {
     if (!object(data) || typeof data.token !== "string" || !/^[a-f0-9]{64}$/.test(data.token)
         || typeof data.fresh !== "boolean" || typeof data.nvidia !== "boolean"
@@ -291,7 +338,7 @@ function parseStack(data) {
     const errors = Array.isArray(data.errors) ? data.errors.slice(0, 16).map(s => clean(s, 32)).join(", ") : ""
     const fallback = Array.isArray(data.routes) ? data.routes.filter(r => object(r) && Array.isArray(r.fallbacks)
         && r.fallbacks.length).map(r => clean(r.name, 48)).join(", ").slice(0, 160) : ""
-    return { models: models, services: services, errors: errors, fallback: fallback, update: parseRelease(data.update) }
+    return { models: models, services: services, images: parseImages(data.images), errors: errors, fallback: fallback, update: parseRelease(data.update) }
 }
 
 function modelMemory(stack, status, measurements, recipes = []) {
@@ -325,6 +372,7 @@ function modelMemory(stack, status, measurements, recipes = []) {
 function managedCommand(row, action, cli) {
     if (!row || !row.actions.includes(action)) return []
     if (row.service) {
+        if (action === "images") return []
         if (action === "webui") return [cli, "webui"]
         return [cli, action === "startService" ? "start" : "stop", row.service, "--expected-id", row.identity]
     }

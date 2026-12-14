@@ -15,11 +15,15 @@ Item {
     property var recipes: []
     readonly property string cli: home + "/.local/bin/kiln"
     property var stack: null
+    property var images: null
+    readonly property var services: stack ? Models.imageRows(stack.services, images) : []
+    readonly property bool imageChecking: imageCheck.running
+    property double imageAttempt: 0
     property bool checked: false
     readonly property var release: stack && stack.update ? stack.update : null
     property string page: "models"
     readonly property bool hasCli: !!stack || !!deployment.problem
-    readonly property bool managed: !!stack && !!(stack.models.length || stack.services.length || stack.errors)
+    readonly property bool managed: !!stack && !!(stack.models.length || services.length || stack.errors)
     readonly property bool servicesPage: managed && !sharing && page === "services"
     readonly property bool modelsPage: managed && !sharing && page === "models"
     property var memory: ({})
@@ -38,7 +42,7 @@ Item {
         ? (selected.text.trim().includes("/") || status.models[selected.text.trim()]
             ? selected.text.trim() : status.last || "") : ""
     readonly property var rows: {
-        if (servicesPage) return stack.services
+        if (servicesPage) return services
         if (modelsPage) return stack.models
         const local = Models.inventory(recipes, status, network, memory, free, pin, sharing)
         if (stack) for (const row of local) {
@@ -98,7 +102,7 @@ Item {
         }
         onExited: function(code, exitStatus) {
             const data = code === 0 && !exitStatus ? Models.parse(kind, output.text) : null
-            problem = data || (kind === "stack" && code === 127) ? "" : (["stack", "release"].includes(kind) ? "Kiln" : "omarchy models " + kind) + " · " + (Models.clean(errors.text, 240) || (code ? "exit " + code : "invalid JSON"))
+            problem = data || (kind === "stack" && code === 127) ? "" : (["stack", "release", "images"].includes(kind) ? "Kiln" : "omarchy models " + kind) + " · " + (Models.clean(errors.text, 240) || (code ? "exit " + code : "invalid JSON"))
             received(data)
             if (again) {
                 again = false
@@ -140,7 +144,35 @@ Item {
         id: deployment
         kind: "stack"
         command: ["timeout", "30", root.cli, "list", "--json"]
-        onReceived: value => root.stack = value
+        onReceived: function(value) {
+            root.stack = value
+            if (!imageCheck.running && value) root.images = value.images
+            if (root.opened && root.images && root.images.due && root.services.length
+                && Date.now() - root.imageAttempt > 3600000) root.checkImages()
+        }
+    }
+
+    Query {
+        id: imageCheck
+        kind: "images"
+        command: ["timeout", "180", root.cli, "images", "check"]
+        onReceived: function(value) {
+            if (value) root.images = value
+            else root.failure = problem
+        }
+    }
+
+    function checkImages() {
+        if (!opened || imageChecking || pending || confirmation) return
+        failure = ""
+        imageAttempt = Date.now()
+        imageCheck.read()
+    }
+
+    function imagePreference(operation, extra) {
+        if (!opened || imageChecking || pending || confirmation) return
+        failure = ""
+        startJob("imageSettings", "Kiln", [cli, "images", operation].concat(extra || []))
     }
 
     Query {
