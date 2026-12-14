@@ -14,5 +14,6 @@ class Sandbox(unittest.TestCase):
         self.enterContext(patch.dict("os.environ", HOME=str(self.home)))
         self.assertEqual(config(), self.home / ".config/kiln")
 
+class CoreTests(Sandbox):
     def test_idle(self):
         self.assertFalse(config().exists())

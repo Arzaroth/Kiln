@@ -3,11 +3,11 @@ from pathlib import Path
 import subprocess
 from unittest.mock import patch
 
-from test_core import Sandbox
+import test_core
 from kiln import config, stack
 
 
-class StackTests(Sandbox):
+class StackTests(test_core.Sandbox):
     def setUp(self):
         super().setUp()
         self.source = self.home / "original"
