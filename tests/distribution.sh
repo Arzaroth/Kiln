@@ -9,6 +9,7 @@ if [[ -z ${KILN_BIN:-} ]]; then
     export KILN_BIN
 fi
 export HOME=$temp/home PATH=$temp/bin:$PATH
+export XDG_CONFIG_HOME=$HOME/.config XDG_CACHE_HOME=$HOME/.cache
 export KILN_API_URL=file://$temp KILN_DOWNLOAD_URL=file://$temp/releases
 id=arzaroth.local-models
 target=$HOME/.config/omarchy/plugins/$id
@@ -50,6 +51,11 @@ reject --version
 reject --version ../bad
 reject --bogus
 reject --release extra
+KILN_BIN=/usr/bin/true reject
+touch "$HOME/refuse"
+reject
+[[ ! -e $target && ! -e $HOME/.local/bin/kiln ]]
+rm "$HOME/refuse"
 mkdir -p "$HOME/.local/bin"
 touch "$HOME/.local/bin/kiln"
 reject

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 id=arzaroth.local-models
-plugins=$HOME/.config/omarchy/plugins
+plugins=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins
 target=$plugins/$id
 self=${BASH_SOURCE[0]:-}
 source_dir=""
@@ -32,6 +32,7 @@ download() {
 cleanup() {
     local status=$?
     if [[ $status != 0 && -f $work/installed ]]; then
+        if [[ -f $work/new-marker ]]; then rm -f "$HOME/.local/share/kiln/.kiln-install"; fi
         local bin=$HOME/.local/bin/kiln
         if [[ -e $work/bin || -L $work/bin ]]; then
             mv -Tf "$work/bin" "$bin"
@@ -64,6 +65,7 @@ install_plugin() {
     fi
     local bin=$HOME/.local/bin/kiln
     if [[ -f $bin || -L $bin ]]; then cp -P "$bin" "$work/bin"; fi
+    if [[ ! -f $HOME/.local/share/kiln/.kiln-install ]]; then touch "$work/new-marker"; fi
     "$source_dir/scripts/install-core.sh"
     touch "$work/installed"
     mv -T "$work/new" "$target"
