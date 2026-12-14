@@ -241,7 +241,7 @@ function managedCommand(row, action, cli) {
     if (!row || !row.actions.includes(action)) return []
     if (row.service) {
         if (action === "webui") return [cli, "webui"]
-        return [cli, action === "startService" ? "start" : "stop", row.service]
+        return [cli, action === "startService" ? "start" : "stop", row.service, "--expected-id", row.identity]
     }
     if (action === "opencode" || action === "pi")
         return ["omarchy-launch-terminal", "-e", cli, action, row.external ? row.id : "omarchy/" + row.id]

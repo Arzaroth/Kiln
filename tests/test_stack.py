@@ -80,3 +80,11 @@ router_settings:
             self.assertEqual(run.call_count, 4)
             with self.assertRaises(stack.Error):
                 stack.control("stop", "other", current)
+
+    def test_failed_switch_restores_previous_service(self):
+        current = {"ollama": {"running": True}, "strata": {"running": False}}
+        with patch.object(stack, "control", side_effect=[None, stack.Error("failed"), None]) as run:
+            with self.assertRaises(stack.Error):
+                stack.switch("strata", current)
+            self.assertEqual([x.args[:2] for x in run.call_args_list],
+                             [("stop", "ollama"), ("start", "strata"), ("start", "ollama")])

@@ -19,6 +19,7 @@ class Commands(test_core.Sandbox):
         self.assertEqual(cli.main(["webui"]), 1)
         self.assertEqual(cli.main(["switch", "strata"]), 1)
         self.assertEqual(cli.main(["adopt", "/missing"]), 1)
+        self.assertEqual(cli.main(["stop", "ollama", "--expected-id", "old"]), 1)
         with self.assertRaises(SystemExit):
             cli.main(["remove", "ollama/demo"])
         with self.assertRaises(SystemExit):
@@ -31,7 +32,8 @@ class Commands(test_core.Sandbox):
                                            "open-webui": {"url": "http://127.0.0.1:8080"}}
             for command in ["switch strata", "stop ollama", "gaming on", "update ollama --apply", "adopt ."]:
                 self.assertEqual(cli.main(command.split()), 0)
-            self.assertEqual(stack.control.call_count, 3)
+            stack.switch.assert_called_once()
+            self.assertEqual(stack.control.call_count, 1)
             self.assertIn("--no-deps", stack.compose.call_args.args)
             stack.adopt.assert_called_once()
             with patch("subprocess.call", return_value=0) as browser:

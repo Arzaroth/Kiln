@@ -147,6 +147,22 @@ def control(action, name, current):
     output("docker", action, current[name]["id"], timeout=150)
 
 
+def switch(name, current):
+    other = "ollama" if name == "strata" else "strata"
+    if name not in current:
+        raise Error("Target is not deployed")
+    paused = current.get(other, {}).get("running")
+    if paused:
+        control("stop", other, current)
+    if not current[name]["running"]:
+        try:
+            control("start", name, current)
+        except Error:
+            if paused:
+                control("start", other, current)
+            raise
+
+
 def gaming(mode, current):
     path = config() / "paused.json"
     if mode == "on":

@@ -179,7 +179,7 @@ test("managed models and services are distinct from native commands and fallback
     assert.deepEqual(cmd(data.models[0], "remove"), [])
     assert.deepEqual(cmd(data.models[1], "load"), ["/kiln", "load", ollama.id])
     assert.deepEqual(cmd(data.models[1], "remove"), ["/kiln", "remove", ollama.id, "--yes"])
-    assert.deepEqual(cmd(data.services[1], "startService"), ["/kiln", "start", "strata"])
+    assert.deepEqual(cmd(data.services[1], "startService"), ["/kiln", "start", "strata", "--expected-id", service.id])
     assert.deepEqual(cmd(data.services[2], "webui"), ["/kiln", "webui"])
     assert.deepEqual(cmd(listing(local), "launch"), ["omarchy-agent", "--local-model", recipe.id])
 })

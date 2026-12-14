@@ -26,6 +26,8 @@ def parser():
     for action in ("start", "stop", "deploy", "update"):
         command = commands.add_parser(action)
         command.add_argument("service", choices=stack.SERVICES)
+        if action in ("start", "stop"):
+            command.add_argument("--expected-id")
         if action in ("deploy", "update"):
             command.add_argument("--apply", required=True, action="store_true")
     for action in ("opencode", "pi", "load", "unload", "pull", "remove", "create"):
@@ -67,21 +69,19 @@ def execute(args):
         stack.compose(directory, "up", "-d", "--pull", pull, "--no-deps", args.service, timeout=3600)
     elif action in ("gaming", "start", "stop", "switch", "webui"):
         current = stack.services()
+        if action == "stop" or action == "switch" or (action == "gaming" and args.mode == "on"):
+            print("Stopping services can trigger configured cloud fallbacks. Check kiln routes.", file=sys.stderr)
         if action == "gaming":
             stack.gaming(args.mode, current)
         elif action == "switch":
-            other = "ollama" if args.service == "strata" else "strata"
-            if args.service not in current:
-                raise stack.Error("Target is not deployed")
-            if current.get(other, {}).get("running"):
-                stack.control("stop", other, current)
-            if not current[args.service]["running"]:
-                stack.control("start", args.service, current)
+            stack.switch(args.service, current)
         elif action == "webui":
             if not current.get("open-webui", {}).get("url"):
                 raise stack.Error("No published WebUI address")
             return subprocess.call(["xdg-open", current["open-webui"]["url"]])
         else:
+            if args.expected_id and current.get(args.service, {}).get("id") != args.expected_id:
+                raise stack.Error("Container changed. Refresh and retry.")
             stack.control(action, args.service, current)
     else:
         runtime.manage(action, args.model, getattr(args, "file", None), getattr(args, "quantize", None))
