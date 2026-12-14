@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Hover over Kiln to see RAM and VRAM used by loaded local models. Missing measurements are marked separately from zero usage.
+
 ## [1.3.1] - 2026-12-14
 
 First public release. Download the archive for your Linux architecture and verify it against SHA256SUMS. For a CLI-only install run `scripts/install-core.sh` from the extracted directory. For the CLI and Omarchy widget run `scripts/install.sh`. Users of the 1.3.0 development build can run `kiln --update`.

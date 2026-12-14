@@ -41,6 +41,10 @@ bash install-kiln.sh --release
 The installer compares the archive to the release's SHA256SUMS before
 extracting it. It refuses to overwrite an installation managed by Git.
 
+Hover over the memory chip to sample RAM and VRAM held by local models.
+The tooltip uses live readings and marks incomplete totals. See
+[model memory](brain/features/runtimes.md#model-memory) for details.
+
 Click the memory chip on the bar or run
 `omarchy-shell arzaroth.local-models toggle`. The interface follows the
 shell language, with English and French translations. The header shows the
@@ -111,6 +115,32 @@ The Strata picker uses its own supported model list. Replacing a Strata model
 recreates that service. Adding a shared WebUI route also restarts LiteLLM.
 See [Add a model](brain/features/add-model.md) for calculation details, limits,
 cancel and retry behavior, deployment recovery and CLI examples.
+
+### Set up services on a new machine
+
+Install Docker with Compose v2 and make sure your user can run Docker.
+Kiln ships one [Compose template](crates/kiln-core/templates/compose.yaml).
+The Services tab controls containers after deployment. The model catalog
+appears through **+ Add model** once the runtime is reachable.
+
+```bash
+kiln init
+```
+
+Review `~/.config/kiln/stack/compose.yaml` before starting anything.
+The default Ollama service uses the CPU. Enable GPU access there if needed.
+For Ollama and its private network connection, deploy both services,
+waiting for each to be ready before continuing.
+
+```bash
+kiln deploy ollama --apply
+kiln deploy litellm --apply
+kiln list
+```
+
+These commands can pull images. Open WebUI and Strata are optional.
+See the [deployment guide](brain/architecture/deployment.md#fresh-project)
+before adding either service.
 
 ### Connect runtimes
 

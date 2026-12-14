@@ -32,6 +32,10 @@ Use [model metadata](../crates/kiln-core/src/catalog.rs) and [local capacity](..
 
 Use a Rust workspace so the CLI can share Selvedge's release selection, cache, ownership checks and desktop installation support. Keep the widget usable from a direct Git checkout. Package its staged module with each platform binary. A user initiates network checks and confirms upgrades. The host needs no interpreter for model management. The private network and Strata catalog still rely on the interpreters and libraries inside the existing containers.
 
+## 0009 - Sample model memory on hover
+
+Request a snapshot when the user hovers over the bar icon. Keep the bar compact and avoid background runtime queries while the panel is closed. Use only model allocations or identified inference processes. Keep unknown values visible so users can distinguish an incomplete reading from an idle runtime.
+
 ## Sources
 
 [Plugin identity](../manifest.json), [command boundary](../Models.js), [archive](../scripts/package.sh)

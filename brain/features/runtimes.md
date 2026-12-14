@@ -2,6 +2,16 @@
 
 Use `kiln list` for services and model IDs. Installed weights, a healthy container and a loaded model are separate states. Strata can remain healthy with the model idle. Its status command supplies the model ID, context and resident state. Ollama supplies the tags, quantization, disk size and [resident model data](https://docs.ollama.com/api/ps).
 
+## Model memory
+
+Hover over the bar icon for a snapshot of loaded local coding models. Hover again to refresh. Kiln shows a question mark for a missing reading and labels incomplete totals. A runtime that lists available models without reporting residency cannot supply this measurement. No model is loaded to collect a sample.
+
+- Ollama reports total and GPU allocations through `/api/ps`. Kiln subtracts GPU bytes from the total for RAM. It ignores on-disk tag size and counts aliases for the same loopback port and model once.
+- For a loaded Strata model Kiln sums resident memory of the engine processes identified by Docker. It matches their process IDs to NVIDIA compute allocations across devices inside that container. Shared mappings can affect resident memory. Missing process or GPU information leaves the corresponding value unknown.
+- Omarchy reports one live measurement per active model through `omarchy-models memory --json`. Kiln treats it as RAM unless the model explicitly identifies VRAM. The other component is unknown.
+
+The CLI reports `ram` and `vram` in bytes when available in `kiln list --json`. The tooltip converts these to GiB. Profile budgets, catalog estimates, remote peers and unrelated GPU users are excluded.
+
 ## Models and GPU
 
 | Operation | Command |

@@ -4,6 +4,7 @@
 - **Peer** is another machine on the tailnet. A paired model has a host/recipe ID.
 - **Default** is the model selected when the system's default coding agent is local.
 - **In use** identifies measured model memory. Catalog estimates use GiB.
+- **Partial readings** means the tooltip totals only the measurements available from local runtimes. Missing values appear as question marks.
 - **Recommended** reflects Omarchy's hardware assessment.
 
 - **Kiln update** replaces the CLI and an installed script-managed widget. A service update pulls an image. A model update changes weights.

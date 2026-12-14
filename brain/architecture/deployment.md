@@ -16,7 +16,7 @@ To reverse adoption, verify each original link still points to the corresponding
 
 `kiln init` generates private keys and a template with no cloud fallbacks. Check ports, GPU access, image tags and available space before deploying. It publishes only Open WebUI on loopback. Ollama starts with standard container access. Configure a GPU device for Ollama if required by the host. Strata's template targets an NVIDIA GPU and can download large weights when first started.
 
-Deploy individual services in order, waiting for readiness with `kiln list`. These commands can download images.
+The CLI creates services from the bundled template. The Services tab lists containers that already exist. Deploy individual services in order, waiting for readiness with `kiln list`. These commands can download images. The first two provide Ollama and the private network connection Kiln uses for discovery. The last adds the optional web interface on localhost port 8080.
 
 ```bash
 kiln deploy ollama --apply

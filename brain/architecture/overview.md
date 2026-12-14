@@ -10,6 +10,8 @@ The header reads the manifest beside Engine.qml. The `arzaroth.local-models.info
 
 The version button and **u** trigger an explicit release check. Normal inventory snapshots carry cached update availability and installation ownership. A confirmation binds to the displayed release. A changed version or external owner prevents the widget from launching the updater. See [distribution](distribution.md).
 
+Hovering over the bar icon while closed requests one CLI inventory and native status snapshot. Active native models trigger a memory read. The widget updates the shell tooltip only while the pointer remains over the icon. It skips catalog and tailnet discovery on hover and starts no polling timer. See [model memory](../features/runtimes.md#model-memory) for the calculation.
+
 Opening triggers list and status reads. Active models trigger a separate memory query. An eight-second timer updates status and host memory while open. The watched engine file supplies intermediate progress. Overlapping reads of the same kind schedule one follow-up read.
 
 Models.js validates snapshots, builds rows and converts allowed actions to argument arrays. Confirming looks up the original ID again and checks the DNS target. The command builder checks the action again. A new keyboard selection cannot redirect an earlier confirmation.
