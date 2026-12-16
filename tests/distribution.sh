@@ -34,6 +34,7 @@ case "${0##*/}" in
         esac ;;
     omarchy-bar)
         [[ $1 == set && $3 == id && ! -f $HOME/refuse ]] || exit 1
+        if [[ -f $HOME/no-restore && $2 == arzaroth.kiln ]]; then exit 0; fi
         jq -e --arg old "$2" --arg id "$4" '
             if .bar.layout.left[1].id != $old then error("wrong widget")
             else .bar.layout.left[1].id = $id end' "$HOME/layout" > "$HOME/changed"
@@ -146,6 +147,11 @@ reject
 grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
 rm "$HOME/lost"
 cp "$temp/legacy-layout" "$HOME/layout"
+touch "$HOME/late" "$HOME/no-restore"
+reject
+grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
+rm "$HOME/no-restore"
+cp "$temp/legacy-layout" "$HOME/layout"
 touch "$HOME/late"
 reject
 [[ -f $legacy/previous && ! -e $target && ! -f $HOME/late ]]
@@ -195,7 +201,7 @@ cp -R scripts manifest.json qmldir ./*.qml ./*.js i18n LICENSE "$temp/race/"
 cat >> "$temp/race/scripts/install-core.sh" <<'RACE'
 other=$HOME/.config/omarchy/plugins/arzaroth.kiln
 mkdir "$other"
-touch "$other/.kiln-install" "$other/unrelated"
+if [[ ! -f $HOME/empty-race ]]; then touch "$other/.kiln-install" "$other/unrelated"; fi
 RACE
 if "$temp/race/scripts/install.sh" > "$temp/rejected" 2>&1; then exit 1; fi
 [[ -f $target/unrelated && -f $legacy/.kiln-install ]]
@@ -204,6 +210,12 @@ jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.local-models","size":
 scripts/install.sh --release
 [[ ! -e $legacy && -f $target/.kiln-install ]]
 jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.kiln","size":12}]' "$HOME/layout"
+touch "$HOME/empty-race"
+if "$temp/race/scripts/install.sh" > "$temp/rejected" 2>&1; then exit 1; fi
+backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+[[ -d $target && ! -e $target/.kiln-install && -f $backup/old/.kiln-install ]]
+rmdir "$target"
+mv "$backup/old" "$target"
 cp "$temp/legacy-layout" "$HOME/layout"
 scripts/install.sh --release
 scripts/install.sh --release
@@ -211,7 +223,7 @@ jq -e '[.bar.layout[][] | .id] == ["other","arzaroth.kiln"]' "$HOME/layout"
 echo '{"bar":{"layout":{"left":[{"id":"arzaroth.local-models"}],"right":[{"id":"arzaroth.kiln"}]}}}' > "$HOME/layout"
 reject
 grep -q 'Multiple Kiln widgets' "$temp/rejected"
-for layout in '{}' '{"bar":{"layout":null}}' '{"bar":{"layout":{"left":"bad"}}}'; do
+for layout in '{}' '{"bar":{"layout":null}}' '{"bar":{"layout":{"left":"bad"}}}' '{"bar":{"layout":{"right":[null,{}]}}}'; do
     echo "$layout" > "$HOME/layout"
     reject
     grep -q 'Invalid Omarchy bar layout' "$temp/rejected"
