@@ -63,13 +63,18 @@ cleanup() {
     rm -rf "$work"
 }
 
+check_widget_owner() {
+    local path=$1
+    [[ ! -L $path && ! -e $path/.git && ! -L $path/.git && -f $path/.kiln-install && ! -L $path/.kiln-install ]] ||
+        fail "Existing plugin is managed separately: $path"
+}
+
 find_widget() {
     local path
     for path in "$plugins/$current" "$plugins/$legacy"; do
         [[ -e $path || -L $path ]] || continue
         [[ -z $previous ]] || fail "Both Kiln plugin directories exist. Keep only one before installing."
-        [[ ! -L $path && ! -e $path/.git && ! -L $path/.git && -f $path/.kiln-install && ! -L $path/.kiln-install ]] ||
-            fail "Existing plugin is managed separately: $path"
+        check_widget_owner "$path"
         previous=$path
     done
 }
