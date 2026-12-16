@@ -33,6 +33,22 @@ case "${0##*/}" in
             *) exit 1 ;;
         esac ;;
     omarchy-bar)
+        if [[ $1 == move || $1 == put ]]; then
+            [[ $3 == --section && $5 == --index ]]
+            jq -e --arg op "$1" --arg id "$2" --arg section "$4" --argjson index "$6" '
+                ([.bar.layout[][] | objects | select(.id == $id)] | first) as $old
+                | if ($op == "move") != ($old != null) then error("unexpected widget") else . end
+                | del(.bar.layout[][] | select(. == $old))
+                | .bar.layout[$section] |= (.[:$index] + [$old // {id:$id}] + .[$index:])' "$HOME/layout" > "$HOME/changed"
+            mv "$HOME/changed" "$HOME/layout"
+            exit 0
+        fi
+        if [[ $1 == set && ${5:-} == --json ]]; then
+            jq -e --arg id "$2" --arg key "$3" --argjson value "$4" '
+                (.bar.layout[][] | select(type == "object" and .id == $id))[$key] = $value' "$HOME/layout" > "$HOME/changed"
+            mv "$HOME/changed" "$HOME/layout"
+            exit 0
+        fi
         [[ $1 == set && $3 == id && ! -f $HOME/refuse ]] || exit 1
         if [[ -f $HOME/no-restore && $2 == arzaroth.kiln ]]; then exit 0; fi
         jq -e --arg old "$2" --arg id "$4" '
@@ -176,8 +192,8 @@ cp "$temp/legacy-layout" "$HOME/layout"
 touch "$HOME/drift"
 reject
 grep -q "changed the Kiln bar placement or settings" "$temp/rejected"
-grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
-jq -e '.bar.layout.right == [{"id":"arzaroth.local-models","size":20}]' "$HOME/layout"
+if grep -q "Could not restore the Kiln bar entry" "$temp/rejected"; then exit 1; fi
+jq -e '.bar.layout == {left:[{"id":"other"},{"id":"arzaroth.local-models","size":12}], right:[]}' "$HOME/layout"
 rm "$HOME/drift"
 cp "$temp/legacy-layout" "$HOME/layout"
 touch "$HOME/late" "$HOME/no-restore"

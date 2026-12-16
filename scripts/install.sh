@@ -5,7 +5,7 @@ current=arzaroth.kiln
 legacy=arzaroth.local-models
 plugins=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins
 previous=""
-unset previous_bar
+unset previous_bar edited_bar
 installed=false
 published=false
 marker=$HOME/.local/share/kiln/.kiln-install
@@ -126,17 +126,51 @@ bar_widget() {
         | if length > 1 then error("Multiple Kiln widgets are on the bar") else .[0] // {} end'
 }
 
+restore_saved_entry() {
+    local placed=$1 section index expected option key value
+    section=$(jq -er '.section' <<<"$previous_bar") || return 1
+    index=$(jq -er '.index' <<<"$previous_bar") || return 1
+    if [[ $placed == '{}' ]]; then
+        [[ ! -L $previous && $previous -ef /proc/self/fd/$widget_fd ]] || return 1
+        omarchy-bar put "$previous_id" --section "$section" --index "$index" || return 1
+        expected=$(jq -cS '.entry = {id}' <<<"$previous_bar") || return 1
+    else
+        expected=$(jq -cS --arg id "$previous_id" '.id = $id | .entry.id = $id' <<<"$placed") || return 1
+        omarchy-bar set "$id" id "$previous_id" || return 1
+        placed=$(bar_widget) && [[ $placed == "$expected" ]] || return 1
+        if ! jq -e --argjson old "$previous_bar" '.section == $old.section and .index == $old.index' <<<"$placed" >/dev/null; then
+            omarchy-bar move "$previous_id" --section "$section" --index "$index" || return 1
+            expected=$(jq -cS --argjson old "$previous_bar" '.section = $old.section | .index = $old.index' <<<"$placed") || return 1
+        fi
+    fi
+    placed=$(bar_widget) && [[ $placed == "$expected" ]] || return 1
+    [[ $placed != "$previous_bar" ]] || return 0
+    while IFS= read -r option; do
+        key=$(jq -er '.key | select(test("^[a-zA-Z0-9_.-]+$") and . != "__proto__")' <<<"$option") || return 1
+        value=$(jq -c '.value' <<<"$option") || return 1
+        expected=$(jq -cS --arg key "$key" --argjson value "$value" '.entry[$key] = $value' <<<"$placed") || return 1
+        [[ $expected != "$placed" ]] || continue
+        omarchy-bar set "$previous_id" "$key" "$value" --json || return 1
+        placed=$(bar_widget) && [[ $placed == "$expected" ]] || return 1
+    done < <(jq -c '.entry | objects | del(.id) | to_entries[]' <<<"$previous_bar")
+    [[ $placed == "$previous_bar" ]]
+}
+
 restore_bar() {
     local placed
     placed=$(bar_widget) || return 1
     [[ $placed == "$previous_bar" ]] && return 0
-    [[ $installed == true ]] || return 1
+    if [[ $installed == false ]]; then
+        [[ $placed == '{}' ]] && restore_saved_entry "$placed"
+        return
+    fi
+    [[ ! -v edited_bar || $placed == "$edited_bar" ]] || return 1
     [[ $(jq -r '.id' <<<"$placed") == "$id" ]] || return 1
     if [[ -n $previous_id ]]; then
-        omarchy-bar set "$id" id "$previous_id" || return 1
-    else
-        omarchy-plugin-disable "$id" || return 1
+        restore_saved_entry "$placed"
+        return
     fi
+    omarchy-plugin-disable "$id" || return 1
     placed=$(bar_widget) && [[ $placed == "$previous_bar" ]]
 }
 
@@ -151,7 +185,8 @@ activate_widget() {
         omarchy-bar set "$previous_id" id "$id"
         expected=$(jq -cS --arg id "$id" '.id = $id | .entry.id = $id' <<<"$previous_bar")
         placed=$(bar_widget)
-        [[ $placed == "$expected" ]] || fail "Omarchy changed the Kiln bar placement or settings"
+        edited_bar=$placed
+        [[ $edited_bar == "$expected" ]] || fail "Omarchy changed the Kiln bar placement or settings"
     else
         omarchy-plugin-enable "$id"
         placed=$(bar_widget)
@@ -197,11 +232,15 @@ uninstall_widget() {
     find_widget
     [[ -n $previous ]] || fail "Kiln widget is not installed"
     local removed=${previous##*/} placed
+    placed=$(bar_widget)
+    previous_id=$(jq -r '.id // empty' <<<"$placed")
+    [[ -z $previous_id || $previous_id == "$removed" ]] ||
+        fail "Kiln bar entry $previous_id differs from installed widget $removed. Run the widget installer to reconcile them."
     work=$(mktemp -d "$plugins/.$removed.bak.XXXXXXXX")
     trap cleanup EXIT
     save_widget
-    placed=$(bar_widget)
-    if [[ $(jq -r '.id' <<<"$placed") == "$removed" ]]; then
+    [[ $(bar_widget) == "$placed" ]] || fail "Kiln bar entry changed during uninstall"
+    if [[ -n $previous_id ]]; then
         previous_bar=$placed
         printf '%s\n' "$previous_bar" > "$work/bar.json"
         omarchy-plugin-disable "$removed" || echo "Disable reported an error. Checking the bar layout." >&2
