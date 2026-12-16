@@ -28,8 +28,17 @@ case "${0##*/}" in
     omarchy-plugin-validate) test -f "$1/$(jq -er .entryPoints.barWidget "$1/manifest.json")" ;;
     omarchy-shell)
         case "$*" in
-            "shell rescanPlugins") [[ ! -f $HOME/no-scan ]] || exit 1; echo scan >> "$HOME/scans" ;;
-            "shell listShellConfig") [[ ! -f $HOME/no-query ]] || exit 1; cat "$HOME/layout" ;;
+            "shell rescanPlugins")
+                [[ ! -f $HOME/no-scan ]] || exit 1
+                if [[ -f $HOME/rewrite && -f $HOME/drifted ]]; then
+                    jq '.bar.layout.right[0].size = 30' "$HOME/layout" > "$HOME/changed"
+                    mv "$HOME/changed" "$HOME/layout"
+                fi
+                echo scan >> "$HOME/scans" ;;
+            "shell listShellConfig")
+                [[ ! -f $HOME/no-query ]] || exit 1
+                if [[ -f $HOME/skip-once ]]; then rm "$HOME/skip-once"; exit 1; fi
+                cat "$HOME/layout" ;;
             *) exit 1 ;;
         esac ;;
     omarchy-bar)
@@ -60,6 +69,7 @@ case "${0##*/}" in
         if [[ $4 == arzaroth.kiln && -f $HOME/drift ]]; then
             jq '.bar.layout |= {right: [.left[1] | .size = 20], left: [.left[0]]}' "$HOME/layout" > "$HOME/changed"
             mv "$HOME/changed" "$HOME/layout"
+            touch "$HOME/drifted"
         fi
         if [[ $4 == arzaroth.kiln && -f $HOME/compete ]]; then
             plugins=$HOME/.config/omarchy/plugins
@@ -85,6 +95,7 @@ case "${0##*/}" in
         mv "$HOME/changed" "$HOME/layout"
         echo "$1" > "$HOME/removed"
         if [[ -f $HOME/unreadable ]]; then touch "$HOME/no-query"; fi
+        if [[ -f $HOME/transient ]]; then touch "$HOME/skip-once"; fi
         [[ ! -f $HOME/disable-error ]] || exit 1 ;;
 esac
 MOCK
@@ -194,7 +205,13 @@ reject
 grep -q "changed the Kiln bar placement or settings" "$temp/rejected"
 if grep -q "Could not restore the Kiln bar entry" "$temp/rejected"; then exit 1; fi
 jq -e '.bar.layout == {left:[{"id":"other"},{"id":"arzaroth.local-models","size":12}], right:[]}' "$HOME/layout"
-rm "$HOME/drift"
+rm "$HOME/drifted"
+touch "$HOME/rewrite"
+cp "$temp/legacy-layout" "$HOME/layout"
+reject
+grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
+jq -e '.bar.layout.right == [{"id":"arzaroth.kiln","size":30}]' "$HOME/layout"
+rm "$HOME/drift" "$HOME/rewrite" "$HOME/drifted"
 cp "$temp/legacy-layout" "$HOME/layout"
 touch "$HOME/late" "$HOME/no-restore"
 reject
@@ -242,6 +259,28 @@ tar -czf "$temp/older/$tag/$name.tar.gz" -C "$temp" "$name"
 (cd "$temp/older/$tag" && sha256sum "$name.tar.gz" > SHA256SUMS)
 KILN_DOWNLOAD_URL=file://$temp/older scripts/install.sh --version "$version"
 [[ ! -e $target && -f $legacy/.kiln-install ]]
+for path in "$legacy" "$target"; do
+    if [[ $path == "$target" ]]; then
+        mv "$legacy" "$target"
+        cp "$temp/legacy-layout" "$HOME/layout"
+    else
+        jq '.bar.layout.left[1].id = "arzaroth.kiln"' "$temp/legacy-layout" > "$HOME/layout"
+    fi
+    cp "$HOME/layout" "$temp/mismatched"
+    reject --uninstall
+    grep -q 'differs from installed widget' "$temp/rejected"
+    cmp "$temp/mismatched" "$HOME/layout"
+    [[ -f $path/.kiln-install ]]
+done
+mv "$target" "$legacy"
+touch "$HOME/transient"
+jq '.bar.layout.left[1].options = {enabled:false, label:"two words"}' "$temp/legacy-layout" > "$HOME/layout"
+cp "$HOME/layout" "$temp/original-bar"
+reject --uninstall
+[[ -f $legacy/.kiln-install && ! -e $HOME/skip-once ]]
+jq -e --slurpfile before "$temp/original-bar" '. == $before[0]' "$HOME/layout"
+rm "$HOME/transient"
+cp "$temp/legacy-layout" "$HOME/layout"
 touch "$HOME/refuse-disable"
 cp "$HOME/layout" "$temp/before-disable"
 reject --uninstall
