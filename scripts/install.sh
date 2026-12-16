@@ -49,7 +49,10 @@ cleanup() {
         fi
     fi
     if [[ $status != 0 && -d $work/old ]]; then
-        mv -T "$work/old" "$previous" || { echo "Backup kept in $work" >&2; return 1; }
+        if ! mv -Tn "$work/old" "$previous" || [[ -d $work/old ]]; then
+            echo "Backup kept in $work" >&2
+            return 1
+        fi
     fi
     if [[ $status != 0 && $installed == true ]]; then
         omarchy-shell shell rescanPlugins >/dev/null || true
@@ -76,6 +79,7 @@ bar_widget() {
         .bar.layout
         | if type != "object" or any(.[]; type != "array") then error("Invalid Omarchy bar layout") else . end
         | [.[][] | if type == "object" then .id else . end
+          | if type != "string" or length == 0 then error("Invalid Omarchy bar layout") else . end
           | select(. == $current or . == $legacy)]
         | if length > 1 then error("Multiple Kiln widgets are on the bar") else .[0] // "" end'
 }
