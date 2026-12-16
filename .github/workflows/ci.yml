@@ -50,7 +50,7 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Check shell scripts
-        run: shellcheck scripts/*.sh tests/*.sh tests/qml/*.sh
+        run: shellcheck scripts/*.sh tests/*.sh tests/qml/*.sh .repo/{lint,test,scan} mise-tasks/{audit,check,gate}
       - name: Check model routing and load unmodified QML
         run: |
           node --test tests/*.mjs

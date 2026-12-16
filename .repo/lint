@@ -2,4 +2,4 @@
 set -euo pipefail
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
-shellcheck scripts/*.sh tests/*.sh tests/qml/*.sh
+shellcheck scripts/*.sh tests/*.sh tests/qml/*.sh .repo/{lint,test,scan} mise-tasks/{audit,check,gate}
