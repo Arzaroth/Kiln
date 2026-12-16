@@ -42,13 +42,10 @@ case "${0##*/}" in
             *) exit 1 ;;
         esac ;;
     omarchy-bar)
-        if [[ $1 == move || $1 == put ]]; then
+        if [[ $1 == put ]]; then
             [[ $3 == --section && $5 == --index ]]
-            jq -e --arg op "$1" --arg id "$2" --arg section "$4" --argjson index "$6" '
-                ([.bar.layout[][] | objects | select(.id == $id)] | first) as $old
-                | if ($op == "move") != ($old != null) then error("unexpected widget") else . end
-                | del(.bar.layout[][] | select(. == $old))
-                | .bar.layout[$section] |= (.[:$index] + [$old // {id:$id}] + .[$index:])' "$HOME/layout" > "$HOME/changed"
+            jq -e --arg id "$2" --arg section "$4" --argjson index "$6" '
+                .bar.layout[$section] |= (.[:$index] + [{id:$id}] + .[$index:])' "$HOME/layout" > "$HOME/changed"
             mv "$HOME/changed" "$HOME/layout"
             exit 0
         fi
@@ -203,8 +200,8 @@ cp "$temp/legacy-layout" "$HOME/layout"
 touch "$HOME/drift"
 reject
 grep -q "changed the Kiln bar placement or settings" "$temp/rejected"
-if grep -q "Could not restore the Kiln bar entry" "$temp/rejected"; then exit 1; fi
-jq -e '.bar.layout == {left:[{"id":"other"},{"id":"arzaroth.local-models","size":12}], right:[]}' "$HOME/layout"
+grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
+jq -e '.bar.layout == {left:[{"id":"other"}], right:[{"id":"arzaroth.kiln","size":20}]}' "$HOME/layout"
 rm "$HOME/drifted"
 touch "$HOME/late"
 cp "$temp/legacy-layout" "$HOME/layout"
@@ -213,7 +210,7 @@ grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
 jq -e '.bar.layout.right == [{"id":"arzaroth.kiln","size":20}]' "$HOME/layout"
 jq 'del(.bar.layout.left[1].size)' "$temp/legacy-layout" > "$HOME/layout"
 reject
-grep -q "Unexpected Kiln bar settings" "$temp/rejected"
+grep -q "changed the Kiln bar placement or settings" "$temp/rejected"
 jq -e '.bar.layout == {left:[{"id":"other"}], right:[{"id":"arzaroth.kiln","size":20}]}' "$HOME/layout"
 backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
 jq -e '.entry == {"id":"arzaroth.local-models"}' "$backup/bar.json"
@@ -374,11 +371,13 @@ failed=$(sed -n 's/^Replaced plugin kept in //p' "$temp/rejected")
 jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.local-models","size":12}]' "$HOME/layout"
 rm "$temp/bin/mv"
 for conflict in alternate symlink; do
+    cp "$temp/legacy-layout" "$HOME/layout"
     echo "$conflict" > "$HOME/compete"
     reject
     backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
-    [[ -f $backup/old/.kiln-install ]]
-    jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.local-models","size":12}]' "$HOME/layout"
+    [[ -f $backup/old/.kiln-install && -f $backup/bar.json ]]
+    grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
+    jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.kiln","size":12}]' "$HOME/layout"
     if [[ $conflict == symlink ]]; then
         [[ -L $target && -f $HOME/moved/.kiln-install && ! -e $legacy ]]
         rm "$target"
@@ -389,6 +388,7 @@ for conflict in alternate symlink; do
     mv "$backup/old" "$legacy"
 done
 rm "$HOME/compete"
+cp "$temp/legacy-layout" "$HOME/layout"
 mkdir "$temp/race"
 cp -R scripts manifest.json qmldir ./*.qml ./*.js i18n LICENSE "$temp/race/"
 cat >> "$temp/race/scripts/install-core.sh" <<'RACE'

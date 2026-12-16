@@ -115,36 +115,37 @@ save_widget() {
 }
 
 bar_widget() {
-    omarchy-shell shell listShellConfig | jq -ceS --arg current "$current" --arg legacy "$legacy" '
+    local state digest
+    state=$(omarchy-shell shell listShellConfig | jq -ceS --arg current "$current" --arg legacy "$legacy" '
         .bar.layout
         | if type != "object" or any(.[]; type != "array") then error("Invalid Omarchy bar layout") else . end
         | [to_entries[] as $section | $section.value | to_entries[]
           | (.value | if type == "object" then .id else . end) as $id
           | if ($id | type) != "string" or $id == "" then error("Invalid Omarchy bar layout") else . end
           | select($id == $current or $id == $legacy)
-          | {section: $section.key, index: .key, entry: (if .value | type == "string" then {id:$id} else .value end), id: $id}]
-        | if length > 1 then error("Multiple Kiln widgets are on the bar") else .[0] // {} end'
-}
-
-restore_saved_entry() {
-    local placed=$1 section index expected option key value
-    section=$(jq -er '.section' <<<"$previous_bar") || return 1
-    index=$(jq -er '.index' <<<"$previous_bar") || return 1
-    if [[ $placed == '{}' ]]; then
-        [[ ! -L $previous && $previous -ef /proc/self/fd/$widget_fd ]] || return 1
-        omarchy-bar put "$previous_id" --section "$section" --index "$index" || return 1
-        expected=$(jq -cS '.entry = {id}' <<<"$previous_bar") || return 1
-    else
-        expected=$(jq -cS --arg id "$previous_id" '.id = $id | .entry.id = $id' <<<"$placed") || return 1
-        omarchy-bar set "$id" id "$previous_id" || return 1
-        placed=$(bar_widget) && [[ $placed == "$expected" ]] || return 1
-        if ! jq -e --argjson old "$previous_bar" '.section == $old.section and .index == $old.index' <<<"$placed" >/dev/null; then
-            omarchy-bar move "$previous_id" --section "$section" --index "$index" || return 1
-            expected=$(jq -cS --argjson old "$previous_bar" '.section = $old.section | .index = $old.index' <<<"$placed") || return 1
+          | {section: $section.key, index: .key, entry: (if .value | type == "string" then {id:$id} else .value end), id: $id}] as $matches
+        | if ($matches | length) > 1 then error("Multiple Kiln widgets are on the bar") else . end
+        | $matches[0] as $widget
+        | {widget: ($widget // {}), rest: (if $widget then del(.[$widget.section][$widget.index]) else . end)}') || return 1
+    if [[ -n ${1:-} ]]; then
+        digest=$(jq -cS '.rest' <<<"$state" | sha256sum) || return 1
+        if [[ $1 == capture ]]; then
+            printf '%s\n' "$digest" > "$work/layout.sha256" || return 1
+        else
+            [[ $digest == "$(<"$work/layout.sha256")" ]] || return 1
         fi
     fi
+    jq -ceS '.widget' <<<"$state"
+}
+
+restore_missing_entry() {
+    local placed section index expected option key value
+    section=$(jq -er '.section' <<<"$previous_bar") || return 1
+    index=$(jq -er '.index' <<<"$previous_bar") || return 1
+    [[ $(bar_widget verify) == '{}' ]] || return 1
+    omarchy-bar put "$previous_id" --section "$section" --index "$index" || return 1
+    expected=$(jq -cS '.entry = {id}' <<<"$previous_bar") || return 1
     placed=$(bar_widget) && [[ $placed == "$expected" ]] || return 1
-    [[ $placed != "$previous_bar" ]] || return 0
     while IFS= read -r option; do
         key=$(jq -er '.key | select(test("^[a-zA-Z0-9_.-]+$") and . != "__proto__")' <<<"$option") || return 1
         value=$(jq -c '.value' <<<"$option") || return 1
@@ -160,40 +161,39 @@ restore_bar() {
     local placed
     placed=$(bar_widget) || return 1
     [[ $placed == "$previous_bar" ]] && return 0
-    if [[ $installed == false ]]; then
-        [[ $placed == '{}' ]] && restore_saved_entry "$placed"
-        return
-    fi
-    [[ ! -v edited_bar || $placed == "$edited_bar" ]] || return 1
-    [[ $(jq -r '.id' <<<"$placed") == "$id" ]] || return 1
     if [[ -n $previous_id ]]; then
-        restore_saved_entry "$placed"
-        return
+        [[ $previous == "$plugins/$previous_id" && ! -L $previous && $previous -ef /proc/self/fd/$widget_fd ]] || return 1
+        if [[ $placed == '{}' ]]; then
+            restore_missing_entry
+            return
+        fi
+        [[ $placed == "${edited_bar:-}" ]] || return 1
+        omarchy-bar set "$id" id "$previous_id" || return 1
+    else
+        [[ $placed == "${edited_bar:-}" ]] || return 1
+        omarchy-plugin-disable "$id" || return 1
     fi
-    omarchy-plugin-disable "$id" || return 1
     placed=$(bar_widget) && [[ $placed == "$previous_bar" ]]
 }
 
 activate_widget() {
-    local placed expected
-    placed=$(bar_widget)
+    local placed enabled=true
+    placed=$(bar_widget capture)
     previous_id=$(jq -r '.id // empty' <<<"$placed")
     [[ $previous_id != "$id" ]] || return 0
     previous_bar=$placed
     printf '%s\n' "$previous_bar" > "$work/bar.json"
     if [[ -n $previous_id ]]; then
-        expected=$(jq -cS --arg id "$id" '.id = $id | .entry.id = $id' <<<"$previous_bar")
-        edited_bar=$expected
+        edited_bar=$(jq -cS --arg id "$id" '.id = $id | .entry.id = $id' <<<"$previous_bar")
         omarchy-bar set "$previous_id" id "$id"
         placed=$(bar_widget)
-        jq -e --argjson old "$previous_bar" '((.entry | keys) - ($old.entry | keys)) == []' <<<"$placed" >/dev/null ||
-            fail "Unexpected Kiln bar settings after migration"
-        edited_bar=$placed
-        [[ $edited_bar == "$expected" ]] || fail "Omarchy changed the Kiln bar placement or settings"
+        [[ $placed == "$edited_bar" ]] || fail "Omarchy changed the Kiln bar placement or settings"
     else
-        omarchy-plugin-enable "$id"
+        omarchy-plugin-enable "$id" || enabled=false
         placed=$(bar_widget)
         [[ $(jq -r '.id' <<<"$placed") == "$id" ]] || fail "Omarchy did not activate Kiln"
+        edited_bar=$placed
+        [[ $enabled == true ]] || fail "Omarchy failed while enabling Kiln"
     fi
 }
 
@@ -242,7 +242,7 @@ uninstall_widget() {
     work=$(mktemp -d "$plugins/.$removed.bak.XXXXXXXX")
     trap cleanup EXIT
     save_widget
-    [[ $(bar_widget) == "$placed" ]] || fail "Kiln bar entry changed during uninstall"
+    [[ $(bar_widget capture) == "$placed" ]] || fail "Kiln bar entry changed during uninstall"
     if [[ -n $previous_id ]]; then
         previous_bar=$placed
         printf '%s\n' "$previous_bar" > "$work/bar.json"
