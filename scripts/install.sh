@@ -150,7 +150,7 @@ bar_widget() {
         else
             [[ $digest == "$(<"$work/layout.sha256")" ]] || {
                 echo "Other Omarchy bar entries changed" >&2
-                return 1
+                [[ $1 == report ]] || return 1
             }
         fi
     fi
@@ -199,7 +199,7 @@ restore_bar() {
         original_paths_restored || return 1
         omarchy-plugin-disable "$id" || return 1
     fi
-    placed=$(bar_widget verify) && [[ $placed == "$previous_bar" ]]
+    placed=$(bar_widget report) && [[ $placed == "$previous_bar" ]]
 }
 
 capture_bar() {
