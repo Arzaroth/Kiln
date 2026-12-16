@@ -208,6 +208,18 @@ test("managed Pi and native OpenCode sessions use the Omarchy agent class", () =
         [...prefix, "opencode", "omarchy/" + native.id])
 })
 
+test("Run keeps paired targets scoped to the chosen harness", () => {
+    const launch = (row, harness) => Array.from(models.managedCommand(row, "launch", "/kiln", harness))
+    const paired = network({...remote, paired: true})[1]
+    assert.deepEqual(launch(paired, "opencode"), ["omarchy-launch-terminal", "--app-id=org.omarchy.agent",
+        "-e", "/kiln", "opencode", "omarchy/" + remote.id])
+    assert.deepEqual(launch(paired, "pi"), ["omarchy-agent", "--local-model", remote.id])
+    assert.deepEqual(launch(paired, "other"), [])
+    assert.deepEqual(launch({...paired, id: "another/" + recipe.id}, "opencode"), [])
+    for (const row of [listing(null), listing({...local, unit: "inactive"}), ...network(remote)])
+        for (const harness of ["opencode", "pi"]) assert.deepEqual(launch(row, harness), [])
+})
+
 test("widget accepts only structured update reports and keeps owner messages plain", () => {
     const update = {current: "1.3.0", latest: "1.4.0", available: true, owner: "use\nGit"}
     assert.equal(parse("release", update).owner, "use Git")

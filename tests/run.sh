@@ -73,4 +73,5 @@ if ! grep -q 'MANAGER_PASS' "$work/log" || grep -Eq 'MANAGER_FAIL|ERROR|WARN sce
     exit 1
 fi
 [[ $(cat "$work/home/actions") == "remove alpha" ]]
+[[ $(cat "$work/home/.config/kiln/harness") == "pi" ]]
 echo "Quickshell panel and command checks passed"
