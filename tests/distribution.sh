@@ -19,6 +19,7 @@ tag=v$version
 name=kiln-$tag-linux-$(uname -m)
 release=$temp/releases/$tag
 mkdir -p "$HOME" "$temp/bin"
+echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
 
 cat > "$temp/bin/mock" <<'MOCK'
 #!/usr/bin/env bash
@@ -32,8 +33,10 @@ case "${0##*/}" in
             *) exit 1 ;;
         esac ;;
     omarchy-bar)
-        [[ $* == "set arzaroth.local-models id arzaroth.kiln" && ! -f $HOME/refuse ]] || exit 1
-        jq --arg id "$4" '.bar.layout.left[1].id = $id' "$HOME/layout" > "$HOME/changed"
+        [[ $1 == set && $3 == id && ! -f $HOME/refuse ]] || exit 1
+        jq -e --arg old "$2" --arg id "$4" '
+            if .bar.layout.left[1].id != $old then error("wrong widget")
+            else .bar.layout.left[1].id = $id end' "$HOME/layout" > "$HOME/changed"
         mv "$HOME/changed" "$HOME/layout" ;;
     omarchy-plugin-list) [[ ! -f $HOME/hidden ]] || exit 1; jq -s '.' "$HOME"/.config/omarchy/plugins/*/manifest.json ;;
     omarchy-plugin-enable) [[ -f $HOME/.config/omarchy/plugins/$1/.kiln-install && ! -f $HOME/refuse ]] ;;

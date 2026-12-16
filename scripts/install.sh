@@ -68,19 +68,16 @@ find_widget() {
 }
 
 activate_widget() {
-    if [[ -n $previous && $previous != "$target" ]]; then
-        local old=${previous##*/} placement
-        placement=$(omarchy-shell shell listShellConfig | jq -er --arg old "$old" --arg id "$id" '
-            [.bar.layout[]?[]? | if type == "object" then .id else . end] as $entries
-            | if ($entries | index($old)) == null then "enable"
-              elif ($entries | index($id)) != null then error("Both Kiln widgets are on the bar")
-              else "replace" end')
-        if [[ $placement == replace ]]; then
-            omarchy-bar set "$old" id "$id"
-            return
-        fi
+    local placed
+    placed=$(omarchy-shell shell listShellConfig | jq -er --arg current "$current" --arg legacy "$legacy" '
+        [.bar.layout[]?[]? | if type == "object" then .id else . end
+          | select(. == $current or . == $legacy)]
+        | if length > 1 then error("Multiple Kiln widgets are on the bar") else .[0] // "" end')
+    if [[ -n $placed && $placed != "$id" ]]; then
+        omarchy-bar set "$placed" id "$id"
+    else
+        omarchy-plugin-enable "$id"
     fi
-    omarchy-plugin-enable "$id"
 }
 
 install_plugin() {
