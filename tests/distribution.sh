@@ -36,8 +36,10 @@ case "${0##*/}" in
         [[ $1 == set && $3 == id && ! -f $HOME/refuse ]] || exit 1
         if [[ -f $HOME/no-restore && $2 == arzaroth.kiln ]]; then exit 0; fi
         jq -e --arg old "$2" --arg id "$4" '
-            if .bar.layout.left[1].id != $old then error("wrong widget")
-            else .bar.layout.left[1].id = $id end' "$HOME/layout" > "$HOME/changed"
+            .bar.layout[][] |= (
+                if . == $old then error("widget entry must be an object")
+                elif type == "object" and .id == $old then .id = $id
+                else . end)' "$HOME/layout" > "$HOME/changed"
         mv "$HOME/changed" "$HOME/layout"
         if [[ -f $HOME/lost ]]; then echo '{"bar":{"layout":{"left":[]}}}' > "$HOME/layout"; exit 1; fi
         if [[ -f $HOME/late ]]; then rm "$HOME/late"; exit 1; fi ;;
@@ -142,6 +144,13 @@ reject
 [[ -f $legacy/previous && ! -e $target && -L $HOME/.local/bin/kiln ]]
 rm "$HOME/refuse"
 cp "$HOME/layout" "$temp/legacy-layout"
+echo '{"bar":{"layout":{"right":["before","arzaroth.local-models",{"id":"after"}]}}}' > "$HOME/layout"
+cp "$HOME/layout" "$temp/string-layout"
+reject
+grep -q "widget entry must be an object" "$temp/rejected"
+cmp "$HOME/layout" "$temp/string-layout"
+[[ -f $legacy/previous && ! -e $target && -L $HOME/.local/bin/kiln ]]
+cp "$temp/legacy-layout" "$HOME/layout"
 touch "$HOME/lost"
 reject
 grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
@@ -196,13 +205,36 @@ KILN_DOWNLOAD_URL=file://$temp/older scripts/install.sh --version "$version"
 scripts/install.sh --uninstall
 [[ $(<"$HOME/removed") == arzaroth.local-models ]]
 rm "$HOME/removed"
+cat > "$temp/bin/mv" <<'RACE'
+#!/usr/bin/env bash
+set -eu
+if [[ $1 == -T && $2 == */arzaroth.local-models && $3 == */old ]]; then
+    /usr/bin/mv "$2" "$HOME/original"
+    mkdir "$2"
+    touch "$2/.kiln-install" "$2/replacement"
+fi
+exec /usr/bin/mv "$@"
+RACE
+chmod +x "$temp/bin/mv"
+reject
+grep -q "Plugin directory changed" "$temp/rejected"
+[[ -f $legacy/replacement && -f $HOME/original/.kiln-install && ! -e $target ]]
+rm "$temp/bin/mv"
+mv "$legacy" "$temp/replacement"
+mv "$HOME/original" "$legacy"
 mkdir "$temp/race"
 cp -R scripts manifest.json qmldir ./*.qml ./*.js i18n LICENSE "$temp/race/"
 cat >> "$temp/race/scripts/install-core.sh" <<'RACE'
-other=$HOME/.config/omarchy/plugins/arzaroth.kiln
+other=$HOME/.config/omarchy/plugins/${RACE_ID:-arzaroth.kiln}
 mkdir "$other"
 if [[ ! -f $HOME/empty-race ]]; then touch "$other/.kiln-install" "$other/unrelated"; fi
 RACE
+if RACE_ID=arzaroth.local-models "$temp/race/scripts/install.sh" > "$temp/rejected" 2>&1; then exit 1; fi
+grep -q "Another Kiln plugin appeared" "$temp/rejected"
+backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+[[ -f $legacy/unrelated && ! -e $target && -f $backup/old/.kiln-install ]]
+mv "$legacy" "$temp/alternate"
+mv "$backup/old" "$legacy"
 if "$temp/race/scripts/install.sh" > "$temp/rejected" 2>&1; then exit 1; fi
 backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
 [[ -f $target/unrelated && ! -e $legacy && -f $backup/old/.kiln-install ]]
