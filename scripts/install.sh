@@ -231,7 +231,7 @@ capture_bar() {
 }
 
 activate_widget() {
-    local placed section index expected enabled=true
+    local placed section index enabled=true
     placed=$(bar_widget verify) && [[ $placed == "$previous_bar" ]] || fail "Kiln bar entry changed before activation"
     [[ $previous_id != "$id" ]] || return 0
     if ! published_widget_at "$target" || ! other_widget_absent "$target"; then
@@ -258,15 +258,10 @@ activate_widget() {
         bar_change_pending=false
     else
         index=$(<"$work/enable-index")
-        expected=$(jq -cnS --arg id "$id" --argjson index "$index" '{section:"right", index:$index, id:$id, entry:{id:$id}}')
-        if omarchy-plugin-enable "$id" --section right --index "$index"; then
-            edited_bar=$expected
-        else
-            enabled=false
-        fi
+        edited_bar=$(jq -cnS --arg id "$id" --argjson index "$index" '{section:"right", index:$index, id:$id, entry:{id:$id}}')
+        omarchy-plugin-enable "$id" --section right --index "$index" || enabled=false
         placed=$(bar_widget verify) || placed=$(bar_widget verify)
-        [[ $placed == "$expected" ]] || fail "Omarchy did not activate Kiln at the requested position"
-        edited_bar=$expected
+        [[ $placed == "$edited_bar" ]] || fail "Omarchy did not activate Kiln at the requested position"
         [[ $enabled == true ]] || fail "Omarchy failed while enabling Kiln"
     fi
 }
