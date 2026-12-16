@@ -53,6 +53,11 @@ class Kiln(unittest.TestCase):
         self.assertTrue(status["available"])
         self.assertEqual(self.cli("--version").strip(), "Kiln " + status["current"])
         plugin = self.home / ".config/omarchy/plugins/arzaroth.kiln"
+        legacy = plugin.with_name("arzaroth.local-models")
+        legacy.mkdir(parents=True)
+        self.assertIn("Migrate the widget", self.cli("--update", error=True))
+        self.assertIn("Migrate the widget", json.loads(self.cli("list", "--json"))["update"]["owner"])
+        legacy.rmdir()
         (plugin / ".git").mkdir(parents=True)
         self.assertIn("managed separately", self.cli("--update", error=True))
         self.cli("remove", "ollama/demo", error=True)

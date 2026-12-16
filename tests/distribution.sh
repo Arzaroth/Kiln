@@ -13,6 +13,7 @@ export XDG_CONFIG_HOME=$HOME/.config XDG_CACHE_HOME=$HOME/.cache
 export KILN_API_URL=file://$temp KILN_DOWNLOAD_URL=file://$temp/releases
 id=arzaroth.kiln
 target=$HOME/.config/omarchy/plugins/$id
+legacy=${target%/*}/arzaroth.local-models
 version=$(jq -er .version manifest.json)
 tag=v$version
 name=kiln-$tag-linux-$(uname -m)
@@ -24,14 +25,23 @@ cat > "$temp/bin/mock" <<'MOCK'
 set -eu
 case "${0##*/}" in
     omarchy-plugin-validate) test -f "$1/$(jq -er .entryPoints.barWidget "$1/manifest.json")" ;;
-    omarchy-shell) test "$*" = "shell rescanPlugins" && echo scan >> "$HOME/scans" ;;
-    omarchy-plugin-list) [[ ! -f $HOME/hidden ]] || exit 1; echo '[{"id":"arzaroth.kiln"}]' ;;
-    omarchy-plugin-enable) test "$*" = "arzaroth.kiln" && test ! -f "$HOME/refuse" ;;
+    omarchy-shell)
+        case "$*" in
+            "shell rescanPlugins") echo scan >> "$HOME/scans" ;;
+            "shell listShellConfig") cat "$HOME/layout" ;;
+            *) exit 1 ;;
+        esac ;;
+    omarchy-bar)
+        [[ $* == "set arzaroth.local-models id arzaroth.kiln" && ! -f $HOME/refuse ]] || exit 1
+        jq --arg id "$4" '.bar.layout.left[1].id = $id' "$HOME/layout" > "$HOME/changed"
+        mv "$HOME/changed" "$HOME/layout" ;;
+    omarchy-plugin-list) [[ ! -f $HOME/hidden ]] || exit 1; jq -s '.' "$HOME"/.config/omarchy/plugins/*/manifest.json ;;
+    omarchy-plugin-enable) [[ -f $HOME/.config/omarchy/plugins/$1/.kiln-install && ! -f $HOME/refuse ]] ;;
     omarchy-plugin-remove) test "$*" = "arzaroth.kiln --yes" && touch "$HOME/removed" ;;
 esac
 MOCK
 chmod +x "$temp/bin/mock"
-for cmd in omarchy-shell omarchy-plugin-{enable,validate,list,remove}; do
+for cmd in omarchy-shell omarchy-bar omarchy-plugin-{enable,validate,list,remove}; do
     ln -s mock "$temp/bin/$cmd"
 done
 
@@ -88,7 +98,31 @@ mkdir -p "$target"
 reject
 reject --uninstall
 rmdir "$target"
+ln -s "$temp/not-installed" "$legacy"
+reject
+[[ -L $legacy && ! -e $target ]]
+rm "$legacy"
+mkdir -p "$legacy/.git"
+touch "$legacy/.kiln-install"
+reject
+[[ -d $legacy/.git && ! -e $target ]]
+rmdir "$legacy/.git"
+mkdir "$target"
+reject
+grep -q "managed separately" "$temp/rejected"
+touch "$target/.kiln-install"
+reject
+grep -q "Both Kiln plugin directories" "$temp/rejected"
+rm "$target/.kiln-install"
+rmdir "$target"
+echo '{"bar":{"layout":{"left":[{"id":"other"},{"id":"arzaroth.local-models","size":12}]}}}' > "$HOME/layout"
+touch "$legacy/previous" "$HOME/refuse"
+reject
+[[ -f $legacy/previous && ! -e $target && -L $HOME/.local/bin/kiln ]]
+rm "$HOME/refuse"
 scripts/install.sh
+[[ ! -e $legacy && -d $target ]]
+jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.kiln","size":12}]' "$HOME/layout"
 [[ ! -L $HOME/.local/bin/kiln ]]
 mkdir -p "$target/.git"
 reject
@@ -97,6 +131,7 @@ rmdir "$target/.git"
 ui=$(dirname "$(jq -er .entryPoints.barWidget "$target/manifest.json")")
 [[ $ui == ui-* ]]
 cmp manifest.json "$target/$ui/manifest.json"
+jq -e '.id == "arzaroth.kiln" and (.barWidget.aliases | index("kiln") != null)' "$target/manifest.json"
 cmp Widget.qml "$target/$ui/Widget.qml"
 cmp ImageUpdates.qml "$target/$ui/ImageUpdates.qml"
 [[ $("$HOME/.local/bin/kiln" --version) == "Kiln $version" ]]
@@ -109,6 +144,18 @@ cmp "$payload/$ui/Models.js" Models.js
 [[ $("$temp/$name/scripts/build.sh") == "$temp/$name/kiln" ]]
 "$temp/$name/scripts/stage-widget.sh" "$temp/widget"
 diff -r "$payload" "$temp/widget"
+mkdir -p "$temp/older/$tag"
+sed -i 's/arzaroth\.kiln/arzaroth.local-models/g' "$temp/$name/manifest.json" \
+    "$temp/$name/scripts/stage-widget.sh" "$payload/manifest.json" "$payload/$ui"/{manifest.json,Widget.qml}
+mv "$payload" "${payload%/*}/arzaroth.local-models"
+tar -czf "$temp/older/$tag/$name.tar.gz" -C "$temp" "$name"
+(cd "$temp/older/$tag" && sha256sum "$name.tar.gz" > SHA256SUMS)
+mv "$target" "$legacy"
+KILN_DOWNLOAD_URL=file://$temp/older scripts/install.sh --version "$version"
+[[ ! -e $target && -f $legacy/.kiln-install ]]
+echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
+scripts/install.sh --release
+[[ ! -e $legacy && -f $target/.kiln-install ]]
 marker=$HOME/.local/share/kiln/.kiln-install
 : > "$marker"
 scripts/install-core.sh
