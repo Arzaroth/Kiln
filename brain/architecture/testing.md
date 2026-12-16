@@ -26,8 +26,10 @@ Catalog tests simulate replaced imports, changes to resolved deployment settings
 ## Branch checks
 
 Run `mise run check` during development. Run `mise run gate` on committed
-changes after fetching the target branch. Set `BASE_REF` for a non-default
-target. Use the dependencies listed in the README. On Omarchy, run `tests/run.sh` as well. The native plugin validator checks the whole directory, including hidden files.
+changes after fetching the target branch. The gate checks for a clean tree
+and complete history before starting coverage. Both CI and the local gate
+run ShellCheck on the scripts, including the extensionless helpers in
+`.repo` and `mise-tasks`. Set `BASE_REF` for a non-default target. Use the dependencies listed in the README. On Omarchy, run `tests/run.sh` as well. The native plugin validator checks the whole directory, including hidden files.
 
 PRs check mapped contracts and compare security findings with the merge base.
 `mise run audit` checks the full history for secrets and the current tree for
