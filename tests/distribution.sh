@@ -28,8 +28,8 @@ case "${0##*/}" in
     omarchy-plugin-validate) test -f "$1/$(jq -er .entryPoints.barWidget "$1/manifest.json")" ;;
     omarchy-shell)
         case "$*" in
-            "shell rescanPlugins") echo scan >> "$HOME/scans" ;;
-            "shell listShellConfig") cat "$HOME/layout" ;;
+            "shell rescanPlugins") [[ ! -f $HOME/no-scan ]] || exit 1; echo scan >> "$HOME/scans" ;;
+            "shell listShellConfig") [[ ! -f $HOME/no-query ]] || exit 1; cat "$HOME/layout" ;;
             *) exit 1 ;;
         esac ;;
     omarchy-bar)
@@ -64,9 +64,11 @@ case "${0##*/}" in
         mv "$HOME/changed" "$HOME/layout"
         if [[ -f $HOME/late ]]; then rm "$HOME/late"; exit 1; fi ;;
     omarchy-plugin-disable)
-        jq --arg id "$1" 'del(.bar.layout[][] | select(.id == $id))' "$HOME/layout" > "$HOME/changed"
+        jq --arg id "$1" 'del(.bar.layout[][] | select((if type == "object" then .id else . end) == $id))' "$HOME/layout" > "$HOME/changed"
         mv "$HOME/changed" "$HOME/layout"
-        echo "$1" > "$HOME/removed" ;;
+        echo "$1" > "$HOME/removed"
+        if [[ -f $HOME/unreadable ]]; then touch "$HOME/no-query"; fi
+        [[ ! -f $HOME/disable-error ]] || exit 1 ;;
 esac
 MOCK
 chmod +x "$temp/bin/mock"
@@ -223,7 +225,20 @@ tar -czf "$temp/older/$tag/$name.tar.gz" -C "$temp" "$name"
 (cd "$temp/older/$tag" && sha256sum "$name.tar.gz" > SHA256SUMS)
 KILN_DOWNLOAD_URL=file://$temp/older scripts/install.sh --version "$version"
 [[ ! -e $target && -f $legacy/.kiln-install ]]
-scripts/install.sh --uninstall > "$temp/uninstalled"
+touch "$HOME/unreadable"
+reject --uninstall
+backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+grep -q 'Could not restore the Kiln bar entry' "$temp/rejected"
+[[ -f $legacy/.kiln-install ]]
+jq -e '.section == "left" and .index == 1 and .entry == {"id":"arzaroth.local-models","size":12}' "$backup/bar.json"
+rm "$HOME/unreadable" "$HOME/no-query"
+jq '.bar.layout.right = ["other-widget"]' "$temp/legacy-layout" > "$HOME/layout"
+touch "$HOME/disable-error" "$HOME/no-scan"
+scripts/install.sh --uninstall > "$temp/uninstalled" 2> "$temp/warnings"
+grep -q 'Disable reported an error' "$temp/warnings"
+grep -q 'Retry with omarchy-shell shell rescanPlugins' "$temp/warnings"
+jq -e '.bar.layout == {left:[{"id":"other"}],right:["other-widget"]}' "$HOME/layout"
+rm "$HOME/disable-error" "$HOME/no-scan"
 saved=$(sed -n 's/^Removed .* Backup kept in //p' "$temp/uninstalled")
 [[ $(<"$HOME/removed") == arzaroth.local-models && ! -e $legacy && -f $saved/.kiln-install ]]
 mv "$saved" "$legacy"
