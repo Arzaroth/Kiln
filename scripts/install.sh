@@ -34,8 +34,14 @@ download() {
     [[ $(jq -er .version "$source_dir/manifest.json") == "${tag#v}" ]] || fail "Version mismatch"
 }
 
+other_widget_absent() {
+    local other=$plugins/$legacy
+    if [[ $1 == "$other" ]]; then other=$plugins/$current; fi
+    [[ ! -e $other && ! -L $other ]]
+}
+
 cleanup() {
-    local status=$?
+    local status=$? keep=false
     if [[ $status != 0 && $installed == true ]]; then
         if [[ -f $work/marker ]]; then mv -Tf "$work/marker" "$marker"; else rm -f "$marker"; fi
         local bin=$HOME/.local/bin/kiln
@@ -48,10 +54,10 @@ cleanup() {
             mv -T "$target" "$work/failed"
         fi
     fi
-    if [[ $status != 0 && -d $work/old ]]; then
-        if ! mv -Tn "$work/old" "$previous" || [[ -d $work/old ]]; then
+    if [[ $status != 0 && ( -e $work/old || -L $work/old ) ]]; then
+        if ! other_widget_absent "$previous" || ! mv -Tn "$work/old" "$previous" || [[ -e $work/old || -L $work/old ]]; then
             echo "Backup kept in $work" >&2
-            return 1
+            keep=true
         fi
     fi
     if [[ $status != 0 && $installed == true ]]; then
@@ -60,7 +66,7 @@ cleanup() {
             restore_bar || echo "Could not restore the Kiln bar entry. Check the Omarchy layout." >&2
         fi
     fi
-    rm -rf "$work"
+    if [[ $keep == false ]]; then rm -rf "$work"; fi
 }
 
 check_widget_owner() {
@@ -74,6 +80,8 @@ find_widget() {
     for path in "$plugins/$current" "$plugins/$legacy"; do
         [[ -e $path || -L $path ]] || continue
         [[ -z $previous ]] || fail "Both Kiln plugin directories exist. Keep only one before installing."
+        [[ -d $path && ! -L $path ]] || fail "Existing plugin is managed separately: $path"
+        exec {widget_fd}<"$path/"
         check_widget_owner "$path"
         previous=$path
     done
@@ -127,12 +135,15 @@ install_plugin() {
     find_widget
     if [[ -n $previous ]]; then
         mv -T "$previous" "$work/old"
+        [[ $work/old -ef /proc/self/fd/$widget_fd ]] || fail "Plugin directory changed during installation"
+        check_widget_owner "$work/old"
     fi
     local bin=$HOME/.local/bin/kiln
     if [[ -f $bin || -L $bin ]]; then cp -a "$bin" "$work/bin"; fi
     if [[ -f $marker ]]; then cp -a "$marker" "$work/marker"; fi
     "$source_dir/scripts/install-core.sh"
     installed=true
+    other_widget_absent "$target" || fail "Another Kiln plugin appeared during installation"
     mv -Tn "$work/new" "$target"
     [[ ! -d $work/new ]] || fail "Plugin directory appeared during installation"
     published=true
@@ -140,6 +151,8 @@ install_plugin() {
     for ((attempt=0; attempt<40; attempt++)); do
         if omarchy-plugin-list --json | jq -e --arg id "$id" 'any(.[]; .id == $id)' >/dev/null; then
             activate_widget
+            other_widget_absent "$target" || fail "Another Kiln plugin appeared during installation"
+            [[ $target/.kiln-install -ef $work/widget-marker ]] || fail "Plugin directory changed during installation"
             return
         fi
         sleep 0.05

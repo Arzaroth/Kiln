@@ -204,8 +204,10 @@ mkdir "$other"
 if [[ ! -f $HOME/empty-race ]]; then touch "$other/.kiln-install" "$other/unrelated"; fi
 RACE
 if "$temp/race/scripts/install.sh" > "$temp/rejected" 2>&1; then exit 1; fi
-[[ -f $target/unrelated && -f $legacy/.kiln-install ]]
+backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+[[ -f $target/unrelated && ! -e $legacy && -f $backup/old/.kiln-install ]]
 mv "$target" "$temp/unrelated"
+mv "$backup/old" "$legacy"
 jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.local-models","size":12}]' "$HOME/layout"
 scripts/install.sh --release
 [[ ! -e $legacy && -f $target/.kiln-install ]]
