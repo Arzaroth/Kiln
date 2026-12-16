@@ -122,7 +122,7 @@ bar_widget() {
           | (.value | if type == "object" then .id else . end) as $id
           | if ($id | type) != "string" or $id == "" then error("Invalid Omarchy bar layout") else . end
           | select($id == $current or $id == $legacy)
-          | {section: $section.key, index: .key, entry: .value, id: $id}]
+          | {section: $section.key, index: .key, entry: (if .value | type == "string" then {id:$id} else .value end), id: $id}]
         | if length > 1 then error("Multiple Kiln widgets are on the bar") else .[0] // {} end'
 }
 
@@ -182,9 +182,12 @@ activate_widget() {
     previous_bar=$placed
     printf '%s\n' "$previous_bar" > "$work/bar.json"
     if [[ -n $previous_id ]]; then
-        omarchy-bar set "$previous_id" id "$id"
         expected=$(jq -cS --arg id "$id" '.id = $id | .entry.id = $id' <<<"$previous_bar")
+        edited_bar=$expected
+        omarchy-bar set "$previous_id" id "$id"
         placed=$(bar_widget)
+        jq -e --argjson old "$previous_bar" '((.entry | keys) - ($old.entry | keys)) == []' <<<"$placed" >/dev/null ||
+            fail "Unexpected Kiln bar settings after migration"
         edited_bar=$placed
         [[ $edited_bar == "$expected" ]] || fail "Omarchy changed the Kiln bar placement or settings"
     else
