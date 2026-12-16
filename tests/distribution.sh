@@ -685,21 +685,27 @@ for layout in '{}' '{"bar":{"layout":null}}' '{"bar":{"layout":{"left":"bad"}}}'
     grep -q 'Invalid Omarchy bar layout' "$temp/rejected"
 done
 [[ ! -e $legacy && -f $target/.kiln-install ]]
-echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
-echo twice > "$HOME/retry-enable"
 rm -f "$HOME/removed"
-echo '{"bar":{"layout":{"right":["other"]}}}' > "$HOME/layout"
-MOVE_ADDITION=yes reject --release
-grep -q 'Could not restore the Kiln bar entry' "$temp/rejected"
-[[ ! -e $HOME/removed && -f $target/.kiln-install ]]
-jq -e '.bar.layout.right == [{id:"arzaroth.kiln"},"other"]' "$HOME/layout"
+for reads in readable twice; do
+    echo '{"bar":{"layout":{"right":["other"]}}}' > "$HOME/layout"
+    if [[ $reads == twice ]]; then echo twice > "$HOME/retry-enable"; fi
+    MOVE_ADDITION=yes reject --release
+    if [[ $reads == readable ]]; then grep -q 'requested position' "$temp/rejected"; fi
+    grep -q 'Could not restore the Kiln bar entry' "$temp/rejected"
+    [[ ! -e $HOME/removed && -f $target/.kiln-install ]]
+    jq -e '.bar.layout.right == [{id:"arzaroth.kiln"},"other"]' "$HOME/layout"
+done
 rm "$HOME/enables"
 echo '{"bar":{"layout":{"right":[{"id":"omarchy.tray"},"last"]}}}' > "$HOME/layout"
-reject --release
-[[ $(<"$HOME/enables") == arzaroth.kiln && $(<"$HOME/removed") == arzaroth.kiln ]]
-[[ ! -e $HOME/skip-once && ! -e $HOME/skip-twice && -f $target/.kiln-install ]]
-jq -e '.bar.layout.right == [{id:"omarchy.tray"},"last"]' "$HOME/layout"
-rm "$HOME/enables" "$HOME/removed"
+for result in success error; do
+    if [[ $result == error ]]; then touch "$HOME/plain-error"; fi
+    reject --release
+    [[ $(<"$HOME/enables") == arzaroth.kiln && $(<"$HOME/removed") == arzaroth.kiln ]]
+    [[ ! -e $HOME/skip-once && ! -e $HOME/skip-twice && -f $target/.kiln-install ]]
+    jq -e '.bar.layout.right == [{id:"omarchy.tray"},"last"]' "$HOME/layout"
+    rm "$HOME/enables" "$HOME/removed"
+done
+rm "$HOME/plain-error"
 : > "$HOME/retry-enable"
 scripts/install.sh --release
 scripts/install.sh --release
