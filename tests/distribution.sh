@@ -538,10 +538,13 @@ jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.local-models","size":
 rm "$HOME/disappear"
 touch "$HOME/late"
 reject
-failed=$(sed -n 's/^Replaced plugin kept in //p' "$temp/rejected")
-[[ -f $failed/unrelated && $failed/.kiln-install -ef $HOME/published/.kiln-install ]]
-[[ -f $legacy/.kiln-install && ! -e $target ]]
-jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.local-models","size":12}]' "$HOME/layout"
+backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+[[ -f $target/unrelated && $target/.kiln-install -ef $HOME/published/.kiln-install ]]
+[[ -f $backup/old/.kiln-install && ! -e $legacy && ! -e $backup/failed ]]
+jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.kiln","size":12}]' "$HOME/layout"
+mv "$target" "$temp/displaced"
+mv "$backup/old" "$legacy"
+cp "$temp/legacy-layout" "$HOME/layout"
 rm "$temp/bin/mv"
 echo removed > "$HOME/compete"
 reject
