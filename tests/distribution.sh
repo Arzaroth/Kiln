@@ -96,7 +96,9 @@ case "${0##*/}" in
     omarchy-plugin-list) [[ ! -f $HOME/hidden ]] || exit 1; jq -s '.' "$HOME"/.config/omarchy/plugins/*/manifest.json ;;
     omarchy-plugin-enable)
         [[ -f $HOME/.config/omarchy/plugins/$1/.kiln-install && ! -f $HOME/refuse ]] || exit 1
-        jq --arg id "$1" '.bar.layout.right += [{id:$id}]' "$HOME/layout" > "$HOME/changed"
+        jq --arg id "$1" '
+            if env.CHANGE_NEIGHBOR == "enable" then .bar.layout.left[0].size = 9 else . end
+            | .bar.layout.right += [{id:$id}]' "$HOME/layout" > "$HOME/changed"
         mv "$HOME/changed" "$HOME/layout"
         if [[ -f $HOME/enable-race ]]; then
             mkdir "$HOME/.config/omarchy/plugins/arzaroth.local-models"
@@ -160,7 +162,15 @@ reject
 grep -q "failed while enabling Kiln" "$temp/rejected"
 [[ $(<"$HOME/removed") == arzaroth.kiln && ! -e $target ]]
 jq -e '.bar.layout.right == []' "$HOME/layout"
-rm "$HOME/plain-error" "$HOME/removed"
+rm "$HOME/removed"
+echo '{"bar":{"layout":{"left":[{"id":"other","size":3}],"right":[]}}}' > "$HOME/layout"
+CHANGE_NEIGHBOR=enable reject
+grep -q 'Could not restore the Kiln bar entry' "$temp/rejected"
+backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+[[ -f $backup/bar.json && ! -e $HOME/removed ]]
+jq -e '.bar.layout == {left:[{id:"other",size:9}],right:[{id:"arzaroth.kiln"}]}' "$HOME/layout"
+rm "$HOME/plain-error"
+echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
 touch "$HOME/late"
 reject
 [[ ! -e $target && ! -f $HOME/late ]]
