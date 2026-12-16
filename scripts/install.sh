@@ -57,11 +57,13 @@ restore_file() {
 cleanup() {
     local status=$? keep=false
     if [[ $status != 0 && $installed == true ]]; then
-        restore_file "$work/marker" "$marker"
-        restore_file "$work/bin" "$HOME/.local/bin/kiln"
+        restore_file "$work/marker" "$marker" || keep=true
+        restore_file "$work/bin" "$HOME/.local/bin/kiln" || keep=true
         if [[ $published == true ]] && published_widget_at "$target"; then
-            mv -T "$target" "$work/failed"
-            if ! published_widget_at "$work/failed"; then
+            if ! mv -T "$target" "$work/failed"; then
+                echo "Could not move the failed widget from $target" >&2
+                keep=true
+            elif ! published_widget_at "$work/failed"; then
                 echo "Replaced plugin kept in $work/failed" >&2
                 keep=true
             fi
@@ -69,7 +71,6 @@ cleanup() {
     fi
     if [[ $status != 0 && ( -e $work/old || -L $work/old ) ]]; then
         if ! other_widget_absent "$previous" || ! mv -Tn "$work/old" "$previous" || [[ -e $work/old || -L $work/old ]]; then
-            echo "Backup kept in $work" >&2
             keep=true
         fi
     fi
@@ -79,7 +80,11 @@ cleanup() {
             restore_bar || echo "Could not restore the Kiln bar entry. Check the Omarchy layout." >&2
         fi
     fi
-    if [[ $keep == false ]]; then rm -rf "$work"; fi
+    if [[ $keep == true ]]; then
+        echo "Backup kept in $work" >&2
+    else
+        rm -rf "$work"
+    fi
 }
 
 check_widget_owner() {
