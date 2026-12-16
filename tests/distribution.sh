@@ -677,21 +677,29 @@ if [[ $CHANGE_BACKUP == git ]]; then
     mkdir "$old/.git"
 else
     mv "$old" "$old.displaced"
-    mkdir "$old"
-    touch "$old/.kiln-install" "$old/replacement"
+    if [[ $CHANGE_BACKUP != rename ]]; then
+        mkdir "$old"
+        touch "$old/.kiln-install" "$old/replacement"
+    fi
 fi
+[[ $CHANGE_BACKUP != fail ]]
 BUILD
-for change in git replace; do
+for change in git rename replace fail; do
     touch "$target/before-build"
-    (cd "$target" && CHANGE_BACKUP=$change "$temp/race/scripts/install.sh") > "$temp/changed-backup" 2>&1
+    if (cd "$target" && CHANGE_BACKUP=$change "$temp/race/scripts/install.sh") > "$temp/changed-backup" 2>&1; then
+        [[ $change != fail && -f $target/.kiln-install && ! -e $target/before-build ]]
+    else
+        [[ $change == fail && ! -e $target ]]
+    fi
     grep -q "Saved plugin changed" "$temp/changed-backup"
     backup=$(sed -n 's/^Backup kept in //p' "$temp/changed-backup")
-    [[ -f $target/.kiln-install && ! -e $legacy && -f $backup/old/.kiln-install ]]
-    if [[ $change == git ]]; then
-        [[ -d $backup/old/.git && -f $backup/old/before-build ]]
-    else
-        [[ -f $backup/old/replacement && -f $backup/old.displaced/before-build ]]
-    fi
+    [[ -d $backup && ! -e $legacy ]]
+    case $change in
+        git) [[ -d $backup/old/.git && -f $backup/old/before-build ]] ;;
+        rename) [[ ! -e $backup/old && -f $backup/old.displaced/before-build ]] ;;
+        replace|fail) [[ -f $backup/old/replacement && -f $backup/old.displaced/before-build ]] ;;
+    esac
+    if [[ $change == fail ]]; then mv "$backup/old.displaced" "$target"; fi
 done
 cp "$temp/legacy-layout" "$HOME/layout"
 touch "$HOME/late"
