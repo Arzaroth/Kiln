@@ -37,17 +37,22 @@ case "${0##*/}" in
         jq -e --arg old "$2" --arg id "$4" '
             if .bar.layout.left[1].id != $old then error("wrong widget")
             else .bar.layout.left[1].id = $id end' "$HOME/layout" > "$HOME/changed"
-        mv "$HOME/changed" "$HOME/layout" ;;
+        mv "$HOME/changed" "$HOME/layout"
+        if [[ -f $HOME/late ]]; then rm "$HOME/late"; exit 1; fi ;;
     omarchy-plugin-list) [[ ! -f $HOME/hidden ]] || exit 1; jq -s '.' "$HOME"/.config/omarchy/plugins/*/manifest.json ;;
     omarchy-plugin-enable)
         [[ -f $HOME/.config/omarchy/plugins/$1/.kiln-install && ! -f $HOME/refuse ]] || exit 1
         jq --arg id "$1" '.bar.layout.right += [{id:$id}]' "$HOME/layout" > "$HOME/changed"
+        mv "$HOME/changed" "$HOME/layout"
+        if [[ -f $HOME/late ]]; then rm "$HOME/late"; exit 1; fi ;;
+    omarchy-plugin-disable)
+        jq --arg id "$1" 'del(.bar.layout.right[] | select(.id == $id))' "$HOME/layout" > "$HOME/changed"
         mv "$HOME/changed" "$HOME/layout" ;;
     omarchy-plugin-remove) test "$*" = "arzaroth.kiln --yes" && touch "$HOME/removed" ;;
 esac
 MOCK
 chmod +x "$temp/bin/mock"
-for cmd in omarchy-shell omarchy-bar omarchy-plugin-{enable,validate,list,remove}; do
+for cmd in omarchy-shell omarchy-bar omarchy-plugin-{enable,disable,validate,list,remove}; do
     ln -s mock "$temp/bin/$cmd"
 done
 
@@ -80,6 +85,10 @@ reject
 [[ ! -e $target && ! -e $HOME/.local/bin/kiln ]]
 [[ $(wc -l < "$HOME/scans") == 2 ]]
 rm "$HOME/refuse"
+touch "$HOME/late"
+reject
+[[ ! -e $target && ! -f $HOME/late ]]
+jq -e '.bar.layout.right == []' "$HOME/layout"
 (
     exec 8>>"$HOME/.local/bin/.kiln-update.lock"
     flock -n 8
@@ -113,6 +122,10 @@ touch "$legacy/.kiln-install"
 reject
 [[ -d $legacy/.git && ! -e $target ]]
 rmdir "$legacy/.git"
+ln -s "$temp/not-installed" "$legacy/.git"
+reject
+reject --uninstall
+rm "$legacy/.git"
 mkdir "$target"
 reject
 grep -q "managed separately" "$temp/rejected"
@@ -126,6 +139,11 @@ touch "$legacy/previous" "$HOME/refuse"
 reject
 [[ -f $legacy/previous && ! -e $target && -L $HOME/.local/bin/kiln ]]
 rm "$HOME/refuse"
+cp "$HOME/layout" "$temp/legacy-layout"
+touch "$HOME/late"
+reject
+[[ -f $legacy/previous && ! -e $target && ! -f $HOME/late ]]
+jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.local-models","size":12}]' "$HOME/layout"
 scripts/install.sh
 [[ ! -e $legacy && -d $target ]]
 jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.kiln","size":12}]' "$HOME/layout"
@@ -156,12 +174,24 @@ sed -i 's/arzaroth\.kiln/arzaroth.local-models/g' "$temp/$name/manifest.json" \
 mv "$payload" "${payload%/*}/arzaroth.local-models"
 tar -czf "$temp/older/$tag/$name.tar.gz" -C "$temp" "$name"
 (cd "$temp/older/$tag" && sha256sum "$name.tar.gz" > SHA256SUMS)
-mv "$target" "$legacy"
 KILN_DOWNLOAD_URL=file://$temp/older scripts/install.sh --version "$version"
 [[ ! -e $target && -f $legacy/.kiln-install ]]
-echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
+jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.local-models","size":12}]' "$HOME/layout"
 scripts/install.sh --release
 [[ ! -e $legacy && -f $target/.kiln-install ]]
+jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.kiln","size":12}]' "$HOME/layout"
+cp "$temp/legacy-layout" "$HOME/layout"
+scripts/install.sh --release
+scripts/install.sh --release
+jq -e '[.bar.layout[][] | .id] == ["other","arzaroth.kiln"]' "$HOME/layout"
+echo '{"bar":{"layout":{"left":[{"id":"arzaroth.local-models"}],"right":[{"id":"arzaroth.kiln"}]}}}' > "$HOME/layout"
+reject
+grep -q 'Multiple Kiln widgets' "$temp/rejected"
+[[ ! -e $legacy && -f $target/.kiln-install ]]
+echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
+scripts/install.sh --release
+scripts/install.sh --release
+jq -e '[.bar.layout[][] | .id] == ["arzaroth.kiln"]' "$HOME/layout"
 marker=$HOME/.local/share/kiln/.kiln-install
 : > "$marker"
 scripts/install-core.sh
