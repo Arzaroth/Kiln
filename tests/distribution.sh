@@ -30,6 +30,10 @@ case "${0##*/}" in
         case "$*" in
             "shell rescanPlugins")
                 [[ ! -f $HOME/no-scan ]] || exit 1
+                if [[ -f $HOME/removed-after-verify ]]; then
+                    jq 'del(.bar.layout.left[1])' "$HOME/layout" > "$HOME/changed"
+                    mv "$HOME/changed" "$HOME/layout"
+                fi
                 if [[ -f $HOME/rewrite && -f $HOME/drifted ]]; then
                     jq '.bar.layout.right[0].size = 30' "$HOME/layout" > "$HOME/changed"
                     mv "$HOME/changed" "$HOME/layout"
@@ -71,7 +75,10 @@ case "${0##*/}" in
         fi
         if [[ $4 == arzaroth.kiln && -f $HOME/compete ]]; then
             plugins=$HOME/.config/omarchy/plugins
-            if [[ $(<"$HOME/compete") == symlink ]]; then
+            if [[ $(<"$HOME/compete") == removed ]]; then
+                mv "$plugins/$4" "$HOME/unpublished"
+                touch "$HOME/removed-after-verify"
+            elif [[ $(<"$HOME/compete") == symlink ]]; then
                 mv "$plugins/$4" "$HOME/moved"
                 ln -s "$HOME/moved" "$plugins/$4"
             else
@@ -95,6 +102,7 @@ case "${0##*/}" in
             mkdir "$HOME/.config/omarchy/plugins/arzaroth.local-models"
             touch "$HOME/drifted"
         fi
+        if [[ -f $HOME/plain-error ]]; then exit 1; fi
         if [[ -f $HOME/late ]]; then
             jq '.bar.layout.right[0].size = 19' "$HOME/layout" > "$HOME/changed"
             mv "$HOME/changed" "$HOME/layout"
@@ -147,6 +155,12 @@ reject
 [[ ! -e $target && ! -e $HOME/.local/bin/kiln ]]
 [[ $(wc -l < "$HOME/scans") == 2 ]]
 rm "$HOME/refuse"
+touch "$HOME/plain-error"
+reject
+grep -q "failed while enabling Kiln" "$temp/rejected"
+[[ $(<"$HOME/removed") == arzaroth.kiln && ! -e $target ]]
+jq -e '.bar.layout.right == []' "$HOME/layout"
+rm "$HOME/plain-error" "$HOME/removed"
 touch "$HOME/late"
 reject
 [[ ! -e $target && ! -f $HOME/late ]]
@@ -416,6 +430,14 @@ failed=$(sed -n 's/^Replaced plugin kept in //p' "$temp/rejected")
 [[ -f $legacy/.kiln-install && ! -e $target ]]
 jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.local-models","size":12}]' "$HOME/layout"
 rm "$temp/bin/mv"
+echo removed > "$HOME/compete"
+reject
+grep -q 'Plugin directory changed' "$temp/rejected"
+grep -q 'Could not restore the Kiln bar entry' "$temp/rejected"
+backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+[[ -f $backup/bar.json && -f $legacy/.kiln-install && ! -e $target ]]
+jq -e '.bar.layout.left == [{"id":"other"}]' "$HOME/layout"
+rm "$HOME/removed-after-verify"
 for conflict in alternate symlink; do
     cp "$temp/legacy-layout" "$HOME/layout"
     echo "$conflict" > "$HOME/compete"
