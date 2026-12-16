@@ -110,7 +110,7 @@ case "${0##*/}" in
             exit 1
         fi
         if [[ -f $HOME/late ]]; then rm "$HOME/late"; exit 1; fi ;;
-    omarchy-plugin-list) [[ ! -f $HOME/hidden ]] || exit 1; jq -s '.' "$HOME"/.config/omarchy/plugins/*/manifest.json ;;
+    omarchy-plugin-list) [[ $# == 1 && $1 == --json && ! -f $HOME/hidden ]] || exit 1; jq -s '.' "$HOME"/.config/omarchy/plugins/*/manifest.json ;;
     omarchy-plugin-enable)
         [[ -f $HOME/.config/omarchy/plugins/$1/.kiln-install && ! -f $HOME/refuse ]] || exit 1
         if [[ -f $HOME/retry-enable ]]; then
@@ -419,6 +419,10 @@ touch "$payload/.kiln-install"
 mkdir -p "$temp/older/$tag"
 sed -i 's/arzaroth\.kiln/arzaroth.local-models/g' "$temp/$name/manifest.json" \
     "$temp/$name/scripts/stage-widget.sh" "$payload/manifest.json" "$payload/$ui"/{manifest.json,Widget.qml}
+for manifest in "$temp/$name/manifest.json" "$payload/manifest.json" "$payload/$ui/manifest.json"; do
+    jq 'del(.barWidget.aliases)' "$manifest" > "$temp/legacy-manifest"
+    mv "$temp/legacy-manifest" "$manifest"
+done
 mv "$payload" "${payload%/*}/arzaroth.local-models"
 tar -czf "$temp/older/$tag/$name.tar.gz" -C "$temp" "$name"
 (cd "$temp/older/$tag" && sha256sum "$name.tar.gz" > SHA256SUMS)
@@ -601,10 +605,9 @@ rm "$temp/bin/mv"
 echo removed > "$HOME/compete"
 reject
 grep -q 'Plugin directory changed' "$temp/rejected"
-grep -q 'Could not restore the Kiln bar entry' "$temp/rejected"
-backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
-[[ -f $backup/bar.json && -f $legacy/.kiln-install && ! -e $target ]]
-jq -e '.bar.layout.left == [{"id":"other"}]' "$HOME/layout"
+if grep -q 'Could not restore the Kiln bar entry' "$temp/rejected"; then exit 1; fi
+[[ -f $legacy/.kiln-install && ! -e $target && -f $HOME/removed-after-verify ]]
+jq -e --slurpfile before "$temp/legacy-layout" '. == $before[0]' "$HOME/layout"
 rm "$HOME/removed-after-verify"
 for conflict in alternate symlink; do
     cp "$temp/legacy-layout" "$HOME/layout"
@@ -666,6 +669,30 @@ backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
 [[ -d $target && ! -e $target/.kiln-install && -f $backup/old/.kiln-install ]]
 rmdir "$target"
 mv "$backup/old" "$target"
+cp scripts/install-core.sh "$temp/race/scripts/install-core.sh"
+cat >> "$temp/race/scripts/install-core.sh" <<'BUILD'
+old=$(pwd -P)
+[[ $old == "$HOME"/.config/omarchy/plugins/.kiln.*/old && -f $old/before-build ]]
+if [[ $CHANGE_BACKUP == git ]]; then
+    mkdir "$old/.git"
+else
+    mv "$old" "$old.displaced"
+    mkdir "$old"
+    touch "$old/.kiln-install" "$old/replacement"
+fi
+BUILD
+for change in git replace; do
+    touch "$target/before-build"
+    (cd "$target" && CHANGE_BACKUP=$change "$temp/race/scripts/install.sh") > "$temp/changed-backup" 2>&1
+    grep -q "Saved plugin changed" "$temp/changed-backup"
+    backup=$(sed -n 's/^Backup kept in //p' "$temp/changed-backup")
+    [[ -f $target/.kiln-install && ! -e $legacy && -f $backup/old/.kiln-install ]]
+    if [[ $change == git ]]; then
+        [[ -d $backup/old/.git && -f $backup/old/before-build ]]
+    else
+        [[ -f $backup/old/replacement && -f $backup/old.displaced/before-build ]]
+    fi
+done
 cp "$temp/legacy-layout" "$HOME/layout"
 touch "$HOME/late"
 reject
