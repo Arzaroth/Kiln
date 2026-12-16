@@ -7,6 +7,7 @@ plugins=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins
 previous=""
 unset previous_bar edited_bar
 installed=false
+saved=false
 published=false
 migration_verified=false
 marker=$HOME/.local/share/kiln/.kiln-install
@@ -39,6 +40,11 @@ other_widget_absent() {
     local other=$plugins/$legacy
     if [[ $1 == "$other" ]]; then other=$plugins/$current; fi
     [[ ! -e $other && ! -L $other ]]
+}
+
+widget_paths_absent() {
+    [[ ! -e $plugins/$current && ! -L $plugins/$current &&
+        ! -e $plugins/$legacy && ! -L $plugins/$legacy ]]
 }
 
 published_widget_at() {
@@ -75,7 +81,7 @@ cleanup() {
             keep=true
         fi
     fi
-    if [[ $status != 0 && ( $installed == true || -f $work/bar.json ) ]]; then
+    if [[ $status != 0 && ( $installed == true || $saved == true ) ]]; then
         omarchy-shell shell rescanPlugins >/dev/null || true
         if [[ -f $work/bar.json ]] && ! restore_bar; then
             echo "Could not restore the Kiln bar entry. Check the Omarchy layout against $work/bar.json." >&2
@@ -112,6 +118,7 @@ save_widget() {
         mv -T "$previous" "$work/old"
         [[ $work/old -ef /proc/self/fd/$widget_fd ]] || fail "Plugin directory changed during installation"
         check_widget_owner "$work/old"
+        saved=true
     fi
 }
 
@@ -163,7 +170,11 @@ restore_bar() {
     placed=$(bar_widget) || return 1
     [[ $placed == "$previous_bar" ]] && return 0
     if [[ -n $previous_id ]]; then
-        [[ $previous == "$plugins/$previous_id" && ! -L $previous && $previous -ef /proc/self/fd/$widget_fd ]] || return 1
+        if [[ -z $previous ]]; then
+            [[ -n ${edited_bar:-} && $placed == "$edited_bar" ]] && widget_paths_absent || return 1
+        else
+            [[ $previous == "$plugins/$previous_id" && ! -L $previous && $previous -ef /proc/self/fd/$widget_fd ]] || return 1
+        fi
         if [[ $placed == '{}' ]]; then
             [[ $migration_verified == false ]] || return 1
             restore_missing_entry
@@ -179,13 +190,17 @@ restore_bar() {
     placed=$(bar_widget) && [[ $placed == "$previous_bar" ]]
 }
 
+capture_bar() {
+    previous_bar=$(bar_widget capture)
+    previous_id=$(jq -r '.id // empty' <<<"$previous_bar")
+    printf '%s\n' "$previous_bar" > "$work/bar.json"
+}
+
 activate_widget() {
     local placed enabled=true
-    placed=$(bar_widget capture)
-    previous_id=$(jq -r '.id // empty' <<<"$placed")
+    placed=$(bar_widget)
+    [[ $placed == "$previous_bar" ]] || fail "Kiln bar entry changed before activation"
     [[ $previous_id != "$id" ]] || return 0
-    previous_bar=$placed
-    printf '%s\n' "$previous_bar" > "$work/bar.json"
     if [[ -n $previous_id ]]; then
         edited_bar=$(jq -cS --arg id "$id" '.id = $id | .entry.id = $id' <<<"$previous_bar")
         omarchy-bar set "$previous_id" id "$id"
@@ -212,6 +227,7 @@ install_plugin() {
     ln "$work/new/.kiln-install" "$work/widget-marker"
     target=$plugins/$id
     find_widget
+    capture_bar
     save_widget
     local bin=$HOME/.local/bin/kiln
     if [[ -f $bin || -L $bin ]]; then cp -a "$bin" "$work/bin"; fi
@@ -239,21 +255,20 @@ uninstall_widget() {
     find_widget
     [[ -n $previous ]] || fail "Kiln widget is not installed"
     local removed=${previous##*/} placed
-    placed=$(bar_widget)
-    previous_id=$(jq -r '.id // empty' <<<"$placed")
-    [[ -z $previous_id || $previous_id == "$removed" ]] ||
-        fail "Kiln bar entry $previous_id differs from installed widget $removed. Run the widget installer to reconcile them."
     work=$(mktemp -d "$plugins/.$removed.bak.XXXXXXXX")
     trap cleanup EXIT
+    capture_bar
+    [[ -z $previous_id || $previous_id == "$removed" ]] ||
+        fail "Kiln bar entry $previous_id differs from installed widget $removed. Run the widget installer to reconcile them."
     save_widget
-    [[ $(bar_widget capture) == "$placed" ]] || fail "Kiln bar entry changed during uninstall"
+    [[ $(bar_widget) == "$previous_bar" ]] || fail "Kiln bar entry changed during uninstall"
+    widget_paths_absent || fail "Another Kiln plugin appeared during uninstall"
     if [[ -n $previous_id ]]; then
-        previous_bar=$placed
-        printf '%s\n' "$previous_bar" > "$work/bar.json"
         omarchy-plugin-disable "$removed" || echo "Disable reported an error. Checking the bar layout." >&2
         placed=$(bar_widget)
         [[ $placed == '{}' ]] || fail "Omarchy did not disable Kiln"
     fi
+    widget_paths_absent || fail "Another Kiln plugin appeared during uninstall"
     trap - EXIT
     echo "Removed $removed. Backup kept in $work/old"
     omarchy-shell shell rescanPlugins >/dev/null ||
