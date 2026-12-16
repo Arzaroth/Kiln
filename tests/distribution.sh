@@ -94,7 +94,12 @@ case "${0##*/}" in
             mkdir "$HOME/.config/omarchy/plugins/arzaroth.local-models"
             touch "$HOME/drifted"
         fi
-        if [[ -f $HOME/late ]]; then rm "$HOME/late"; exit 1; fi ;;
+        if [[ -f $HOME/late ]]; then
+            jq '.bar.layout.right[0].size = 19' "$HOME/layout" > "$HOME/changed"
+            mv "$HOME/changed" "$HOME/layout"
+            rm "$HOME/late"
+            exit 1
+        fi ;;
     omarchy-plugin-disable)
         [[ ! -f $HOME/refuse-disable ]] || exit 1
         jq --arg id "$1" 'del(.bar.layout[][] | select((if type == "object" then .id else . end) == $id))' "$HOME/layout" > "$HOME/changed"
@@ -142,7 +147,9 @@ rm "$HOME/refuse"
 touch "$HOME/late"
 reject
 [[ ! -e $target && ! -f $HOME/late ]]
-jq -e '.bar.layout.right == []' "$HOME/layout"
+grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
+jq -e '.bar.layout.right == [{"id":"arzaroth.kiln","size":19}]' "$HOME/layout"
+echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
 touch "$HOME/enable-race" "$HOME/rewrite"
 reject
 grep -q "Another Kiln plugin appeared" "$temp/rejected"

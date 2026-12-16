@@ -8,6 +8,7 @@ previous=""
 unset previous_bar edited_bar
 installed=false
 published=false
+migration_verified=false
 marker=$HOME/.local/share/kiln/.kiln-install
 self=${BASH_SOURCE[0]:-}
 source_dir=""
@@ -145,14 +146,14 @@ restore_missing_entry() {
     [[ $(bar_widget verify) == '{}' ]] || return 1
     omarchy-bar put "$previous_id" --section "$section" --index "$index" || return 1
     expected=$(jq -cS '.entry = {id}' <<<"$previous_bar") || return 1
-    placed=$(bar_widget) && [[ $placed == "$expected" ]] || return 1
+    placed=$(bar_widget verify) && [[ $placed == "$expected" ]] || return 1
     while IFS= read -r option; do
         key=$(jq -er '.key | select(test("^[a-zA-Z0-9_.-]+$") and . != "__proto__")' <<<"$option") || return 1
         value=$(jq -c '.value' <<<"$option") || return 1
         expected=$(jq -cS --arg key "$key" --argjson value "$value" '.entry[$key] = $value' <<<"$placed") || return 1
         [[ $expected != "$placed" ]] || continue
         omarchy-bar set "$previous_id" "$key" "$value" --json || return 1
-        placed=$(bar_widget) && [[ $placed == "$expected" ]] || return 1
+        placed=$(bar_widget verify) && [[ $placed == "$expected" ]] || return 1
     done < <(jq -c '.entry | objects | del(.id) | to_entries[]' <<<"$previous_bar")
     [[ $placed == "$previous_bar" ]]
 }
@@ -164,6 +165,7 @@ restore_bar() {
     if [[ -n $previous_id ]]; then
         [[ $previous == "$plugins/$previous_id" && ! -L $previous && $previous -ef /proc/self/fd/$widget_fd ]] || return 1
         if [[ $placed == '{}' ]]; then
+            [[ $migration_verified == false ]] || return 1
             restore_missing_entry
             return
         fi
@@ -177,7 +179,7 @@ restore_bar() {
 }
 
 activate_widget() {
-    local placed enabled=true
+    local placed
     placed=$(bar_widget capture)
     previous_id=$(jq -r '.id // empty' <<<"$placed")
     [[ $previous_id != "$id" ]] || return 0
@@ -188,12 +190,12 @@ activate_widget() {
         omarchy-bar set "$previous_id" id "$id"
         placed=$(bar_widget)
         [[ $placed == "$edited_bar" ]] || fail "Omarchy changed the Kiln bar placement or settings"
+        migration_verified=true
     else
-        omarchy-plugin-enable "$id" || enabled=false
+        omarchy-plugin-enable "$id"
         placed=$(bar_widget)
         [[ $(jq -r '.id' <<<"$placed") == "$id" ]] || fail "Omarchy did not activate Kiln"
-        edited_bar=$placed
-        [[ $enabled == true ]] || fail "Omarchy failed while enabling Kiln"
+        edited_bar=$(jq -cS '.entry = {id}' <<<"$placed")
     fi
 }
 
