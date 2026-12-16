@@ -112,6 +112,10 @@ case "${0##*/}" in
     omarchy-plugin-list) [[ ! -f $HOME/hidden ]] || exit 1; jq -s '.' "$HOME"/.config/omarchy/plugins/*/manifest.json ;;
     omarchy-plugin-enable)
         [[ -f $HOME/.config/omarchy/plugins/$1/.kiln-install && ! -f $HOME/refuse ]] || exit 1
+        if [[ -f $HOME/retry-enable ]]; then
+            echo "$1" >> "$HOME/enables"
+            touch "$HOME/skip-once"
+        fi
         jq --arg id "$1" '
             if env.CHANGE_NEIGHBOR == "enable" then .bar.layout.left[0].size = 9 else . end
             | .bar.layout.right += [{id:$id}]' "$HOME/layout" > "$HOME/changed"
@@ -621,9 +625,10 @@ backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
 mv "$target" "$temp/unrelated"
 mv "$backup/old" "$legacy"
 jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.local-models","size":12}]' "$HOME/layout"
+cp "$temp/string-layout" "$HOME/layout"
 scripts/install.sh --release
 [[ ! -e $legacy && -f $target/.kiln-install ]]
-jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.kiln","size":12}]' "$HOME/layout"
+jq -e '.bar.layout.right == ["before",{id:"arzaroth.kiln"},{id:"after"}]' "$HOME/layout"
 touch "$HOME/empty-race"
 if "$temp/race/scripts/install.sh" > "$temp/rejected" 2>&1; then exit 1; fi
 backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
@@ -650,8 +655,11 @@ for layout in '{}' '{"bar":{"layout":null}}' '{"bar":{"layout":{"left":"bad"}}}'
 done
 [[ ! -e $legacy && -f $target/.kiln-install ]]
 echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
+touch "$HOME/retry-enable"
 scripts/install.sh --release
 scripts/install.sh --release
+[[ $(<"$HOME/enables") == arzaroth.kiln && ! -f $HOME/skip-once ]]
+rm "$HOME/retry-enable"
 jq -e '[.bar.layout[][] | .id] == ["arzaroth.kiln"]' "$HOME/layout"
 marker=$HOME/.local/share/kiln/.kiln-install
 : > "$marker"
