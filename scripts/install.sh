@@ -9,6 +9,7 @@ unset previous_bar edited_bar
 installed=false
 saved=false
 published=false
+enable_succeeded=false
 bar_change_pending=false
 marker=$HOME/.local/share/kiln/.kiln-install
 self=${BASH_SOURCE[0]:-}
@@ -56,14 +57,14 @@ original_paths_restored() {
     if [[ -z $previous ]]; then
         widget_paths_absent
     else
-        [[ ! -L $previous && $previous -ef /proc/self/fd/$widget_fd ]] && other_widget_absent "$previous"
+        installer_owned "$previous" && [[ $previous -ef /proc/self/fd/$widget_fd ]] && other_widget_absent "$previous"
     fi
 }
 
 published_widget_at() {
     local path=$1
-    [[ ! -L $path && $path -ef /proc/self/fd/$staged_fd &&
-        ! -L $path/.kiln-install && $path/.kiln-install -ef $work/widget-marker ]]
+    installer_owned "$path" && [[ $path -ef /proc/self/fd/$staged_fd &&
+        $path/.kiln-install -ef $work/widget-marker ]]
 }
 
 restore_file() {
@@ -134,6 +135,9 @@ find_widget() {
 
 save_widget() {
     if [[ -n $previous ]]; then
+        if [[ $previous == "$plugins/$previous_id" ]]; then
+            restorable_options || fail "Cannot safely restore the current Kiln bar settings"
+        fi
         mv -T "$previous" "$work/old"
         [[ $work/old -ef /proc/self/fd/$widget_fd ]] || fail "Plugin directory changed during installation"
         check_widget_owner "$work/old"
@@ -211,7 +215,11 @@ restore_bar() {
         original_paths_restored || return 1
         omarchy-bar set "$id" id "$previous_id" || return 1
     else
-        [[ $placed == "${edited_bar:-}" ]] || return 1
+        if [[ -z ${edited_bar:-} && $enable_succeeded == true ]]; then
+            jq -e --arg id "$id" '.entry == {id: $id}' <<<"$placed" >/dev/null || return 1
+        else
+            [[ $placed == "${edited_bar:-}" ]] || return 1
+        fi
         [[ $(bar_widget verify) == "$placed" ]] || return 1
         original_paths_restored || return 1
         omarchy-plugin-disable "$id" || return 1
@@ -226,7 +234,7 @@ capture_bar() {
 }
 
 activate_widget() {
-    local placed section index enabled=true
+    local placed section index
     placed=$(bar_widget verify) && [[ $placed == "$previous_bar" ]] || fail "Kiln bar entry changed before activation"
     [[ $previous_id != "$id" ]] || return 0
     if ! published_widget_at "$target" || ! other_widget_absent "$target"; then
@@ -252,11 +260,11 @@ activate_widget() {
         [[ $placed == "$edited_bar" ]] || fail "Omarchy changed the Kiln bar placement or settings"
         bar_change_pending=false
     else
-        omarchy-plugin-enable "$id" || enabled=false
+        if omarchy-plugin-enable "$id"; then enable_succeeded=true; fi
         placed=$(bar_widget verify) || placed=$(bar_widget verify)
         [[ $(jq -r '.id' <<<"$placed") == "$id" ]] || fail "Omarchy did not activate Kiln"
         edited_bar=$(jq -cS '.entry = {id}' <<<"$placed")
-        [[ $enabled == true ]] || fail "Omarchy failed while enabling Kiln"
+        [[ $enable_succeeded == true ]] || fail "Omarchy failed while enabling Kiln"
     fi
 }
 
@@ -311,7 +319,6 @@ uninstall_widget() {
     capture_bar
     [[ -z $previous_id || $previous_id == "$removed" ]] ||
         fail "Kiln bar entry $previous_id differs from installed widget $removed. Run the widget installer to reconcile them."
-    [[ -z $previous_id ]] || restorable_options || fail "Cannot safely restore the current Kiln bar settings after uninstall"
     save_widget
     placed=$(bar_widget verify) && [[ $placed == "$previous_bar" ]] || fail "Kiln bar entry changed during uninstall"
     widget_paths_absent || fail "Another Kiln plugin appeared during uninstall"
