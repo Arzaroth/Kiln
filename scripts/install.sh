@@ -74,10 +74,11 @@ cleanup() {
             keep=true
         fi
     fi
-    if [[ $status != 0 && $installed == true ]]; then
+    if [[ $status != 0 && ( $installed == true || -f $work/bar.json ) ]]; then
         omarchy-shell shell rescanPlugins >/dev/null || true
-        if [[ -v previous_bar ]]; then
-            restore_bar || echo "Could not restore the Kiln bar entry. Check the Omarchy layout." >&2
+        if [[ -f $work/bar.json ]] && ! restore_bar; then
+            echo "Could not restore the Kiln bar entry. Check the Omarchy layout against $work/bar.json." >&2
+            keep=true
         fi
     fi
     if [[ $keep == true ]]; then
@@ -129,6 +130,7 @@ restore_bar() {
     local placed
     placed=$(bar_widget) || return 1
     [[ $placed == "$previous_bar" ]] && return 0
+    [[ $installed == true ]] || return 1
     [[ $(jq -r '.id' <<<"$placed") == "$id" ]] || return 1
     if [[ -n $previous_id ]]; then
         omarchy-bar set "$id" id "$previous_id" || return 1
@@ -144,6 +146,7 @@ activate_widget() {
     previous_id=$(jq -r '.id // empty' <<<"$placed")
     [[ $previous_id != "$id" ]] || return 0
     previous_bar=$placed
+    printf '%s\n' "$previous_bar" > "$work/bar.json"
     if [[ -n $previous_id ]]; then
         omarchy-bar set "$previous_id" id "$id"
         expected=$(jq -cS --arg id "$id" '.id = $id | .entry.id = $id' <<<"$previous_bar")
@@ -199,13 +202,16 @@ uninstall_widget() {
     save_widget
     placed=$(bar_widget)
     if [[ $(jq -r '.id' <<<"$placed") == "$removed" ]]; then
-        omarchy-plugin-disable "$removed"
+        previous_bar=$placed
+        printf '%s\n' "$previous_bar" > "$work/bar.json"
+        omarchy-plugin-disable "$removed" || echo "Disable reported an error. Checking the bar layout." >&2
         placed=$(bar_widget)
         [[ $placed == '{}' ]] || fail "Omarchy did not disable Kiln"
     fi
     trap - EXIT
     echo "Removed $removed. Backup kept in $work/old"
-    omarchy-shell shell rescanPlugins >/dev/null
+    omarchy-shell shell rescanPlugins >/dev/null ||
+        echo "Plugin rescan failed. Retry with omarchy-shell shell rescanPlugins." >&2
 }
 
 main() {
