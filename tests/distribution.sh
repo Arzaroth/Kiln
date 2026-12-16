@@ -41,6 +41,16 @@ case "${0##*/}" in
                 elif type == "object" and .id == $old then .id = $id
                 else . end)' "$HOME/layout" > "$HOME/changed"
         mv "$HOME/changed" "$HOME/layout"
+        if [[ $4 == arzaroth.kiln && -f $HOME/compete ]]; then
+            plugins=$HOME/.config/omarchy/plugins
+            if [[ $(<"$HOME/compete") == symlink ]]; then
+                mv "$plugins/$4" "$HOME/moved"
+                ln -s "$HOME/moved" "$plugins/$4"
+            else
+                mkdir "$plugins/$2"
+                touch "$plugins/$2/unrelated"
+            fi
+        fi
         if [[ -f $HOME/lost ]]; then echo '{"bar":{"layout":{"left":[]}}}' > "$HOME/layout"; exit 1; fi
         if [[ -f $HOME/late ]]; then rm "$HOME/late"; exit 1; fi ;;
     omarchy-plugin-list) [[ ! -f $HOME/hidden ]] || exit 1; jq -s '.' "$HOME"/.config/omarchy/plugins/*/manifest.json ;;
@@ -222,6 +232,22 @@ grep -q "Plugin directory changed" "$temp/rejected"
 rm "$temp/bin/mv"
 mv "$legacy" "$temp/replacement"
 mv "$HOME/original" "$legacy"
+for conflict in alternate symlink; do
+    echo "$conflict" > "$HOME/compete"
+    reject
+    backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+    [[ -f $backup/old/.kiln-install ]]
+    jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.local-models","size":12}]' "$HOME/layout"
+    if [[ $conflict == symlink ]]; then
+        [[ -L $target && -f $HOME/moved/.kiln-install && ! -e $legacy ]]
+        rm "$target"
+    else
+        [[ -f $legacy/unrelated && ! -e $target ]]
+        mv "$legacy" "$temp/late-alternate"
+    fi
+    mv "$backup/old" "$legacy"
+done
+rm "$HOME/compete"
 mkdir "$temp/race"
 cp -R scripts manifest.json qmldir ./*.qml ./*.js i18n LICENSE "$temp/race/"
 cat >> "$temp/race/scripts/install-core.sh" <<'RACE'
