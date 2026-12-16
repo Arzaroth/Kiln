@@ -40,6 +40,12 @@ other_widget_absent() {
     [[ ! -e $other && ! -L $other ]]
 }
 
+published_widget_at() {
+    local path=$1
+    [[ ! -L $path && $path -ef /proc/self/fd/$staged_fd &&
+        ! -L $path/.kiln-install && $path/.kiln-install -ef $work/widget-marker ]]
+}
+
 cleanup() {
     local status=$? keep=false
     if [[ $status != 0 && $installed == true ]]; then
@@ -50,8 +56,12 @@ cleanup() {
         else
             rm -f "$bin"
         fi
-        if [[ $published == true && $target/.kiln-install -ef $work/widget-marker ]]; then
+        if [[ $published == true ]] && published_widget_at "$target"; then
             mv -T "$target" "$work/failed"
+            if ! published_widget_at "$work/failed"; then
+                echo "Replaced plugin kept in $work/failed" >&2
+                keep=true
+            fi
         fi
     fi
     if [[ $status != 0 && ( -e $work/old || -L $work/old ) ]]; then
@@ -130,6 +140,7 @@ install_plugin() {
     [[ $id == "$current" || $id == "$legacy" ]] || fail "Wrong plugin"
     [[ $(jq -er .id "$work/new/manifest.json") == "$id" ]] || fail "Wrong plugin"
     [[ -f $work/new/.kiln-install && ! -L $work/new/.kiln-install ]] || fail "Missing Kiln widget marker"
+    exec {staged_fd}<"$work/new/"
     ln "$work/new/.kiln-install" "$work/widget-marker"
     target=$plugins/$id
     find_widget
@@ -152,7 +163,7 @@ install_plugin() {
         if omarchy-plugin-list --json | jq -e --arg id "$id" 'any(.[]; .id == $id)' >/dev/null; then
             activate_widget
             other_widget_absent "$target" || fail "Another Kiln plugin appeared during installation"
-            [[ $target/.kiln-install -ef $work/widget-marker ]] || fail "Plugin directory changed during installation"
+            published_widget_at "$target" || fail "Plugin directory changed during installation"
             return
         fi
         sleep 0.05
