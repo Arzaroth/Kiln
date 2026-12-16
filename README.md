@@ -92,6 +92,18 @@ OpenCode and Pi use a temporary provider scoped to the selected model.
 Open WebUI uses your deployment's configured routes, including any external
 providers and fallbacks. Check `kiln routes` before sending private data.
 
+### Run a model from the bar
+
+Click the terminal icon on a model row or select the row and press **Enter**.
+Hover over the icon to see which app will open. Use the gear or press **,**
+to open **Settings**. Click **OpenCode** or **Pi**, or use the arrow keys
+and press **Enter**. Kiln remembers the choice across sessions. OpenCode
+is the default. Without the Kiln CLI, native models open in Pi.
+
+When an idle model offers **Load**, Run waits for it to load successfully.
+Closing the panel during loading cancels the launch. The load itself can
+still finish. Models without a load control can load on the first request.
+
 - **Models** shows installed Ollama models, the Strata model and configured
   loopback endpoints. OpenCode and Pi use Omarchy's agent window class.
   Use the play or eject icon at the right of an Ollama or Strata row to
@@ -219,7 +231,7 @@ Closing applications can free memory but cannot raise that limit. The
   running model restarts during the update. The progress bar shows the
   fraction downloaded when Omarchy reports a total byte count.
 - **Set default** changes the system-wide default coding agent to this
-  local or paired model. **Open Pi** starts a session on a running model
+  local or paired model. **Run** starts a session on a running model
   without changing that default.
 - **Remove** asks before stopping a model and deleting its files. It can
   also cancel a download. If you remove the default, select a replacement
@@ -237,7 +249,7 @@ On the other machine, select the advertised model and choose **Pair**.
 Check the full host and recipe before confirming. Omarchy uses SSH and
 accepts a new host key automatically in this mode. If authentication needs
 an interactive prompt, use `omarchy models pair HOST RECIPE` in a terminal.
-Choose **Open Pi** once paired. The host manages the model's lifecycle.
+Click the terminal icon once paired. The host manages the model's lifecycle.
 Pairing persists after the widget is removed. To forget an entire host,
 use `omarchy models forget HOST`.
 
@@ -249,6 +261,7 @@ use `omarchy models forget HOST`.
 | Left / Right or h / l | Select an action |
 | Enter or Space | Invoke the selected action |
 | Tab / Shift+Tab | Next / previous tab |
+| , | Open Settings or return to the list |
 | r | Refresh the current view |
 | u | Check for a Kiln release |
 | Delete or x | Request removal |

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Run a model from its row with the terminal icon or Enter. Kiln loads idle Ollama and Strata models first when they support **Load**.
+- Choose OpenCode or Pi in **Settings** with the gear or comma key. The choice applies to managed models, running Omarchy models and paired peers.
+
 ## [1.6.0] - 2026-12-15
 
 Choose **Services → Check images**, then **Update all** (**a**) to review the available updates together. Upgrading Kiln itself leaves service images and models alone.
