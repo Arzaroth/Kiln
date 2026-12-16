@@ -1,0 +1,32 @@
+# Kiln
+
+Start at [brain/BRAIN.md](brain/BRAIN.md) and follow the relevant topic.
+
+## Contracts
+
+- Treat user deployment files, credentials, Modelfiles and workload data as private. Ship only generic templates. Never log resolved Compose configuration or chat bodies.
+- Use Compose service identities for containers and validate model targets before mutation. Keep adoption free of service restarts and downloads. Never delete volumes on an update.
+- Keep coding sessions on explicit runtime endpoints. Never turn a routed alias into a local model. Restrict the session bridge to loopback, one model, a temporary token and chat completions.
+- For native recipes, Omarchy owns model files, services, shares, SSH pairing and defaults. Use its native commands and never write engine state directly.
+- Keep catalog and peer text plain. Validate recipe IDs and host names and pass arguments as arrays. Local management commands never target peers.
+- Confirm setup, update, removal, sharing and pairing. Recheck the target and current actions at confirmation time. Keep Cancel first.
+- Keep queries on demand. A closed panel does no periodic polling. A detached Omarchy job can outlive the panel.
+- Test against simulated commands and temporary homes. Keep real models, settings and network peers untouched.
+- The manifest and IPC target share the stable ID `arzaroth.local-models`. Keep English and French keys and placeholders in sync.
+
+## Completion
+
+- Preserve layered commits with bracketed branch subjects and at most 149 files per branch.
+- Correct affected brain pages in the same branch. Cite implementation and tests.
+  Maintain [contract paths](brain/impact.json). For an unchanged mapped page,
+  explain why in a commit body with `Brain-unchanged: path.md | reason`.
+- Update [Unreleased](CHANGELOG.md) for user-visible changes.
+- Run `mise run check` while editing and `mise run gate` on committed work.
+  Keep the 98% line coverage gate green.
+  Use `mise run audit` for full history, dependency and documentation checks.
+- Use [feature-treatment](.claude/skills/feature-treatment/SKILL.md) for OCR
+  before automatic PR review. Coordinate the shared slot and batch fixes.
+  Only push to origin. Use [release](.claude/skills/release/SKILL.md) for releases.
+
+Preserve the Forgejo-first merge and tag flow. Check the GitHub mirror and
+run the native Omarchy suite on a disposable deployment before release.

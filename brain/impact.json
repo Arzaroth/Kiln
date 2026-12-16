@@ -1,0 +1,20 @@
+{
+  "brain/architecture/deployment.md": [
+    "crates/kiln-core/src/services.rs",
+    "crates/kiln-core/src/stack.rs"
+  ],
+  "brain/features/images.md": [
+    "crates/kiln-core/src/services/images.rs"
+  ],
+  "brain/features/models.md": [
+    "Models.js",
+    "crates/kiln-core/src/catalog.rs"
+  ],
+  "brain/features/runtimes.md": [
+    "crates/kiln-core/src/runtime.rs"
+  ],
+  "brain/architecture/distribution.md": [
+    "crates/kiln/src/project.rs",
+    "manifest.json"
+  ]
+}

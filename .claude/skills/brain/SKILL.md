@@ -1,19 +1,24 @@
 ---
 name: brain
-description: Navigate and maintain Kiln's architecture, model workflows, terminology and decisions. Use when explaining the plugin or updating documentation after changes.
+description: Locate, update or audit project knowledge, source links and decision history.
 ---
 
-# Kiln documentation
+Start at brain/BRAIN.md and follow the relevant question or topic. Check the
+linked implementation and regression tests before relying on a claim.
 
-Start with [the guide](../../../brain/BRAIN.md). Follow its question table to the relevant leaf, then read the linked implementation and tests. Verify shell interfaces against the supported Omarchy installation when available. Describe any discrepancy and update the outdated document.
+Update changed contracts, operating procedures and architectural decisions on
+the same branch. Link new pages from an index. End feature and architecture
+leaves with a Sources section linking implementation and tests. Cite the
+decision, original requirement or upstream source where it matters. Preserve
+historical context and mark plans explicitly. If a capability has an OpenSpec
+specification, link it instead of copying its requirements.
 
-After a change, follow the applicable paths.
+Map sensitive contracts to their paths in brain/impact.json. Run
+`python3 .repo/brain.py --base <base>`. If mapped code changes without affecting
+a page, record `Brain-unchanged: brain/path.md | specific reason` in the commit
+body. Verify each affected page independently.
 
-- Update runtime notes for changes to IPC, polling, file watches, serialized jobs or confirmations.
-- Update the models and sharing pages for new JSON fields, row actions, memory calculations or target identities. Check the README controls and both translations.
-- Update testing and distribution when a harness, archive, installer or CI contract changes.
-- Record enduring choices in the next numbered decision and define new domain terms in the glossary.
-- Link new leaves from the section index and question table. End leaves with Sources and check every relative link.
-- Move completed roadmap tasks and add user-visible changes to the Unreleased changelog section.
-
-Keep documentation in its own commit with the current branch prefix.
+For a drift audit, run `python3 .repo/brain.py --audit`. Compare each candidate
+with the listed commits, current implementation and tests. Also check for new
+unmapped features. Report contradictions with evidence, distinguish outdated
+docs from regressions, and correct confirmed drift within scope.
