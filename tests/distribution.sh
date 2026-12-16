@@ -240,10 +240,10 @@ echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
 touch "$HOME/enable-race" "$HOME/rewrite"
 reject
 grep -q "Another Kiln plugin appeared" "$temp/rejected"
-grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
+grep -q "Plugin paths changed during rollback" "$temp/rejected"
 backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
 jq -e '. == {}' "$backup/bar.json"
-jq -e '.bar.layout.right == [{"id":"arzaroth.kiln","size":30}]' "$HOME/layout"
+jq -e '.bar.layout.right == [{"id":"arzaroth.kiln"}]' "$HOME/layout"
 rm "$HOME/enable-race" "$HOME/rewrite" "$HOME/drifted"
 rmdir "$legacy"
 echo '{"bar":{"layout":{"left":["other",{"id":"arzaroth.local-models","size":12}]}}}' > "$HOME/layout"
@@ -522,6 +522,10 @@ if [[ $1 == -T && $3 == */.arzaroth.local-models.bak.*/old && -n ${RECREATE:-} ]
     mkdir "${2%/*}/$RECREATE"
     touch "${2%/*}/$RECREATE/replacement"
     exit 0
+elif [[ $1 == -Tn && $2 == */old && -f $HOME/swap-restore ]]; then
+    /usr/bin/mv "$2" "$2.displaced"
+    mkdir "$2"
+    touch "$2/.kiln-install" "$2/replacement"
 elif [[ $1 == -Tn && $2 == */failed && -f $HOME/taken ]]; then
     mkdir "$3"
     touch "$3/newcomer"
@@ -554,6 +558,17 @@ for path in "$legacy" "$target"; do
     mv "$path" "$temp/after-move-${path##*/}"
     mv "$backup/old" "$legacy"
 done
+touch "$HOME/swap-restore" "$HOME/late" "$HOME/refuse-disable"
+cp "$HOME/scans" "$temp/before-swap"
+reject --uninstall
+grep -Fq "Plugin paths changed during rollback. Check $target and $legacy" "$temp/rejected"
+backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+[[ -f $legacy/replacement && -f $backup/old.displaced/.kiln-install && -f $backup/bar.json ]]
+cmp "$temp/before-swap" "$HOME/scans"
+cmp "$temp/legacy-layout" "$HOME/layout"
+mv "$legacy" "$temp/rollback-replacement"
+mv "$backup/old.displaced" "$legacy"
+rm "$HOME/swap-restore" "$HOME/refuse-disable"
 touch "$HOME/reinstall" "$HOME/late"
 reject --uninstall
 grep -q "Another Kiln plugin appeared during uninstall" "$temp/rejected"
@@ -615,7 +630,7 @@ for conflict in alternate symlink; do
     reject
     backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
     [[ -f $backup/old/.kiln-install && -f $backup/bar.json ]]
-    grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
+    grep -q "Plugin paths changed during rollback" "$temp/rejected"
     jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.kiln","size":12}]' "$HOME/layout"
     if [[ $conflict == symlink ]]; then
         [[ -L $target && -f $HOME/moved/.kiln-install && ! -e $legacy ]]
