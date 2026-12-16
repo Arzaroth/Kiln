@@ -52,6 +52,10 @@ A profile supplies defaults for display and client context. A reported live cont
 
 ## Clients
 
+The terminal icon and the first keyboard action run a model. Choose OpenCode or Pi in **Settings** with the gear or comma key. Kiln saves this preference in `~/.config/kiln/harness`. A missing or unrecognized value selects OpenCode. Without a CLI snapshot, native sessions use Pi. This preference also applies to running, paired peers and leaves Omarchy's default agent unchanged.
+
+Run waits for a successful load when a managed row advertises **Load**. The separate Load and Unload buttons only change residency. Other endpoints may load weights on the first request.
+
 Bar launches pass `--app-id=org.omarchy.agent` to `omarchy-launch-terminal` for the same placement rules as Omarchy's Agents panel. The terminal helper chooses the working directory. Native Pi sessions already get that class through `omarchy-agent`.
 
 OpenCode runs standalone with a temporary [custom provider](https://opencode.ai/docs/providers/). Pi receives a temporary extension. For both, a per-session loopback bridge accepts only authenticated chat completions for the selected model. The real base URL and provider credential stay out of agent configuration. The bridge closes with the client. Runtime support for tools, context size and streaming varies. An application's optional plugins and other integrations have their own network behavior.

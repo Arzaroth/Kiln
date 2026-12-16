@@ -29,12 +29,14 @@ PanelKeyCatcher {
     property bool adding: false
     property bool addingService: false
     property bool updatingImage: false
-    implicitHeight: updatingImage ? images.implicitHeight : addingService ? setup.implicitHeight : adding ? add.implicitHeight : Math.max(Style.space(310), layout.implicitHeight)
-    blocked: !!choice || adding || addingService || updatingImage
-    Keys.onEscapePressed: updatingImage ? images.back() : addingService ? setup.back() : adding ? add.back() : dismiss()
+    property bool settingsOpen: false
+    implicitHeight: settingsOpen ? settings.implicitHeight : updatingImage ? images.implicitHeight : addingService ? setup.implicitHeight : adding ? add.implicitHeight : Math.max(Style.space(310), layout.implicitHeight)
+    blocked: !!choice || settingsOpen || adding || addingService || updatingImage
+    Keys.onEscapePressed: settingsOpen ? settings.back() : updatingImage ? images.back() : addingService ? setup.back() : adding ? add.back() : dismiss()
     Connections {
         target: root.backend
         function onOpenedChanged() {
+            if (root.settingsOpen) settings.back()
             add.confirming = false
             setup.confirmation = null
             if (images.confirmation && images.batch.length) root.updatingImage = false
@@ -63,6 +65,7 @@ PanelKeyCatcher {
     onCloseRequested: dismiss()
     onTabRequested: direction => backend.nextPage(direction)
     onTextKey: function(text) {
+        if (text === "," && !backend.pending) settings.open()
         if (text === "r") reload()
         if (text === "i" && backend.servicesPage && backend.images) backend.checkImages()
         if (text === "a" && backend.servicesPage) updateAll()
@@ -110,7 +113,7 @@ PanelKeyCatcher {
     }
 
     function inlineAction(action) {
-        return action === "load" || action === "unload" || action === "images"
+        return action === "launch" || action === "load" || action === "unload" || action === "images"
     }
 
     function facts(row) {
@@ -190,7 +193,7 @@ PanelKeyCatcher {
 
     ColumnLayout {
         id: layout
-        visible: !root.adding && !root.addingService && !root.updatingImage
+        visible: !root.settingsOpen && !root.adding && !root.addingService && !root.updatingImage
         anchors.fill: parent
         spacing: Style.space(10)
 
@@ -234,6 +237,12 @@ PanelKeyCatcher {
                         return parts.join(" · ")
                     }
                 }
+            }
+            Action {
+                iconText: "󰒓"
+                tooltipText: root.labels.t("settings") + "  ,"
+                enabled: !root.backend.pending
+                onClicked: settings.open()
             }
             Action {
                 iconText: "󰑐"
@@ -386,31 +395,37 @@ PanelKeyCatcher {
                         root.cursor = 0
                     }
                 }
-                Action {
-                    id: memoryButton
-                    readonly property string action: tile.row ? tile.row.actions.find(root.inlineAction) || "" : ""
+                Row {
+                    id: controls
                     anchors.right: parent.right
                     anchors.rightMargin: Style.space(6)
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: !!action
-                    enabled: !root.backend.pending
-                    selected: tile.chosen && root.actions[root.cursor] === action
-                    readonly property bool imageAction: action === "images"
-                    readonly property string latest: tile.row && tile.row.latest || ""
-                    iconText: imageAction ? (latest ? "󰁞" : "󰑐") : action === "load" ? "" : ""
-                    tooltipText: imageAction ? (latest ? root.labels.t("upgradeable").arg(latest) : root.labels.t("versions"))
-                        : action === "load" ? root.labels.t("load") : root.labels.t("unload")
-                    foreground: latest || action === "load" ? root.accent : root.ink
-                    onClicked: {
-                        root.selection = tile.row.id
-                        if (imageAction) root.openImages(tile.row)
-                        else root.backend.request(tile.row.id, action)
+                    readonly property string options: tile.row ? tile.row.actions.filter(root.inlineAction).join(" ") : ""
+                    Repeater {
+                        model: controls.options ? controls.options.split(" ") : []
+                        Action {
+                            required property string modelData
+                            readonly property bool imageAction: modelData === "images"
+                            readonly property string latest: tile.row && tile.row.latest || ""
+                            enabled: !root.backend.pending
+                            selected: tile.chosen && root.actions[root.cursor] === modelData
+                            iconText: imageAction ? (latest ? "󰁞" : "󰑐") : modelData === "launch" ? "" : modelData === "load" ? "" : ""
+                            tooltipText: imageAction ? (latest ? root.labels.t("upgradeable").arg(latest) : root.labels.t("versions"))
+                                : modelData === "launch" ? root.labels.t("launch").arg(root.labels.t(root.backend.harness))
+                                : root.labels.t(modelData)
+                            foreground: latest || modelData === "launch" || modelData === "load" ? root.accent : root.ink
+                            onClicked: {
+                                root.selection = tile.row.id
+                                if (imageAction) root.openImages(tile.row)
+                                else root.backend.request(tile.row.id, modelData)
+                            }
+                        }
                     }
                 }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
-                    anchors.right: memoryButton.visible ? memoryButton.left : parent.right
+                    anchors.right: controls.left
                     anchors.margins: Style.space(10)
                     spacing: Style.space(4)
                     RowLayout {
@@ -523,6 +538,82 @@ PanelKeyCatcher {
             color: root.muted
             font.pixelSize: Style.font.caption
             text: root.labels.t(root.noMatch ? "browseKeys" : "keys")
+        }
+    }
+
+    PanelKeyCatcher {
+        id: settings
+        focus: visible
+        anchors.fill: parent
+        visible: root.settingsOpen
+        implicitHeight: preferences.implicitHeight
+        property string choice: ""
+        function open() {
+            choice = root.backend.preferredHarness
+            root.backend.saveFailed = false
+            root.settingsOpen = true
+            forceActiveFocus()
+        }
+        function back() {
+            root.settingsOpen = false
+            root.forceActiveFocus()
+        }
+        function select(name) {
+            choice = name
+            root.backend.saveHarness(name)
+            if (!root.backend.saveFailed) back()
+        }
+        function toggle() { choice = choice === "pi" ? "opencode" : "pi" }
+        onMoveRequested: toggle()
+        onTabRequested: toggle()
+        onActivateRequested: select(choice)
+        onCloseRequested: back()
+        onTextKey: text => { if (text === ",") back() }
+
+        ColumnLayout {
+            id: preferences
+            width: parent.width
+            spacing: Style.space(10)
+            RowLayout {
+                Layout.fillWidth: true
+                Label {
+                    Layout.fillWidth: true
+                    text: root.labels.t("settings")
+                    font.pixelSize: Style.font.heading
+                    font.bold: true
+                }
+                Action {
+                    iconText: ""
+                    text: root.labels.t("back")
+                    onClicked: settings.back()
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                text: root.labels.t("harness")
+                font.bold: true
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Repeater {
+                    model: ["opencode", "pi"]
+                    Action {
+                        required property string modelData
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        selected: settings.choice === modelData
+                        iconText: root.backend.preferredHarness === modelData ? "" : ""
+                        text: root.labels.t(modelData)
+                        onClicked: settings.select(modelData)
+                    }
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: root.backend.saveFailed ? Commons.Color.urgent : root.muted
+                text: root.labels.t(root.backend.saveFailed ? "saveFailed" : root.backend.stack ? "harnessHint" : "piOnly")
+            }
         }
     }
 

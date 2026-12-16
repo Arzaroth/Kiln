@@ -42,7 +42,7 @@ Item {
     function drive(stage) {
         const panel = find(widget, o => "backend" in o)
         const engine = panel.backend
-        const info = find(widget, o => o.target === "arzaroth.local-models.info")
+        const info = find(widget, o => o.target === "arzaroth.kiln.info")
         const dialog = find(panel, o => "confirmText" in o && o.parent === panel)
         const query = kind => find(engine, o => o.kind === kind)
         const job = find(engine, o => "lastLine" in o)
@@ -169,7 +169,7 @@ Item {
             refresh()
             break
         case 4:
-            click("launch")
+            click("launch pi")
             check(!widget.opened && Util.launch.join(" ") === "omarchy-agent --local-model alpha", "Pi")
             widget.toggle()
             query("stack").finish(null, 127)
@@ -241,16 +241,21 @@ Item {
             panel.moveRequested(0, 1)
             check(panel.details(panel.current).includes("mixed"), "fallback risk")
             panel.tabRequested(1)
-            check(panel.current.id === "alpha" && panel.actions[0] === "opencode", "native OpenCode")
+            check(panel.current.id === "alpha" && panel.actions[0] === "launch", "native OpenCode")
             panel.tabRequested(-1)
             check(engine.servicesPage, "reverse tab order")
             click("models")
             panel.moveRequested(0, 1)
-            check(panel.actions.join(" ") === "opencode pi load", "Strata controls")
+            check(panel.actions.join(" ") === "launch load", "Strata controls")
             check(panel.details(panel.current).includes("strataFiles"), "Strata ownership")
             panel.deleteRequested()
             check(!dialog.opened && !engine.confirmation, "no Strata deletion")
+            Util.launch = null
             panel.activateRequested(0)
+            check(!Util.launch && job.command.slice(-2).join(" ") === "load strata/q", "wait for load")
+            panel.moveRequested(0, -1)
+            check(panel.current.runtime === "ollama", "change selection during load")
+            job.finish("")
             check(Util.launch.join(" ") === "omarchy-launch-terminal --app-id=org.omarchy.agent -e /fake/.local/bin/kiln opencode strata/q", "managed OpenCode")
             widget.toggle()
             refresh()
@@ -674,6 +679,40 @@ Item {
             batchJob.stdout.read('{"service":"strata","stage":"running"}')
             batchJob.finish("")
             check(batchView.stage === "imagesUpdated" && !batchView.failure && engine.servicesPage, "batch finished")
+            batchView.back()
+            engine.selectPage("models")
+            query("stack").finish({services: {}, models: [
+                {id:"ollama/hot", runtime:"ollama", model:"hot", kind:"ollama", loaded:true, actions:["unload"]},
+                {id:"ollama/cold", runtime:"ollama", model:"cold", kind:"ollama", loaded:false, actions:["load"]}
+            ]})
+            query("list").finish([])
+            query("status").finish({models:{}})
+            break
+        case 12:
+            const preference = find(engine, o => String(o.path).endsWith("/kiln/harness"))
+            preference.contents = "invalid"
+            check(engine.harness === "opencode", "unknown preference falls back to OpenCode")
+            click("settings  ,")
+            check(panel.settingsOpen && panel.blocked, "gear opens Settings")
+            click("pi")
+            check(!panel.settingsOpen && preference.contents === "pi\n", "save Pi")
+            const hot = find(panel, b => b.clicked && b.tooltipText === "launch pi" && b.selected)
+            const cold = find(panel, b => b.clicked && b.tooltipText === "launch pi" && !b.selected)
+            check(hot && cold && hot.visible && cold.visible, "Run on each row")
+            Util.launch = null
+            cold.clicked()
+            check(panel.current.id === "ollama/cold" && engine.pending === "load" && !hot.enabled,
+                "Run loads the clicked row and locks other actions")
+            job.finish("out of memory", 1)
+            check(!Util.launch && widget.opened && engine.problem.includes("out of memory"), "failed load stays open")
+            cold.clicked()
+            widget.close()
+            widget.toggle()
+            job.finish("")
+            check(!Util.launch && widget.opened, "close cancels launch even after reopening")
+            hot.clicked()
+            check(!job.running && !widget.opened && Util.launch.slice(-2).join(" ") === "pi ollama/hot",
+                "resident model opens immediately with the saved harness")
             console.log("KILN_PASS")
             Qt.quit()
         }

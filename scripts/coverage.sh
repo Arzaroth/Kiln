@@ -25,6 +25,10 @@ cargo llvm-cov report --lcov --output-path "$work/rust.lcov"
 python3 -m coverage json -o "$work/python.json"
 node --test --experimental-test-coverage --test-coverage-include='**/*.js' --test-reporter=lcov tests/*.mjs > "$work/node.lcov"
 tests/qml/run.sh "$work/qml.log"
-KILN_BASH_REPORT="$work/bash" timeout 60 bashcov tests/distribution.sh > "$work/bash.log" 2>&1 || { cat "$work/bash.log"; exit 1; }
+KILN_BASH_REPORT="$work/bash" timeout --verbose 180 bashcov tests/distribution.sh > "$work/bash.log" 2>&1 || {
+    status=$?
+    cat "$work/bash.log"
+    exit "$status"
+}
 mkdir -p coverage
 python3 tests/report.py "$work" "${1:-}"

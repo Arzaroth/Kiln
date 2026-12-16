@@ -49,6 +49,17 @@ ShellRoot {
                 if (!engine.memory.alpha) return
                 check(engine.rows.length === 2 && engine.rows[0].pinned, "catalog or default")
                 check(panel.current.id === "alpha" && panel.current.memory === 12.3, "selection or memory")
+                check(engine.harness === "opencode", "default harness")
+                panel.forceActiveFocus()
+                keys.keyClick(Qt.Key_Comma, 0, 0)
+                check(panel.settingsOpen, "settings shortcut")
+                keys.keyClick(Qt.Key_Right, 0, 0)
+                keys.keyClick(Qt.Key_Escape, 0, 0)
+                check(!panel.settingsOpen && panel.activeFocus && engine.harness === "opencode", "cancel choice")
+                keys.keyClick(Qt.Key_Comma, 0, 0)
+                keys.keyClick(Qt.Key_Tab, 0, 0)
+                keys.keyClick(Qt.Key_Return, 0, 0)
+                check(!panel.settingsOpen && panel.activeFocus && engine.harness === "pi", "save choice")
                 panel.moveRequested(0, 1)
                 check(panel.current.id === "beta" && panel.actions[0] === "setup", "keyboard selection")
                 panel.activateRequested(0)
@@ -84,7 +95,7 @@ ShellRoot {
                 break
             case 4:
                 check(engine.failure.includes("mock refusal"), "action failure")
-                check(panel.current.id === "strata/test-q" && panel.actions[0] === "opencode", "runtime model")
+                check(panel.current.id === "strata/test-q" && panel.actions[0] === "launch", "runtime model")
                 panel.tabRequested(1)
                 check(engine.servicesPage && panel.current.service === "strata", "service page")
                 panel.activateRequested(0)

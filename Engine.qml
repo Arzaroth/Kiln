@@ -14,6 +14,9 @@ Item {
     property var status: null
     property var recipes: []
     readonly property string cli: home + "/.local/bin/kiln"
+    readonly property string preferredHarness: preference.text().trim() === "pi" ? "pi" : "opencode"
+    readonly property string harness: stack ? preferredHarness : "pi"
+    property bool saveFailed: false
     property var stack: null
     property var images: null
     readonly property var services: stack ? Models.imageRows(stack.services, images) : []
@@ -46,11 +49,22 @@ Item {
     readonly property var rows: {
         if (servicesPage) return services
         if (modelsPage) return stack.models
-        const local = Models.inventory(recipes, status, network, memory, free, pin, sharing)
-        if (stack) for (const row of local) {
-            if (row.actions.includes("launch")) row.actions.unshift("opencode")
-        }
-        return local
+        return Models.inventory(recipes, status, network, memory, free, pin, sharing)
+    }
+
+    FileView {
+        id: preference
+        path: root.home + "/.config/kiln/harness"
+        printErrors: false
+        blockAllReads: true
+        blockWrites: true
+        onSaveFailed: root.saveFailed = true
+    }
+
+    function saveHarness(name) {
+        if (name !== "opencode" && name !== "pi") return
+        saveFailed = false
+        preference.setText(name + "\n")
     }
 
     function selectPage(name) {
@@ -221,7 +235,10 @@ Item {
         checked = false
         confirmation = null
         if (opened) refresh()
-        else selectPage("models")
+        else {
+            job.afterLoad = null
+            selectPage("models")
+        }
     }
     onSharingChanged: {
         confirmation = null
@@ -242,7 +259,7 @@ Item {
     function request(id, action) {
         if (!opened || pending || confirmation) return
         const row = rows.find(item => item.id === id)
-        if (!Models.managedCommand(row, action, cli).length) return
+        if (!Models.managedCommand(row, action, cli, harness).length) return
         if (["setup", "remove", "update", "share", "pair", "stopService"].includes(action)) {
             confirmation = { row: row, action: action, identity: row.identity, dns: row.dns }
         } else run(row, action)
@@ -264,10 +281,15 @@ Item {
     }
 
     function run(row, action) {
-        const argv = Models.managedCommand(row, action, cli)
+        const argv = Models.managedCommand(row, action, cli, harness)
         if (!argv.length) return
         failure = ""
-        if (["launch", "opencode", "pi", "webui"].includes(action)) {
+        if (action === "launch" && row.actions.includes("load")) {
+            job.afterLoad = argv
+            startJob("load", row.id, Models.managedCommand(row, "load", cli))
+            return
+        }
+        if (action === "launch" || action === "webui") {
             Util.execArgv(argv)
             closeRequested()
             return
@@ -289,15 +311,23 @@ Item {
         stdout: SplitParser { onRead: line => job.note(line) }
         stderr: SplitParser { onRead: line => job.note(line) }
         property string lastLine: ""
+        property var afterLoad: null
         function note(line) {
             if (line.trim()) lastLine = Models.clean(line, 300)
         }
         onExited: function(code, exitStatus) {
+            const launch = afterLoad
+            afterLoad = null
             if ((code !== 0 || exitStatus) && !(root.pending === "setup" && code === 126))
                 root.failure = root.target + " · " + (lastLine || "exit " + code)
             lastLine = ""
             root.pending = ""
             root.target = ""
+            if (launch && code === 0 && !exitStatus) {
+                Util.execArgv(launch)
+                root.closeRequested()
+                return
+            }
             progress.reload()
             root.refresh()
         }

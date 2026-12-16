@@ -52,8 +52,21 @@ class Kiln(unittest.TestCase):
         status = json.loads(self.cli("list", "--json"))["update"]
         self.assertTrue(status["available"])
         self.assertEqual(self.cli("--version").strip(), "Kiln " + status["current"])
-        plugin = self.home / ".config/omarchy/plugins/arzaroth.local-models"
-        (plugin / ".git").mkdir(parents=True)
+        plugin = self.home / ".config/omarchy/plugins/arzaroth.kiln"
+        legacy = plugin.with_name("arzaroth.local-models")
+        legacy.mkdir(parents=True)
+        self.assertIn("Migrate the widget", self.cli("--update", error=True))
+        self.assertIn("Migrate the widget", json.loads(self.cli("list", "--json"))["update"]["owner"])
+        legacy.rmdir()
+        plugin.mkdir()
+        (plugin / ".kiln-install").symlink_to(path)
+        self.assertIn("managed separately", self.cli("--update", error=True))
+        (plugin / ".kiln-install").unlink()
+        (plugin / ".kiln-install").touch()
+        (plugin / ".git").symlink_to(self.home / "missing")
+        self.assertIn("managed separately", self.cli("--update", error=True))
+        (plugin / ".git").unlink()
+        (plugin / ".git").mkdir()
         self.assertIn("managed separately", self.cli("--update", error=True))
         self.cli("remove", "ollama/demo", error=True)
         self.cli("deploy", "ollama", error=True)

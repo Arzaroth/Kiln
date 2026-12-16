@@ -26,7 +26,7 @@ The installer puts the command in `~/.local/bin`. Run the same script to
 upgrade. The CLI works independently of the desktop. To manage the widget
 with Git instead, install the CLI separately and use
 `omarchy plugin add https://github.com/Arzaroth/Kiln.git --enable`.
-Use `omarchy plugin update arzaroth.local-models` for that widget.
+Use `omarchy plugin update arzaroth.kiln` for that widget.
 
 For a prebuilt [release](https://github.com/Arzaroth/Kiln/releases),
 review the installer and run it with `--release` for the
@@ -41,12 +41,27 @@ bash install-kiln.sh --release
 The installer compares the archive to the release's SHA256SUMS before
 extracting it. It refuses to overwrite an installation managed by Git.
 
+### Upgrading from arzaroth.local-models
+
+The plugin ID is now `arzaroth.kiln`. For a script installation, run the
+new `scripts/install.sh` once to migrate the widget in its current bar
+position. Older versions of `kiln --update` look for the old widget path
+and may update only the CLI. Running the new installer also fixes that case.
+
+For a Git installation, rename the checkout directory under
+`~/.config/omarchy/plugins` from `arzaroth.local-models` to `arzaroth.kiln`
+and run `omarchy plugin update arzaroth.kiln`. If the old widget was on
+the bar, run `omarchy bar set arzaroth.local-models id arzaroth.kiln`
+to keep its position. Update any custom shortcuts that use the old ID.
+
+### Using the widget
+
 Hover over the memory chip to sample RAM and VRAM held by local models.
 The tooltip uses live readings and marks incomplete totals. See
 [model memory](brain/features/runtimes.md#model-memory) for details.
 
 Click the memory chip on the bar or run
-`omarchy-shell arzaroth.local-models toggle`. The interface follows the
+`omarchy-shell arzaroth.kiln toggle`. The interface follows the
 shell language, with English and French translations. The header shows the
 widget version even when the list is empty. Compare it with `kiln --version`
 to check that the CLI and widget match.
@@ -68,8 +83,8 @@ pulls the tag already configured in Compose. See [distribution](brain/architectu
 for archive layout, ownership checks and recovery.
 
 To inspect the running widget without opening the panel, run
-`omarchy-shell arzaroth.local-models.info refresh` once, then
-`omarchy-shell arzaroth.local-models.info status`. Wait for `loading` to
+`omarchy-shell arzaroth.kiln.info refresh` once, then
+`omarchy-shell arzaroth.kiln.info status`. Wait for `loading` to
 be false before reading the model, service and native recipe counts.
 If a Git-managed widget still shows an old version after an update,
 restart the Omarchy shell when convenient. The script installer gives
@@ -91,6 +106,18 @@ load weights on the first request. The list reads metadata only.
 OpenCode and Pi use a temporary provider scoped to the selected model.
 Open WebUI uses your deployment's configured routes, including any external
 providers and fallbacks. Check `kiln routes` before sending private data.
+
+### Run a model from the bar
+
+Click the terminal icon on a model row or select the row and press **Enter**.
+Hover over the icon to see which app will open. Use the gear or press **,**
+to open **Settings**. Click **OpenCode** or **Pi**, or use the arrow keys
+and press **Enter**. Kiln remembers the choice across sessions. OpenCode
+is the default. Without the Kiln CLI, native models open in Pi.
+
+When an idle model offers **Load**, Run waits for it to load successfully.
+Closing the panel during loading cancels the launch. The load itself can
+still finish. Models without a load control can load on the first request.
 
 - **Models** shows installed Ollama models, the Strata model and configured
   loopback endpoints. OpenCode and Pi use Omarchy's agent window class.
@@ -219,7 +246,7 @@ Closing applications can free memory but cannot raise that limit. The
   running model restarts during the update. The progress bar shows the
   fraction downloaded when Omarchy reports a total byte count.
 - **Set default** changes the system-wide default coding agent to this
-  local or paired model. **Open Pi** starts a session on a running model
+  local or paired model. **Run** starts a session on a running model
   without changing that default.
 - **Remove** asks before stopping a model and deleting its files. It can
   also cancel a download. If you remove the default, select a replacement
@@ -237,7 +264,7 @@ On the other machine, select the advertised model and choose **Pair**.
 Check the full host and recipe before confirming. Omarchy uses SSH and
 accepts a new host key automatically in this mode. If authentication needs
 an interactive prompt, use `omarchy models pair HOST RECIPE` in a terminal.
-Choose **Open Pi** once paired. The host manages the model's lifecycle.
+Click the terminal icon once paired. The host manages the model's lifecycle.
 Pairing persists after the widget is removed. To forget an entire host,
 use `omarchy models forget HOST`.
 
@@ -249,6 +276,7 @@ use `omarchy models forget HOST`.
 | Left / Right or h / l | Select an action |
 | Enter or Space | Invoke the selected action |
 | Tab / Shift+Tab | Next / previous tab |
+| , | Open Settings or return to the list |
 | r | Refresh the current view |
 | u | Check for a Kiln release |
 | Delete or x | Request removal |
@@ -264,9 +292,13 @@ catalog and network caches. The widget keeps no separate model database.
 
 ## Disable or uninstall
 
+For a script installation, run `scripts/install.sh --uninstall`. It disables
+the widget and prints the path to its backup. To disable the widget alone
+or remove a Git installation, use Omarchy.
+
 ```bash
-omarchy plugin disable arzaroth.local-models
-omarchy plugin remove arzaroth.local-models
+omarchy plugin disable arzaroth.kiln
+omarchy plugin remove arzaroth.kiln
 ```
 
 Removing the widget leaves the CLI, configuration, containers, models,

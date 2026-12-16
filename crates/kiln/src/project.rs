@@ -7,8 +7,8 @@ use std::{fs, path::Path, process::Command};
 const OMARCHY: Frontend = Frontend {
     id: "omarchy",
     label: "Kiln bar widget",
-    payload: "omarchy/arzaroth.local-models",
-    artifact: "arzaroth.local-models",
+    payload: "omarchy/arzaroth.kiln",
+    artifact: "arzaroth.kiln",
     version_source: VersionSource::ManifestVersion,
     gsettings_schemas: false,
     compiled: false,
@@ -31,14 +31,24 @@ fn managed_elsewhere() -> Result<Option<String>> {
     if let Some(owner) = update::owner(&KILN)? {
         return Ok(Some(owner.advice(&KILN)));
     }
-    if let Some(dir) = OMARCHY.dest_dir()
-        && (dir.is_symlink()
+    if let Some(dir) = OMARCHY.dest_dir() {
+        let legacy = dir.with_file_name("arzaroth.local-models");
+        if legacy.exists() || legacy.is_symlink() {
+            return Ok(Some(
+                "Kiln's plugin ID changed. Migrate the widget with its original installer.".into(),
+            ));
+        }
+        let marker = dir.join(".kiln-install");
+        if dir.is_symlink()
             || dir.join(".git").exists()
-            || (dir.exists() && !dir.join(".kiln-install").is_file()))
-    {
-        return Ok(Some(
-            "Widget managed separately. Update it through its original installer.".into(),
-        ));
+            || dir.join(".git").is_symlink()
+            || marker.is_symlink()
+            || (dir.exists() && !marker.is_file())
+        {
+            return Ok(Some(
+                "Widget managed separately. Update it through its original installer.".into(),
+            ));
+        }
     }
     Ok(None)
 }

@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 out=$1
-payload=frontends/omarchy/arzaroth.local-models
+payload=frontends/omarchy/arzaroth.kiln
 mkdir -p "$out"
 if [[ -d $payload ]]; then
     cp -R "$payload/." "$out/"

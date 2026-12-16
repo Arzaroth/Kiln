@@ -325,7 +325,7 @@ function parseStack(data) {
             || m.model.includes("..") || typeof m.runtime !== "string" || !/^[a-z][a-z0-9-]{0,30}$/.test(m.runtime) || ["service", "omarchy"].includes(m.runtime)
             || m.id !== m.runtime + "/" + m.model || seen.has(m.id)) continue
         seen.add(m.id)
-        const actions = ["opencode", "pi"]
+        const actions = ["launch"]
         const supported = Array.isArray(m.actions) ? m.actions : []
         const memoryAction = m.loaded ? "unload" : "load"
         if (typeof m.loaded === "boolean" && supported.includes(memoryAction)
@@ -380,15 +380,21 @@ function modelMemory(stack, status, measurements, recipes = []) {
     return totals
 }
 
-function managedCommand(row, action, cli) {
+function managedCommand(row, action, cli, harness) {
     if (!row || !row.actions.includes(action)) return []
     if (row.service) {
         if (action === "images") return []
         if (action === "webui") return [cli, "webui"]
         return [cli, action === "startService" ? "start" : "stop", row.service, "--expected-id", row.identity]
     }
-    if (action === "opencode" || action === "pi")
-        return ["omarchy-launch-terminal", "--app-id=org.omarchy.agent", "-e", cli, action, row.external ? row.id : "omarchy/" + row.id]
+    if (action === "launch") {
+        if (harness !== "opencode" && harness !== "pi") return []
+        if (!row.external) {
+            const native = command(row, action)
+            if (!native.length || harness === "pi") return native
+        }
+        return ["omarchy-launch-terminal", "--app-id=org.omarchy.agent", "-e", cli, harness, row.external ? row.id : "omarchy/" + row.id]
+    }
     if (row.external) return action === "remove" ? [cli, "remove", row.id, "--yes"] : [cli, action, row.id]
     return command(row, action)
 }
