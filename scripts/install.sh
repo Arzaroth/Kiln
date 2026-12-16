@@ -173,13 +173,14 @@ restore_bar() {
         omarchy-bar set "$id" id "$previous_id" || return 1
     else
         [[ $placed == "${edited_bar:-}" ]] || return 1
+        [[ $(bar_widget verify) == "$placed" ]] || return 1
         omarchy-plugin-disable "$id" || return 1
     fi
     placed=$(bar_widget) && [[ $placed == "$previous_bar" ]]
 }
 
 activate_widget() {
-    local placed
+    local placed enabled=true
     placed=$(bar_widget capture)
     previous_id=$(jq -r '.id // empty' <<<"$placed")
     [[ $previous_id != "$id" ]] || return 0
@@ -192,10 +193,11 @@ activate_widget() {
         [[ $placed == "$edited_bar" ]] || fail "Omarchy changed the Kiln bar placement or settings"
         migration_verified=true
     else
-        omarchy-plugin-enable "$id"
+        omarchy-plugin-enable "$id" || enabled=false
         placed=$(bar_widget)
         [[ $(jq -r '.id' <<<"$placed") == "$id" ]] || fail "Omarchy did not activate Kiln"
         edited_bar=$(jq -cS '.entry = {id}' <<<"$placed")
+        [[ $enabled == true ]] || fail "Omarchy failed while enabling Kiln"
     fi
 }
 
