@@ -52,11 +52,15 @@ installer_owned() {
     [[ ! -L $path && ! -e $path/.git && ! -L $path/.git && -f $path/.kiln-install && ! -L $path/.kiln-install ]]
 }
 
+original_widget_at() {
+    installer_owned "$1" && [[ $1 -ef /proc/self/fd/$widget_fd ]]
+}
+
 original_paths_restored() {
     if [[ -z $previous ]]; then
         widget_paths_absent
     else
-        installer_owned "$previous" && [[ $previous -ef /proc/self/fd/$widget_fd ]] && other_widget_absent "$previous"
+        original_widget_at "$previous" && other_widget_absent "$previous"
     fi
 }
 
