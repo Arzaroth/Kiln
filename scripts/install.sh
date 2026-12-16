@@ -7,6 +7,7 @@ plugins=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins
 previous=""
 unset previous_bar
 installed=false
+published=false
 marker=$HOME/.local/share/kiln/.kiln-install
 self=${BASH_SOURCE[0]:-}
 source_dir=""
@@ -43,12 +44,11 @@ cleanup() {
         else
             rm -f "$bin"
         fi
-        if [[ ! -d $work/old && -f $target/.kiln-install ]]; then mv -T "$target" "$work/failed"; fi
-    fi
-    if [[ $status != 0 && -d $work/old ]]; then
-        if [[ -f $target/.kiln-install ]]; then
+        if [[ $published == true && $target/.kiln-install -ef $work/widget-marker ]]; then
             mv -T "$target" "$work/failed"
         fi
+    fi
+    if [[ $status != 0 && -d $work/old ]]; then
         mv -T "$work/old" "$previous" || { echo "Backup kept in $work" >&2; return 1; }
     fi
     if [[ $status != 0 && $installed == true ]]; then
@@ -73,7 +73,9 @@ find_widget() {
 
 bar_widget() {
     omarchy-shell shell listShellConfig | jq -er --arg current "$current" --arg legacy "$legacy" '
-        [.bar.layout[]?[]? | if type == "object" then .id else . end
+        .bar.layout
+        | if type != "object" or any(.[]; type != "array") then error("Invalid Omarchy bar layout") else . end
+        | [.[][] | if type == "object" then .id else . end
           | select(. == $current or . == $legacy)]
         | if length > 1 then error("Multiple Kiln widgets are on the bar") else .[0] // "" end'
 }
@@ -81,12 +83,14 @@ bar_widget() {
 restore_bar() {
     local placed
     placed=$(bar_widget) || return 1
-    [[ $placed != "$id" ]] && return 0
+    [[ $placed == "$previous_bar" ]] && return 0
+    [[ $placed == "$id" ]] || return 1
     if [[ -n $previous_bar ]]; then
-        omarchy-bar set "$id" id "$previous_bar"
+        omarchy-bar set "$id" id "$previous_bar" || return 1
     else
-        omarchy-plugin-disable "$id"
+        omarchy-plugin-disable "$id" || return 1
     fi
+    placed=$(bar_widget) && [[ $placed == "$previous_bar" ]]
 }
 
 activate_widget() {
@@ -108,6 +112,8 @@ install_plugin() {
     id=$(jq -er .id "$source_dir/manifest.json")
     [[ $id == "$current" || $id == "$legacy" ]] || fail "Wrong plugin"
     [[ $(jq -er .id "$work/new/manifest.json") == "$id" ]] || fail "Wrong plugin"
+    [[ -f $work/new/.kiln-install && ! -L $work/new/.kiln-install ]] || fail "Missing Kiln widget marker"
+    ln "$work/new/.kiln-install" "$work/widget-marker"
     target=$plugins/$id
     find_widget
     if [[ -n $previous ]]; then
@@ -118,7 +124,9 @@ install_plugin() {
     if [[ -f $marker ]]; then cp -a "$marker" "$work/marker"; fi
     "$source_dir/scripts/install-core.sh"
     installed=true
-    mv -T "$work/new" "$target"
+    mv -Tn "$work/new" "$target"
+    [[ ! -d $work/new ]] || fail "Plugin directory appeared during installation"
+    published=true
     omarchy-shell shell rescanPlugins >/dev/null
     for ((attempt=0; attempt<40; attempt++)); do
         if omarchy-plugin-list --json | jq -e --arg id "$id" 'any(.[]; .id == $id)' >/dev/null; then
