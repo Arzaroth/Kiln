@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "arzaroth.kiln",
   "name": "Kiln",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "author": "Arzaroth",
   "license": "MIT",
   "description": "Find, install and manage local models for OpenCode, Pi and Open WebUI.",

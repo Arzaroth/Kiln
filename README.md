@@ -6,7 +6,7 @@ Manage local AI runtimes from a Linux terminal or the Omarchy bar.
 Inspect loaded models, open OpenCode or Pi, manage Ollama weights and
 control a Docker Compose deployment without changing your agent defaults.
 
-[Download Kiln 1.6.0 for Linux x86_64 or aarch64](https://github.com/Arzaroth/Kiln/releases/tag/v1.6.0)
+[Download Kiln 1.7.0 for Linux x86_64 or aarch64](https://github.com/Arzaroth/Kiln/releases/tag/v1.7.0)
 
 ## Install
 
