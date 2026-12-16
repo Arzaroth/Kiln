@@ -98,8 +98,13 @@ cleanup() {
             fi
         fi
     fi
-    if [[ $status != 0 && ( -e $work/old || -L $work/old ) ]]; then
+    if [[ $saved == true ]] && ! original_widget_at "$work/old"; then
+        echo "Saved plugin changed during installation" >&2
+        keep=true
+    elif [[ $status != 0 && ( -e $work/old || -L $work/old ) ]]; then
         if [[ $displaced == true ]] || ! restore_directory "$work/old" "$previous"; then
+            keep=true
+        elif [[ $saved == true ]] && ! original_widget_at "$previous"; then
             keep=true
         fi
     fi
@@ -114,8 +119,7 @@ cleanup() {
             keep=true
         fi
     fi
-    if [[ -e $work/old || -L $work/old ]] && { [[ $saved != true ]] || ! original_widget_at "$work/old"; }; then
-        echo "Saved plugin changed during installation" >&2
+    if [[ ( $status != 0 || $saved != true ) && ( -e $work/old || -L $work/old ) ]]; then
         keep=true
     fi
     if [[ -e $work/failed || -L $work/failed ]] && { [[ $published != true ]] || ! published_widget_at "$work/failed"; }; then
