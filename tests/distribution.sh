@@ -30,6 +30,11 @@ case "${0##*/}" in
         case "$*" in
             "shell rescanPlugins")
                 [[ ! -f $HOME/no-scan ]] || exit 1
+                if [[ -f $HOME/drop-once ]]; then
+                    rm "$HOME/drop-once"
+                    jq 'del(.bar.layout.left[1])' "$HOME/layout" > "$HOME/changed"
+                    mv "$HOME/changed" "$HOME/layout"
+                fi
                 if [[ -f $HOME/removed-after-verify ]]; then
                     jq 'del(.bar.layout.left[1])' "$HOME/layout" > "$HOME/changed"
                     mv "$HOME/changed" "$HOME/layout"
@@ -118,6 +123,10 @@ case "${0##*/}" in
             | del(.bar.layout[][] | select((if type == "object" then .id else . end) == $id))' "$HOME/layout" > "$HOME/changed"
         mv "$HOME/changed" "$HOME/layout"
         echo "$1" > "$HOME/removed"
+        if [[ -f $HOME/reinstall ]]; then
+            mkdir "$HOME/.config/omarchy/plugins/$1"
+            touch "$HOME/.config/omarchy/plugins/$1/replacement"
+        fi
         if [[ -f $HOME/unreadable ]]; then touch "$HOME/no-query"; fi
         if [[ -f $HOME/transient ]]; then touch "$HOME/skip-once"; fi
         [[ ! -f $HOME/disable-error ]] || exit 1 ;;
@@ -186,6 +195,12 @@ jq -e '. == {}' "$backup/bar.json"
 jq -e '.bar.layout.right == [{"id":"arzaroth.kiln","size":30}]' "$HOME/layout"
 rm "$HOME/enable-race" "$HOME/rewrite" "$HOME/drifted"
 rmdir "$legacy"
+echo '{"bar":{"layout":{"left":["other",{"id":"arzaroth.local-models","size":12}]}}}' > "$HOME/layout"
+cp "$HOME/layout" "$temp/stale"
+touch "$HOME/late"
+reject
+[[ ! -e $target && ! -e $legacy && ! -f $HOME/late ]]
+jq -e --slurpfile before "$temp/stale" '. == $before[0]' "$HOME/layout"
 echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
 (
     exec 8>>"$HOME/.local/bin/.kiln-update.lock"
@@ -238,6 +253,11 @@ reject
 [[ -f $legacy/previous && ! -e $target && -L $HOME/.local/bin/kiln ]]
 rm "$HOME/refuse"
 cp "$HOME/layout" "$temp/legacy-layout"
+touch "$HOME/drop-once"
+reject
+grep -q "Kiln bar entry changed before activation" "$temp/rejected"
+[[ ! -e $target && -f $legacy/previous && ! -e $HOME/drop-once ]]
+jq -e --slurpfile before "$temp/legacy-layout" '. == $before[0]' "$HOME/layout"
 echo '{"bar":{"layout":{"right":["before","arzaroth.local-models",{"id":"after"}]}}}' > "$HOME/layout"
 cp "$HOME/layout" "$temp/string-layout"
 reject
@@ -396,7 +416,12 @@ rm "$HOME/removed"
 cat > "$temp/bin/mv" <<'RACE'
 #!/usr/bin/env bash
 set -eu
-if [[ -f $HOME/disappear && $1 == -Tf && ( $2 == */marker || $2 == */bin ) ]]; then
+if [[ $1 == -T && $3 == */.arzaroth.local-models.bak.*/old && -n ${RECREATE:-} ]]; then
+    /usr/bin/mv "$@"
+    mkdir "${2%/*}/$RECREATE"
+    touch "${2%/*}/$RECREATE/replacement"
+    exit 0
+elif [[ -f $HOME/disappear && $1 == -Tf && ( $2 == */marker || $2 == */bin ) ]]; then
     exit 1
 elif [[ $1 == -T && $2 == */arzaroth.kiln && $3 == */failed ]]; then
     if [[ -f $HOME/disappear ]]; then
@@ -416,6 +441,26 @@ fi
 exec /usr/bin/mv "$@"
 RACE
 chmod +x "$temp/bin/mv"
+for path in "$legacy" "$target"; do
+    RECREATE=${path##*/} reject --uninstall
+    grep -q "Another Kiln plugin appeared during uninstall" "$temp/rejected"
+    backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+    [[ -f $path/replacement && -f $backup/old/.kiln-install && ! -e $HOME/removed ]]
+    cmp "$temp/legacy-layout" "$HOME/layout"
+    mv "$path" "$temp/after-move-${path##*/}"
+    mv "$backup/old" "$legacy"
+done
+touch "$HOME/reinstall" "$HOME/late"
+reject --uninstall
+grep -q "Another Kiln plugin appeared during uninstall" "$temp/rejected"
+backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+[[ -f $legacy/replacement && -f $backup/old/.kiln-install && -f $backup/bar.json ]]
+[[ $(<"$HOME/removed") == arzaroth.local-models ]]
+jq -e '.bar.layout.left == [{id:"other"}]' "$HOME/layout"
+mv "$legacy" "$temp/after-disable"
+mv "$backup/old" "$legacy"
+rm "$HOME/reinstall" "$HOME/late" "$HOME/removed"
+cp "$temp/legacy-layout" "$HOME/layout"
 reject --uninstall
 grep -q "Plugin directory changed" "$temp/rejected"
 [[ -d $legacy/.git && -f $legacy/replacement && ! -e $HOME/removed ]]
