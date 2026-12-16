@@ -39,7 +39,10 @@ case "${0##*/}" in
             else .bar.layout.left[1].id = $id end' "$HOME/layout" > "$HOME/changed"
         mv "$HOME/changed" "$HOME/layout" ;;
     omarchy-plugin-list) [[ ! -f $HOME/hidden ]] || exit 1; jq -s '.' "$HOME"/.config/omarchy/plugins/*/manifest.json ;;
-    omarchy-plugin-enable) [[ -f $HOME/.config/omarchy/plugins/$1/.kiln-install && ! -f $HOME/refuse ]] ;;
+    omarchy-plugin-enable)
+        [[ -f $HOME/.config/omarchy/plugins/$1/.kiln-install && ! -f $HOME/refuse ]] || exit 1
+        jq --arg id "$1" '.bar.layout.right += [{id:$id}]' "$HOME/layout" > "$HOME/changed"
+        mv "$HOME/changed" "$HOME/layout" ;;
     omarchy-plugin-remove) test "$*" = "arzaroth.kiln --yes" && touch "$HOME/removed" ;;
 esac
 MOCK
@@ -170,6 +173,7 @@ printf '\n' >> "$temp/source/Models.js"
 changed=$(dirname "$(jq -er .entryPoints.barWidget "$target/manifest.json")")
 [[ $changed != "$ui" && ! -e $target/$ui ]]
 cmp "$temp/source/Models.js" "$target/$changed/Models.js"
+echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
 touch "$target/previous" "$HOME/refuse"
 printf 'old' >> "$HOME/.local/bin/kiln"
 cp "$HOME/.local/bin/kiln" "$temp/old"

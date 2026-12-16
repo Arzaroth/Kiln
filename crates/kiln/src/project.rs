@@ -41,6 +41,7 @@ fn managed_elsewhere() -> Result<Option<String>> {
         let marker = dir.join(".kiln-install");
         if dir.is_symlink()
             || dir.join(".git").exists()
+            || dir.join(".git").is_symlink()
             || marker.is_symlink()
             || (dir.exists() && !marker.is_file())
         {

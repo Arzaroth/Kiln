@@ -5,6 +5,7 @@ current=arzaroth.kiln
 legacy=arzaroth.local-models
 plugins=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins
 previous=""
+unset previous_bar
 installed=false
 marker=$HOME/.local/share/kiln/.kiln-install
 self=${BASH_SOURCE[0]:-}
@@ -52,6 +53,9 @@ cleanup() {
     fi
     if [[ $status != 0 && $installed == true ]]; then
         omarchy-shell shell rescanPlugins >/dev/null || true
+        if [[ -v previous_bar ]]; then
+            restore_bar || echo "Could not restore the Kiln bar entry. Check the Omarchy layout." >&2
+        fi
     fi
     rm -rf "$work"
 }
@@ -61,23 +65,41 @@ find_widget() {
     for path in "$plugins/$current" "$plugins/$legacy"; do
         [[ -e $path || -L $path ]] || continue
         [[ -z $previous ]] || fail "Both Kiln plugin directories exist. Keep only one before installing."
-        [[ ! -L $path && ! -e $path/.git && -f $path/.kiln-install && ! -L $path/.kiln-install ]] ||
+        [[ ! -L $path && ! -e $path/.git && ! -L $path/.git && -f $path/.kiln-install && ! -L $path/.kiln-install ]] ||
             fail "Existing plugin is managed separately: $path"
         previous=$path
     done
 }
 
-activate_widget() {
-    local placed
-    placed=$(omarchy-shell shell listShellConfig | jq -er --arg current "$current" --arg legacy "$legacy" '
+bar_widget() {
+    omarchy-shell shell listShellConfig | jq -er --arg current "$current" --arg legacy "$legacy" '
         [.bar.layout[]?[]? | if type == "object" then .id else . end
           | select(. == $current or . == $legacy)]
-        | if length > 1 then error("Multiple Kiln widgets are on the bar") else .[0] // "" end')
-    if [[ -n $placed && $placed != "$id" ]]; then
+        | if length > 1 then error("Multiple Kiln widgets are on the bar") else .[0] // "" end'
+}
+
+restore_bar() {
+    local placed
+    placed=$(bar_widget) || return 1
+    [[ $placed != "$id" ]] && return 0
+    if [[ -n $previous_bar ]]; then
+        omarchy-bar set "$id" id "$previous_bar"
+    else
+        omarchy-plugin-disable "$id"
+    fi
+}
+
+activate_widget() {
+    local placed
+    placed=$(bar_widget)
+    [[ $placed != "$id" ]] || return 0
+    previous_bar=$placed
+    if [[ -n $placed ]]; then
         omarchy-bar set "$placed" id "$id"
     else
         omarchy-plugin-enable "$id"
     fi
+    [[ $(bar_widget) == "$id" ]] || fail "Omarchy did not activate Kiln"
 }
 
 install_plugin() {
