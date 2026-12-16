@@ -78,13 +78,22 @@ case "${0##*/}" in
                 touch "$plugins/$2/unrelated"
             fi
         fi
-        if [[ -f $HOME/lost ]]; then echo '{"bar":{"layout":{"left":[]}}}' > "$HOME/layout"; exit 1; fi
+        if [[ -f $HOME/lost ]]; then
+            jq 'del(.bar.layout.left[1])' "$HOME/layout" > "$HOME/changed"
+            mv "$HOME/changed" "$HOME/layout"
+            if [[ -f $HOME/clear ]]; then echo '{"bar":{"layout":{"left":[]}}}' > "$HOME/layout"; fi
+            exit 1
+        fi
         if [[ -f $HOME/late ]]; then rm "$HOME/late"; exit 1; fi ;;
     omarchy-plugin-list) [[ ! -f $HOME/hidden ]] || exit 1; jq -s '.' "$HOME"/.config/omarchy/plugins/*/manifest.json ;;
     omarchy-plugin-enable)
         [[ -f $HOME/.config/omarchy/plugins/$1/.kiln-install && ! -f $HOME/refuse ]] || exit 1
         jq --arg id "$1" '.bar.layout.right += [{id:$id}]' "$HOME/layout" > "$HOME/changed"
         mv "$HOME/changed" "$HOME/layout"
+        if [[ -f $HOME/enable-race ]]; then
+            mkdir "$HOME/.config/omarchy/plugins/arzaroth.local-models"
+            touch "$HOME/drifted"
+        fi
         if [[ -f $HOME/late ]]; then rm "$HOME/late"; exit 1; fi ;;
     omarchy-plugin-disable)
         [[ ! -f $HOME/refuse-disable ]] || exit 1
@@ -134,6 +143,16 @@ touch "$HOME/late"
 reject
 [[ ! -e $target && ! -f $HOME/late ]]
 jq -e '.bar.layout.right == []' "$HOME/layout"
+touch "$HOME/enable-race" "$HOME/rewrite"
+reject
+grep -q "Another Kiln plugin appeared" "$temp/rejected"
+grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
+backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+jq -e '. == {}' "$backup/bar.json"
+jq -e '.bar.layout.right == [{"id":"arzaroth.kiln","size":30}]' "$HOME/layout"
+rm "$HOME/enable-race" "$HOME/rewrite" "$HOME/drifted"
+rmdir "$legacy"
+echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
 (
     exec 8>>"$HOME/.local/bin/.kiln-update.lock"
     flock -n 8
@@ -194,8 +213,14 @@ cmp "$HOME/layout" "$temp/string-layout"
 cp "$temp/legacy-layout" "$HOME/layout"
 touch "$HOME/lost"
 reject
+[[ -f $legacy/previous && ! -e $target ]]
+jq -e --slurpfile before "$temp/legacy-layout" '. == $before[0]' "$HOME/layout"
+if grep -q "Could not restore" "$temp/rejected"; then exit 1; fi
+touch "$HOME/clear"
+reject
 grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
-rm "$HOME/lost"
+jq -e '.bar.layout.left == []' "$HOME/layout"
+rm "$HOME/lost" "$HOME/clear"
 cp "$temp/legacy-layout" "$HOME/layout"
 touch "$HOME/drift"
 reject
