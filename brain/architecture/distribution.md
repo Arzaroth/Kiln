@@ -14,6 +14,8 @@ The widget installer stages and validates the module, then asks the shell to res
 
 The installer recognizes the previous ID `arzaroth.local-models` and the current ID `arzaroth.kiln`. The archive and staged manifest must agree. Every install checks the live bar layout for both IDs, even if the previous directory is gone. The installer reuses a matching entry, changes a lone alternate ID in place or enables the widget if neither ID is present. It refuses multiple Kiln entries. If activation fails after changing the bar, it tries to restore the previous entry along with the original plugin directory. Two existing plugin directories, a symlink, a Git checkout or a missing ownership marker block replacement. See the [migration steps](../../README.md#upgrading-from-arzarothlocal-models) for Git installations.
 
+Omarchy can locate a string entry but requires an object to edit its ID. If the shell rejects the edit, the installer rolls back without adding a second entry. The installer also checks the directory identity after moving the previous widget and checks both plugin paths before finishing. If another installer takes either path and prevents safe restoration, Kiln prints the backup location and leaves the competing directory alone.
+
 The staging script hashes the manifest, module descriptor, QML, JavaScript and translations together. The installed root manifest points to `ui-<digest>/Widget.qml`. That directory contains the original manifest for the header. Each changed build gets new component URLs even when the version stays the same.
 
 ## Updates
