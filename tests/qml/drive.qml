@@ -251,6 +251,7 @@ Item {
             panel.deleteRequested()
             check(!dialog.opened && !engine.confirmation, "no Strata deletion")
             panel.activateRequested(0)
+            job.finish("")
             check(Util.launch.join(" ") === "omarchy-launch-terminal --app-id=org.omarchy.agent -e /fake/.local/bin/kiln opencode strata/q", "managed OpenCode")
             widget.toggle()
             refresh()

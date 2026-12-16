@@ -235,7 +235,10 @@ Item {
         checked = false
         confirmation = null
         if (opened) refresh()
-        else selectPage("models")
+        else {
+            job.afterLoad = null
+            selectPage("models")
+        }
     }
     onSharingChanged: {
         confirmation = null
@@ -281,6 +284,11 @@ Item {
         const argv = Models.managedCommand(row, action, cli, harness)
         if (!argv.length) return
         failure = ""
+        if (action === "launch" && row.actions.includes("load")) {
+            job.afterLoad = argv
+            startJob("load", row.id, Models.managedCommand(row, "load", cli))
+            return
+        }
         if (action === "launch" || action === "webui") {
             Util.execArgv(argv)
             closeRequested()
@@ -303,15 +311,23 @@ Item {
         stdout: SplitParser { onRead: line => job.note(line) }
         stderr: SplitParser { onRead: line => job.note(line) }
         property string lastLine: ""
+        property var afterLoad: null
         function note(line) {
             if (line.trim()) lastLine = Models.clean(line, 300)
         }
         onExited: function(code, exitStatus) {
+            const launch = afterLoad
+            afterLoad = null
             if ((code !== 0 || exitStatus) && !(root.pending === "setup" && code === 126))
                 root.failure = root.target + " · " + (lastLine || "exit " + code)
             lastLine = ""
             root.pending = ""
             root.target = ""
+            if (launch && code === 0 && !exitStatus) {
+                Util.execArgv(launch)
+                root.closeRequested()
+                return
+            }
             progress.reload()
             root.refresh()
         }
