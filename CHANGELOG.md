@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-16
+
 ### Added
 
 - Run a model from its row with the terminal icon or Enter. Kiln loads idle Ollama and Strata models first when they support **Load**.
@@ -9,7 +11,7 @@
 
 ### Changed
 
-- The Omarchy plugin and IPC target are now `arzaroth.kiln`. Run the new widget installer once to migrate a script installation from `arzaroth.local-models` and keep its bar position. Update custom shortcuts to use the new ID.
+- The Omarchy plugin and IPC target are now `arzaroth.kiln`. For a script installation, run the [new widget installer](https://github.com/Arzaroth/Kiln/blob/v1.7.0/README.md#install) once to migrate `arzaroth.local-models` in place. Older versions of `kiln --update` may update only the CLI. See the [migration guide](https://github.com/Arzaroth/Kiln/blob/v1.7.0/README.md#upgrading-from-arzarothlocal-models) for Git installations and custom shortcuts.
 
 ## [1.6.0] - 2026-12-15
 
