@@ -312,6 +312,15 @@ jq -e --slurpfile before "$temp/legacy-layout" '. == $before[0]' "$HOME/layout"
 echo '{"bar":{"layout":{"right":["before","arzaroth.local-models",{"id":"after"}]}}}' > "$HOME/layout"
 cp "$HOME/layout" "$temp/string-layout"
 touch "$HOME/refuse-put"
+mv "$legacy" "$target"
+for path in "$target" "$temp/absent"; do
+    reject
+    grep -q "Cannot restore the bare" "$temp/rejected"
+    cmp "$temp/string-layout" "$HOME/layout"
+    [[ -f $path/previous && ! -e $legacy && ! -e $HOME/removed ]]
+    if [[ $path == "$target" ]]; then mv "$target" "$temp/absent"; fi
+done
+mv "$temp/absent" "$legacy"
 reject
 jq -e '.bar.layout.right == ["before",{id:"arzaroth.local-models"},{id:"after"}]' "$HOME/layout"
 [[ -f $legacy/previous && ! -e $target && -L $HOME/.local/bin/kiln ]]
