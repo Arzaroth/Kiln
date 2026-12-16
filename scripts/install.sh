@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-id=arzaroth.kiln
+current=arzaroth.kiln
+legacy=arzaroth.local-models
 plugins=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins
-target=$plugins/$id
+previous=""
 installed=false
 marker=$HOME/.local/share/kiln/.kiln-install
 self=${BASH_SOURCE[0]:-}
@@ -47,7 +48,7 @@ cleanup() {
         if [[ -f $target/.kiln-install ]]; then
             mv -T "$target" "$work/failed"
         fi
-        mv -T "$work/old" "$target" || { echo "Backup kept in $work" >&2; return 1; }
+        mv -T "$work/old" "$previous" || { echo "Backup kept in $work" >&2; return 1; }
     fi
     if [[ $status != 0 && $installed == true ]]; then
         omarchy-shell shell rescanPlugins >/dev/null || true
@@ -55,17 +56,43 @@ cleanup() {
     rm -rf "$work"
 }
 
-check_target() {
-    [[ ! -L $target && ! -e $target/.git && -f $target/.kiln-install ]] || fail "Existing plugin is managed separately"
+find_widget() {
+    local path
+    for path in "$plugins/$current" "$plugins/$legacy"; do
+        [[ -e $path || -L $path ]] || continue
+        [[ -z $previous ]] || fail "Both Kiln plugin directories exist. Keep only one before installing."
+        [[ ! -L $path && ! -e $path/.git && -f $path/.kiln-install && ! -L $path/.kiln-install ]] ||
+            fail "Existing plugin is managed separately: $path"
+        previous=$path
+    done
+}
+
+activate_widget() {
+    if [[ -n $previous && $previous != "$target" ]]; then
+        local old=${previous##*/} placement
+        placement=$(omarchy-shell shell listShellConfig | jq -er --arg old "$old" --arg id "$id" '
+            [.bar.layout[]?[]? | if type == "object" then .id else . end] as $entries
+            | if ($entries | index($old)) == null then "enable"
+              elif ($entries | index($id)) != null then error("Both Kiln widgets are on the bar")
+              else "replace" end')
+        if [[ $placement == replace ]]; then
+            omarchy-bar set "$old" id "$id"
+            return
+        fi
+    fi
+    omarchy-plugin-enable "$id"
 }
 
 install_plugin() {
     "$source_dir/scripts/stage-widget.sh" "$work/new"
     omarchy-plugin-validate "$work/new"
+    id=$(jq -er .id "$source_dir/manifest.json")
+    [[ $id == "$current" || $id == "$legacy" ]] || fail "Wrong plugin"
     [[ $(jq -er .id "$work/new/manifest.json") == "$id" ]] || fail "Wrong plugin"
-    if [[ -e $target || -L $target ]]; then
-        check_target
-        mv "$target" "$work/old"
+    target=$plugins/$id
+    find_widget
+    if [[ -n $previous ]]; then
+        mv -T "$previous" "$work/old"
     fi
     local bin=$HOME/.local/bin/kiln
     if [[ -f $bin || -L $bin ]]; then cp -a "$bin" "$work/bin"; fi
@@ -76,7 +103,7 @@ install_plugin() {
     omarchy-shell shell rescanPlugins >/dev/null
     for ((attempt=0; attempt<40; attempt++)); do
         if omarchy-plugin-list --json | jq -e --arg id "$id" 'any(.[]; .id == $id)' >/dev/null; then
-            omarchy-plugin-enable "$id"
+            activate_widget
             return
         fi
         sleep 0.05
@@ -90,7 +117,11 @@ main() {
     exec 9>>"$HOME/.local/bin/.kiln-update.lock"
     flock -n 9 || fail "Another Kiln installation is running"
     case "${1:-}" in
-        --uninstall) check_target; omarchy-plugin-remove "$id" --yes; return ;;
+        --uninstall)
+            find_widget
+            [[ -n $previous ]] || fail "Kiln widget is not installed"
+            omarchy-plugin-remove "${previous##*/}" --yes
+            return ;;
         --help|-h) echo "install.sh [--release | --version X.Y.Z | --uninstall]"; return ;;
         --release) source_dir="" ;;
         --version) [[ $# == 2 ]] || fail "Expected X.Y.Z"; source_dir="" ;;

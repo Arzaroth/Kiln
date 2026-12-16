@@ -31,14 +31,21 @@ fn managed_elsewhere() -> Result<Option<String>> {
     if let Some(owner) = update::owner(&KILN)? {
         return Ok(Some(owner.advice(&KILN)));
     }
-    if let Some(dir) = OMARCHY.dest_dir()
-        && (dir.is_symlink()
+    if let Some(dir) = OMARCHY.dest_dir() {
+        let legacy = dir.with_file_name("arzaroth.local-models");
+        if legacy.exists() || legacy.is_symlink() {
+            return Ok(Some(
+                "Kiln's plugin ID changed. Migrate the widget with its original installer.".into(),
+            ));
+        }
+        if dir.is_symlink()
             || dir.join(".git").exists()
-            || (dir.exists() && !dir.join(".kiln-install").is_file()))
-    {
-        return Ok(Some(
-            "Widget managed separately. Update it through its original installer.".into(),
-        ));
+            || (dir.exists() && !dir.join(".kiln-install").is_file())
+        {
+            return Ok(Some(
+                "Widget managed separately. Update it through its original installer.".into(),
+            ));
+        }
     }
     Ok(None)
 }
