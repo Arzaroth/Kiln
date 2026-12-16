@@ -41,6 +41,21 @@ bash install-kiln.sh --release
 The installer compares the archive to the release's SHA256SUMS before
 extracting it. It refuses to overwrite an installation managed by Git.
 
+### Upgrading from arzaroth.local-models
+
+The plugin ID is now `arzaroth.kiln`. For a script installation, run the
+new `scripts/install.sh` once to migrate the widget in its current bar
+position. Older versions of `kiln --update` look for the old widget path
+and may update only the CLI. Running the new installer also fixes that case.
+
+For a Git installation, rename the checkout directory under
+`~/.config/omarchy/plugins` from `arzaroth.local-models` to `arzaroth.kiln`
+and run `omarchy plugin update arzaroth.kiln`. If the old widget was on
+the bar, run `omarchy bar set arzaroth.local-models id arzaroth.kiln`
+to keep its position. Update any custom shortcuts that use the old ID.
+
+### Using the widget
+
 Hover over the memory chip to sample RAM and VRAM held by local models.
 The tooltip uses live readings and marks incomplete totals. See
 [model memory](brain/features/runtimes.md#model-memory) for details.

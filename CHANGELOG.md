@@ -7,6 +7,10 @@
 - Run a model from its row with the terminal icon or Enter. Kiln loads idle Ollama and Strata models first when they support **Load**.
 - Choose OpenCode or Pi in **Settings** with the gear or comma key. The choice applies to managed models, running Omarchy models and paired peers.
 
+### Changed
+
+- The Omarchy plugin and IPC target are now `arzaroth.kiln`. Run the new widget installer once to migrate a script installation from `arzaroth.local-models` and keep its bar position. Update custom shortcuts to use the new ID.
+
 ## [1.6.0] - 2026-12-15
 
 Choose **Services → Check images**, then **Update all** (**a**) to review the available updates together. Upgrading Kiln itself leaves service images and models alone.

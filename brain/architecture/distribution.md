@@ -12,13 +12,15 @@ The checkout keeps the manifest and QML at the root for direct Omarchy Git insta
 
 The widget installer stages and validates the module, then asks the shell to rescan and enable it. If activation fails, the installer attempts to restore the previous binary and widget. Downloaded archives must match SHA256SUMS before extraction. Both files come from the same release.
 
+The installer recognizes the previous ID `arzaroth.local-models` and the current ID `arzaroth.kiln`. The archive and staged manifest must agree. On an ID change, the installer asks Omarchy to replace the ID on the existing bar entry, preserving its position and options. A failed activation restores the original directory name. Two existing plugin directories, a symlink, a Git checkout or a missing ownership marker block replacement. See the [migration steps](../../README.md#upgrading-from-arzarothlocal-models) for Git installations.
+
 The staging script hashes the manifest, module descriptor, QML, JavaScript and translations together. The installed root manifest points to `ui-<digest>/Widget.qml`. That directory contains the original manifest for the header. Each changed build gets new component URLs even when the version stays the same.
 
 ## Updates
 
 The CLI supplies Selvedge with the release repository, platform names, binary and Omarchy payload. `kiln list --json` reads the cached status locally. Clicking the version or pressing **u** calls `kiln --check-update` to check GitHub for a matching platform archive. A successful check with no published build returns a null latest version. A failed request reports an error.
 
-`kiln --update` uses Selvedge to replace the executable and refresh an installed widget. A CLI-only install stays CLI-only. After replacement Kiln refreshes the digest for an installer-managed command. Kiln checks the resulting widget version before asking Omarchy to rescan. If the binary updated but the widget failed, rerun the installer. Self-update refuses Git checkouts, symlinked widgets, unmarked plugin directories and externally owned packages. Use the original installation method in those cases.
+`kiln --update` uses Selvedge to replace the executable and refresh an installed widget. A CLI-only install stays CLI-only. After replacement Kiln refreshes the digest for an installer-managed command. Kiln checks the resulting widget version before asking Omarchy to rescan. If the binary updated but the widget failed, rerun the installer. Self-update refuses the old plugin directory, Git checkouts, symlinked widgets, unmarked plugin directories and externally owned packages. Use the original installation method in those cases.
 
 ## Sources
 
