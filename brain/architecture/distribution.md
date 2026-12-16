@@ -18,7 +18,7 @@ Omarchy can locate a string entry but requires an object to edit its ID. If the 
 
 Migration checks the section, index and widget settings against the original entry. Rollback warns if it cannot recover the entry exactly. Failures restoring the CLI or moving a failed widget leave the backup available while other recovery steps continue.
 
-The script uninstaller moves the widget into a hidden backup and verifies the directory and ownership again before disabling it. Omarchy handles the bar change and rescan. The script prints the backup path and leaves the CLI installed.
+The script uninstaller moves the widget into a hidden backup and verifies the directory and ownership again before disabling it. It checks the resulting layout even if the disable command reports an error. When rollback cannot confirm the original settings, the backup contains the previous entry in `bar.json`. The script leaves the CLI installed. If the final rescan fails, retry `omarchy-shell shell rescanPlugins`.
 
 The staging script hashes the manifest, module descriptor, QML, JavaScript and translations together. The installed root manifest points to `ui-<digest>/Widget.qml`. That directory contains the original manifest for the header. Each changed build gets new component URLs even when the version stays the same.
 
