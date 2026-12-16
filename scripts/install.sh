@@ -269,6 +269,9 @@ install_plugin() {
     target=$plugins/$id
     find_widget
     capture_bar
+    if [[ -f $work/string-entry && $previous_id != "$id" && $previous != "$plugins/$previous_id" ]]; then
+        fail "Cannot restore the bare $previous_id bar entry without its plugin. Remove the stale entry before installing."
+    fi
     save_widget
     local bin=$HOME/.local/bin/kiln
     if [[ -f $bin || -L $bin ]]; then cp -a "$bin" "$work/bin"; fi
