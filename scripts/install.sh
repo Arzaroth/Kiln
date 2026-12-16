@@ -47,6 +47,14 @@ widget_paths_absent() {
         ! -e $plugins/$legacy && ! -L $plugins/$legacy ]]
 }
 
+original_paths_restored() {
+    if [[ -z $previous ]]; then
+        widget_paths_absent
+    else
+        [[ ! -L $previous && $previous -ef /proc/self/fd/$widget_fd ]] && other_widget_absent "$previous"
+    fi
+}
+
 published_widget_at() {
     local path=$1
     [[ ! -L $path && $path -ef /proc/self/fd/$staged_fd &&
@@ -136,11 +144,14 @@ bar_widget() {
         | $matches[0] as $widget
         | {widget: ($widget // {}), rest: (if $widget then del(.[$widget.section][$widget.index]) else . end)}') || return 1
     if [[ -n ${1:-} ]]; then
-        digest=$(jq -cS '.rest' <<<"$state" | sha256sum) || return 1
+        digest=$(jq -cS '.rest | map_values(select(length > 0))' <<<"$state" | sha256sum) || return 1
         if [[ $1 == capture ]]; then
             printf '%s\n' "$digest" > "$work/layout.sha256" || return 1
         else
-            [[ $digest == "$(<"$work/layout.sha256")" ]] || return 1
+            [[ $digest == "$(<"$work/layout.sha256")" ]] || {
+                echo "Other Omarchy bar entries changed" >&2
+                return 1
+            }
         fi
     fi
     jq -ceS '.widget' <<<"$state"
@@ -148,17 +159,20 @@ bar_widget() {
 
 restore_missing_entry() {
     local placed section index expected option key value
+    jq -e 'all(.entry | keys[]; test("\\A[a-zA-Z0-9_.-]+\\z") and . != "__proto__")' <<<"$previous_bar" >/dev/null || return 1
     section=$(jq -er '.section' <<<"$previous_bar") || return 1
     index=$(jq -er '.index' <<<"$previous_bar") || return 1
     [[ $(bar_widget verify) == '{}' ]] || return 1
+    original_paths_restored || return 1
     omarchy-bar put "$previous_id" --section "$section" --index "$index" || return 1
     expected=$(jq -cS '.entry = {id}' <<<"$previous_bar") || return 1
     placed=$(bar_widget verify) && [[ $placed == "$expected" ]] || return 1
     while IFS= read -r option; do
-        key=$(jq -er '.key | select(test("^[a-zA-Z0-9_.-]+$") and . != "__proto__")' <<<"$option") || return 1
+        key=$(jq -er '.key' <<<"$option") || return 1
         value=$(jq -c '.value' <<<"$option") || return 1
         expected=$(jq -cS --arg key "$key" --argjson value "$value" '.entry[$key] = $value' <<<"$placed") || return 1
         [[ $expected != "$placed" ]] || continue
+        original_paths_restored || return 1
         omarchy-bar set "$previous_id" "$key" "$value" --json || return 1
         placed=$(bar_widget verify) && [[ $placed == "$expected" ]] || return 1
     done < <(jq -c '.entry | objects | del(.id) | to_entries[]' <<<"$previous_bar")
@@ -170,24 +184,22 @@ restore_bar() {
     placed=$(bar_widget) || return 1
     [[ $placed == "$previous_bar" ]] && return 0
     if [[ -n $previous_id ]]; then
-        if [[ -z $previous ]]; then
-            [[ -n ${edited_bar:-} && $placed == "$edited_bar" ]] && widget_paths_absent || return 1
-        else
-            [[ $previous == "$plugins/$previous_id" && ! -L $previous && $previous -ef /proc/self/fd/$widget_fd ]] || return 1
-        fi
+        [[ -z $previous || $previous == "$plugins/$previous_id" ]] || return 1
         if [[ $placed == '{}' ]]; then
-            [[ $migration_verified == false ]] || return 1
+            [[ -n $previous && $migration_verified == false ]] || return 1
             restore_missing_entry
             return
         fi
         [[ $placed == "${edited_bar:-}" ]] || return 1
+        original_paths_restored || return 1
         omarchy-bar set "$id" id "$previous_id" || return 1
     else
         [[ $placed == "${edited_bar:-}" ]] || return 1
         [[ $(bar_widget verify) == "$placed" ]] || return 1
+        original_paths_restored || return 1
         omarchy-plugin-disable "$id" || return 1
     fi
-    placed=$(bar_widget) && [[ $placed == "$previous_bar" ]]
+    placed=$(bar_widget verify) && [[ $placed == "$previous_bar" ]]
 }
 
 capture_bar() {
@@ -203,12 +215,12 @@ activate_widget() {
     if [[ -n $previous_id ]]; then
         edited_bar=$(jq -cS --arg id "$id" '.id = $id | .entry.id = $id' <<<"$previous_bar")
         omarchy-bar set "$previous_id" id "$id"
-        placed=$(bar_widget)
+        placed=$(bar_widget verify)
         [[ $placed == "$edited_bar" ]] || fail "Omarchy changed the Kiln bar placement or settings"
         migration_verified=true
     else
         omarchy-plugin-enable "$id" || enabled=false
-        placed=$(bar_widget)
+        placed=$(bar_widget verify)
         [[ $(jq -r '.id' <<<"$placed") == "$id" ]] || fail "Omarchy did not activate Kiln"
         edited_bar=$(jq -cS '.entry = {id}' <<<"$placed")
         [[ $enabled == true ]] || fail "Omarchy failed while enabling Kiln"
@@ -264,7 +276,7 @@ uninstall_widget() {
     widget_paths_absent || fail "Another Kiln plugin appeared during uninstall"
     if [[ -n $previous_id ]]; then
         omarchy-plugin-disable "$removed" || echo "Disable reported an error. Checking the bar layout." >&2
-        placed=$(bar_widget)
+        placed=$(bar_widget verify)
         [[ $placed == '{}' ]] || fail "Omarchy did not disable Kiln"
     fi
     widget_paths_absent || fail "Another Kiln plugin appeared during uninstall"
