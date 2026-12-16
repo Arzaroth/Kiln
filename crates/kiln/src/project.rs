@@ -38,9 +38,11 @@ fn managed_elsewhere() -> Result<Option<String>> {
                 "Kiln's plugin ID changed. Migrate the widget with its original installer.".into(),
             ));
         }
+        let marker = dir.join(".kiln-install");
         if dir.is_symlink()
             || dir.join(".git").exists()
-            || (dir.exists() && !dir.join(".kiln-install").is_file())
+            || marker.is_symlink()
+            || (dir.exists() && !marker.is_file())
         {
             return Ok(Some(
                 "Widget managed separately. Update it through its original installer.".into(),
