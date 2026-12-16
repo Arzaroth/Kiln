@@ -30,7 +30,8 @@ changes after fetching the target branch. The gate checks for a clean tree
 and complete history before starting coverage. Both CI and the local gate
 run ShellCheck on the scripts, including the extensionless helpers in
 `.repo` and `mise-tasks`. If `origin/HEAD` is missing or points to the wrong target,
-set `BASE_REF` to a fetched ref that shares history with the branch, for example
+set `BASE_REF` to the remote-tracking ref for the PR target branch. For a PR
+that targets `master` on `origin`, run
 `BASE_REF=origin/master mise run gate`. Use the dependencies listed in the README. On Omarchy, run `tests/run.sh` as well. The native plugin validator checks the whole directory, including hidden files.
 
 PRs check mapped contracts and compare security findings with the merge base.
