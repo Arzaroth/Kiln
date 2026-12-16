@@ -104,14 +104,17 @@ cleanup() {
     elif [[ $status != 0 && ( -e $work/old || -L $work/old ) ]]; then
         if [[ $displaced == true ]] || ! restore_directory "$work/old" "$previous"; then
             keep=true
-        elif [[ $saved == true ]] && ! original_widget_at "$previous"; then
-            keep=true
         fi
     fi
     if [[ $status != 0 && ( $installed == true || $saved == true ) ]]; then
         if [[ $bar_change_pending == false && -n $previous_id ]] && before_rescan=$(bar_widget verify) &&
             [[ $before_rescan == "$previous_bar" || $before_rescan == "${edited_bar:-}" ]]; then
             bar_change_pending=true
+        fi
+        if ! original_paths_restored; then
+            echo "Plugin paths changed during rollback. Check $plugins/$current and $plugins/$legacy before rescanning." >&2
+            echo "Backup kept in $work" >&2
+            return
         fi
         omarchy-shell shell rescanPlugins >/dev/null || true
         if [[ -f $work/bar.json ]] && ! restore_bar; then
