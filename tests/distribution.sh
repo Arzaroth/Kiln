@@ -285,6 +285,7 @@ rm "$HOME/refuse"
 cp "$HOME/layout" "$temp/legacy-layout"
 CHANGE_NEIGHBOR=migrate reject
 grep -q 'Other Omarchy bar entries changed' "$temp/rejected"
+if grep -q 'Could not restore the Kiln bar entry' "$temp/rejected"; then exit 1; fi
 [[ -f $legacy/previous && ! -e $target ]]
 jq -e '.bar.layout.left == [{id:"other",size:9},{id:"arzaroth.local-models",size:12}]' "$HOME/layout"
 for action in install uninstall; do
