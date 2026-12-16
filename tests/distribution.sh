@@ -46,6 +46,15 @@ case "${0##*/}" in
                 echo scan >> "$HOME/scans" ;;
             "shell listShellConfig")
                 [[ ! -f $HOME/no-query ]] || exit 1
+                if [[ -f $HOME/edit-on-second-read ]]; then
+                    if [[ -s $HOME/edit-on-second-read ]]; then
+                        jq '.bar.layout.left[0].size = 9' "$HOME/layout" > "$HOME/changed"
+                        mv "$HOME/changed" "$HOME/layout"
+                        rm "$HOME/edit-on-second-read"
+                    else
+                        echo ready > "$HOME/edit-on-second-read"
+                    fi
+                fi
                 if [[ -f $HOME/skip-once ]]; then rm "$HOME/skip-once"; exit 1; fi
                 cat "$HOME/layout" ;;
             *) exit 1 ;;
@@ -253,6 +262,17 @@ reject
 [[ -f $legacy/previous && ! -e $target && -L $HOME/.local/bin/kiln ]]
 rm "$HOME/refuse"
 cp "$HOME/layout" "$temp/legacy-layout"
+for action in install uninstall; do
+    cp "$temp/legacy-layout" "$HOME/layout"
+    touch "$HOME/edit-on-second-read" "$HOME/late"
+    rm -f "$HOME/removed"
+    if [[ $action == install ]]; then reject; else reject --uninstall; fi
+    grep -q "Kiln bar entry changed" "$temp/rejected"
+    [[ -f $legacy/previous && ! -e $target && ! -e $HOME/removed && -f $HOME/late ]]
+    jq -e '.bar.layout.left == [{id:"other",size:9},{id:"arzaroth.local-models",size:12}]' "$HOME/layout"
+    rm "$HOME/late"
+done
+cp "$temp/legacy-layout" "$HOME/layout"
 touch "$HOME/drop-once"
 reject
 grep -q "Kiln bar entry changed before activation" "$temp/rejected"
