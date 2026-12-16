@@ -46,16 +46,19 @@ published_widget_at() {
         ! -L $path/.kiln-install && $path/.kiln-install -ef $work/widget-marker ]]
 }
 
+restore_file() {
+    if [[ -e $1 || -L $1 ]]; then
+        mv -Tf "$1" "$2"
+    else
+        rm -f "$2"
+    fi
+}
+
 cleanup() {
     local status=$? keep=false
     if [[ $status != 0 && $installed == true ]]; then
-        if [[ -f $work/marker ]]; then mv -Tf "$work/marker" "$marker"; else rm -f "$marker"; fi
-        local bin=$HOME/.local/bin/kiln
-        if [[ -e $work/bin || -L $work/bin ]]; then
-            mv -Tf "$work/bin" "$bin"
-        else
-            rm -f "$bin"
-        fi
+        restore_file "$work/marker" "$marker"
+        restore_file "$work/bin" "$HOME/.local/bin/kiln"
         if [[ $published == true ]] && published_widget_at "$target"; then
             mv -T "$target" "$work/failed"
             if ! published_widget_at "$work/failed"; then
@@ -95,6 +98,14 @@ find_widget() {
         check_widget_owner "$path"
         previous=$path
     done
+}
+
+save_widget() {
+    if [[ -n $previous ]]; then
+        mv -T "$previous" "$work/old"
+        [[ $work/old -ef /proc/self/fd/$widget_fd ]] || fail "Plugin directory changed during installation"
+        check_widget_owner "$work/old"
+    fi
 }
 
 bar_widget() {
@@ -144,11 +155,7 @@ install_plugin() {
     ln "$work/new/.kiln-install" "$work/widget-marker"
     target=$plugins/$id
     find_widget
-    if [[ -n $previous ]]; then
-        mv -T "$previous" "$work/old"
-        [[ $work/old -ef /proc/self/fd/$widget_fd ]] || fail "Plugin directory changed during installation"
-        check_widget_owner "$work/old"
-    fi
+    save_widget
     local bin=$HOME/.local/bin/kiln
     if [[ -f $bin || -L $bin ]]; then cp -a "$bin" "$work/bin"; fi
     if [[ -f $marker ]]; then cp -a "$marker" "$work/marker"; fi
