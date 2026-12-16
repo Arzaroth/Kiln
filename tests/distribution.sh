@@ -206,6 +206,17 @@ grep -q "changed the Kiln bar placement or settings" "$temp/rejected"
 if grep -q "Could not restore the Kiln bar entry" "$temp/rejected"; then exit 1; fi
 jq -e '.bar.layout == {left:[{"id":"other"},{"id":"arzaroth.local-models","size":12}], right:[]}' "$HOME/layout"
 rm "$HOME/drifted"
+touch "$HOME/late"
+cp "$temp/legacy-layout" "$HOME/layout"
+reject
+grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
+jq -e '.bar.layout.right == [{"id":"arzaroth.kiln","size":20}]' "$HOME/layout"
+jq 'del(.bar.layout.left[1].size)' "$temp/legacy-layout" > "$HOME/layout"
+reject
+grep -q "Unexpected Kiln bar settings" "$temp/rejected"
+backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+jq -e '.entry == {"id":"arzaroth.local-models"}' "$backup/bar.json"
+rm "$HOME/drifted"
 touch "$HOME/rewrite"
 cp "$temp/legacy-layout" "$HOME/layout"
 reject
@@ -274,10 +285,17 @@ for path in "$legacy" "$target"; do
 done
 mv "$target" "$legacy"
 touch "$HOME/transient"
+rm -f "$HOME/removed"
+echo '{"bar":{"layout":{"right":["other","arzaroth.local-models"]}}}' > "$HOME/layout"
+reject --uninstall
+[[ $(<"$HOME/removed") == arzaroth.local-models && -f $legacy/.kiln-install ]]
+jq -e '.bar.layout.right == ["other",{"id":"arzaroth.local-models"}]' "$HOME/layout"
+if grep -q "Could not restore" "$temp/rejected"; then exit 1; fi
+rm "$HOME/removed"
 jq '.bar.layout.left[1].options = {enabled:false, label:"two words"}' "$temp/legacy-layout" > "$HOME/layout"
 cp "$HOME/layout" "$temp/original-bar"
 reject --uninstall
-[[ -f $legacy/.kiln-install && ! -e $HOME/skip-once ]]
+[[ $(<"$HOME/removed") == arzaroth.local-models && -f $legacy/.kiln-install && ! -e $HOME/skip-once ]]
 jq -e --slurpfile before "$temp/original-bar" '. == $before[0]' "$HOME/layout"
 rm "$HOME/transient"
 cp "$temp/legacy-layout" "$HOME/layout"
