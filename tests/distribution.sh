@@ -77,6 +77,7 @@ case "${0##*/}" in
         [[ $1 == set && $3 == id && ! -f $HOME/refuse ]] || exit 1
         if [[ -f $HOME/no-restore && $2 == arzaroth.kiln ]]; then exit 0; fi
         jq -e --arg old "$2" --arg id "$4" '
+            if env.CHANGE_NEIGHBOR == "migrate" then .bar.layout.left[0].size = 9 else . end |
             .bar.layout[][] |= (
                 if . == $old then error("widget entry must be an object")
                 elif type == "object" and .id == $old then .id = $id
@@ -117,6 +118,12 @@ case "${0##*/}" in
         if [[ -f $HOME/enable-race ]]; then
             mkdir "$HOME/.config/omarchy/plugins/arzaroth.local-models"
             touch "$HOME/drifted"
+        fi
+        if [[ -f $HOME/swap-enable ]]; then
+            plugin="$HOME/.config/omarchy/plugins/$1"
+            mv "$plugin" "$HOME/enabled-original"
+            mkdir "$plugin"
+            touch "$plugin/replacement"
         fi
         if [[ -f $HOME/plain-error ]]; then exit 1; fi
         if [[ -f $HOME/late ]]; then
@@ -188,6 +195,20 @@ backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
 [[ -f $backup/bar.json && ! -e $HOME/removed ]]
 jq -e '.bar.layout == {left:[{id:"other",size:9}],right:[{id:"arzaroth.kiln"}]}' "$HOME/layout"
 rm "$HOME/plain-error"
+echo '{"bar":{"layout":{"left":[{"id":"other","size":3}],"right":[]}}}' > "$HOME/layout"
+CHANGE_NEIGHBOR=enable reject
+grep -q 'Other Omarchy bar entries changed' "$temp/rejected"
+[[ ! -e $target && ! -e $HOME/removed ]]
+jq -e '.bar.layout == {left:[{id:"other",size:9}],right:[{id:"arzaroth.kiln"}]}' "$HOME/layout"
+echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
+touch "$HOME/swap-enable"
+reject
+grep -q 'Plugin directory changed' "$temp/rejected"
+backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+[[ -f $target/replacement && ! -e $HOME/removed && -f $backup/bar.json ]]
+jq -e '.bar.layout.right == [{id:"arzaroth.kiln"}]' "$HOME/layout"
+mv "$target" "$temp/enable-replacement"
+rm "$HOME/swap-enable"
 echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
 touch "$HOME/late"
 reject
@@ -262,6 +283,10 @@ reject
 [[ -f $legacy/previous && ! -e $target && -L $HOME/.local/bin/kiln ]]
 rm "$HOME/refuse"
 cp "$HOME/layout" "$temp/legacy-layout"
+CHANGE_NEIGHBOR=migrate reject
+grep -q 'Other Omarchy bar entries changed' "$temp/rejected"
+[[ -f $legacy/previous && ! -e $target ]]
+jq -e '.bar.layout.left == [{id:"other",size:9},{id:"arzaroth.local-models",size:12}]' "$HOME/layout"
 for action in install uninstall; do
     cp "$temp/legacy-layout" "$HOME/layout"
     touch "$HOME/edit-on-second-read" "$HOME/late"
@@ -381,7 +406,19 @@ for path in "$legacy" "$target"; do
     [[ -f $path/.kiln-install ]]
 done
 mv "$target" "$legacy"
+CHANGE_NEIGHBOR=disable reject --uninstall
+grep -q 'Other Omarchy bar entries changed' "$temp/rejected"
+backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+[[ -f $legacy/.kiln-install && -f $backup/bar.json ]]
+jq -e '.bar.layout.left == [{id:"other",size:9}]' "$HOME/layout"
 touch "$HOME/transient"
+for key in 'custom label' '__proto__'; do
+    jq --arg key "$key" '.bar.layout.left[1][$key] = 3' "$temp/legacy-layout" > "$HOME/layout"
+    reject --uninstall
+    backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+    jq -e --arg key "$key" '.entry[$key] == 3 and .entry.size == 12' "$backup/bar.json"
+    jq -e '.bar.layout.left == [{id:"other"}]' "$HOME/layout"
+done
 for step in disable put; do
     cp "$temp/legacy-layout" "$HOME/layout"
     rm -f "$HOME/removed"
