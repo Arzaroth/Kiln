@@ -114,22 +114,24 @@ save_widget() {
 }
 
 bar_widget() {
-    omarchy-shell shell listShellConfig | jq -er --arg current "$current" --arg legacy "$legacy" '
+    omarchy-shell shell listShellConfig | jq -ceS --arg current "$current" --arg legacy "$legacy" '
         .bar.layout
         | if type != "object" or any(.[]; type != "array") then error("Invalid Omarchy bar layout") else . end
-        | [.[][] | if type == "object" then .id else . end
-          | if type != "string" or length == 0 then error("Invalid Omarchy bar layout") else . end
-          | select(. == $current or . == $legacy)]
-        | if length > 1 then error("Multiple Kiln widgets are on the bar") else .[0] // "" end'
+        | [to_entries[] as $section | $section.value | to_entries[]
+          | (.value | if type == "object" then .id else . end) as $id
+          | if ($id | type) != "string" or $id == "" then error("Invalid Omarchy bar layout") else . end
+          | select($id == $current or $id == $legacy)
+          | {section: $section.key, index: .key, entry: .value, id: $id}]
+        | if length > 1 then error("Multiple Kiln widgets are on the bar") else .[0] // {} end'
 }
 
 restore_bar() {
     local placed
     placed=$(bar_widget) || return 1
     [[ $placed == "$previous_bar" ]] && return 0
-    [[ $placed == "$id" ]] || return 1
-    if [[ -n $previous_bar ]]; then
-        omarchy-bar set "$id" id "$previous_bar" || return 1
+    [[ $(jq -r '.id' <<<"$placed") == "$id" ]] || return 1
+    if [[ -n $previous_id ]]; then
+        omarchy-bar set "$id" id "$previous_id" || return 1
     else
         omarchy-plugin-disable "$id" || return 1
     fi
@@ -137,16 +139,21 @@ restore_bar() {
 }
 
 activate_widget() {
-    local placed
+    local placed expected
     placed=$(bar_widget)
-    [[ $placed != "$id" ]] || return 0
+    previous_id=$(jq -r '.id // empty' <<<"$placed")
+    [[ $previous_id != "$id" ]] || return 0
     previous_bar=$placed
-    if [[ -n $placed ]]; then
-        omarchy-bar set "$placed" id "$id"
+    if [[ -n $previous_id ]]; then
+        omarchy-bar set "$previous_id" id "$id"
+        expected=$(jq -cS --arg id "$id" '.id = $id | .entry.id = $id' <<<"$previous_bar")
+        placed=$(bar_widget)
+        [[ $placed == "$expected" ]] || fail "Omarchy changed the Kiln bar placement or settings"
     else
         omarchy-plugin-enable "$id"
+        placed=$(bar_widget)
+        [[ $(jq -r '.id' <<<"$placed") == "$id" ]] || fail "Omarchy did not activate Kiln"
     fi
-    [[ $(bar_widget) == "$id" ]] || fail "Omarchy did not activate Kiln"
 }
 
 install_plugin() {
