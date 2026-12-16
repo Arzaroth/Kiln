@@ -64,6 +64,7 @@ case "${0##*/}" in
         mv "$HOME/changed" "$HOME/layout"
         if [[ -f $HOME/late ]]; then rm "$HOME/late"; exit 1; fi ;;
     omarchy-plugin-disable)
+        [[ ! -f $HOME/refuse-disable ]] || exit 1
         jq --arg id "$1" 'del(.bar.layout[][] | select((if type == "object" then .id else . end) == $id))' "$HOME/layout" > "$HOME/changed"
         mv "$HOME/changed" "$HOME/layout"
         echo "$1" > "$HOME/removed"
@@ -225,6 +226,13 @@ tar -czf "$temp/older/$tag/$name.tar.gz" -C "$temp" "$name"
 (cd "$temp/older/$tag" && sha256sum "$name.tar.gz" > SHA256SUMS)
 KILN_DOWNLOAD_URL=file://$temp/older scripts/install.sh --version "$version"
 [[ ! -e $target && -f $legacy/.kiln-install ]]
+touch "$HOME/refuse-disable"
+cp "$HOME/layout" "$temp/before-disable"
+reject --uninstall
+grep -q 'Omarchy did not disable Kiln' "$temp/rejected"
+cmp "$HOME/layout" "$temp/before-disable"
+[[ -f $legacy/.kiln-install && ! -e $target ]]
+rm "$HOME/refuse-disable"
 touch "$HOME/unreadable"
 reject --uninstall
 backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
