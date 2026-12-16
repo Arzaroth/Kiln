@@ -83,7 +83,7 @@ restore_directory() {
 }
 
 cleanup() {
-    local status=$? keep=false displaced=false
+    local status=$? keep=false displaced=false before_rescan
     if [[ $status != 0 && $installed == true ]]; then
         restore_file "$work/marker" "$marker" || keep=true
         restore_file "$work/bin" "$HOME/.local/bin/kiln" || keep=true
@@ -104,7 +104,8 @@ cleanup() {
         fi
     fi
     if [[ $status != 0 && ( $installed == true || $saved == true ) ]]; then
-        if [[ $bar_change_pending == false && -n $previous_id && $(bar_widget verify) == "$previous_bar" ]]; then
+        if [[ $bar_change_pending == false && -n $previous_id ]] && before_rescan=$(bar_widget verify) &&
+            [[ $before_rescan == "$previous_bar" || $before_rescan == "${edited_bar:-}" ]]; then
             bar_change_pending=true
         fi
         omarchy-shell shell rescanPlugins >/dev/null || true
@@ -112,6 +113,13 @@ cleanup() {
             echo "Could not restore the Kiln bar entry. Check the Omarchy layout against $work/bar.json." >&2
             keep=true
         fi
+    fi
+    if [[ -e $work/old || -L $work/old ]] && { [[ $saved != true ]] || ! original_widget_at "$work/old"; }; then
+        echo "Saved plugin changed during installation" >&2
+        keep=true
+    fi
+    if [[ -e $work/failed || -L $work/failed ]] && { [[ $published != true ]] || ! published_widget_at "$work/failed"; }; then
+        keep=true
     fi
     if [[ $keep == true ]]; then
         echo "Backup kept in $work" >&2
