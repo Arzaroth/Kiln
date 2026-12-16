@@ -479,6 +479,9 @@ if [[ $1 == -T && $3 == */.arzaroth.local-models.bak.*/old && -n ${RECREATE:-} ]
     mkdir "${2%/*}/$RECREATE"
     touch "${2%/*}/$RECREATE/replacement"
     exit 0
+elif [[ $1 == -Tn && $2 == */failed && -f $HOME/taken ]]; then
+    mkdir "$3"
+    touch "$3/newcomer"
 elif [[ -f $HOME/disappear && $1 == -Tf && ( $2 == */marker || $2 == */bin ) ]]; then
     exit 1
 elif [[ $1 == -T && $2 == */arzaroth.kiln && $3 == */failed ]]; then
@@ -545,6 +548,16 @@ jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.kiln","size":12}]' "$
 mv "$target" "$temp/displaced"
 mv "$backup/old" "$legacy"
 cp "$temp/legacy-layout" "$HOME/layout"
+mv "$HOME/published" "$temp/first-published"
+touch "$HOME/late" "$HOME/taken"
+reject
+backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+[[ -f $target/newcomer && -f $backup/failed/unrelated && -f $backup/old/.kiln-install && ! -e $legacy ]]
+grep -q "Replaced plugin kept in" "$temp/rejected"
+mv "$target" "$temp/newcomer"
+mv "$backup/old" "$legacy"
+cp "$temp/legacy-layout" "$HOME/layout"
+rm "$HOME/taken"
 rm "$temp/bin/mv"
 echo removed > "$HOME/compete"
 reject
@@ -575,6 +588,18 @@ rm "$HOME/compete"
 cp "$temp/legacy-layout" "$HOME/layout"
 mkdir "$temp/race"
 cp -R scripts manifest.json qmldir ./*.qml ./*.js i18n LICENSE "$temp/race/"
+cat > "$temp/race/scripts/install-core.sh" <<'BUILD'
+#!/usr/bin/env bash
+set -eu
+jq 'del(.bar.layout.left[1])' "$HOME/layout" > "$HOME/changed"
+mv "$HOME/changed" "$HOME/layout"
+exit 1
+BUILD
+if "$temp/race/scripts/install.sh" > "$temp/rejected" 2>&1; then exit 1; fi
+[[ -f $legacy/.kiln-install && ! -e $target ]]
+jq -e '.bar.layout.left == [{id:"other"}]' "$HOME/layout"
+cp "$temp/legacy-layout" "$HOME/layout"
+cp scripts/install-core.sh "$temp/race/scripts/install-core.sh"
 cat >> "$temp/race/scripts/install-core.sh" <<'RACE'
 other=$HOME/.config/omarchy/plugins/${RACE_ID:-arzaroth.kiln}
 mkdir "$other"
@@ -602,6 +627,10 @@ backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
 rmdir "$target"
 mv "$backup/old" "$target"
 cp "$temp/legacy-layout" "$HOME/layout"
+touch "$HOME/late"
+reject
+[[ -f $target/.kiln-install && ! -e $legacy && ! -f $HOME/late ]]
+jq -e --slurpfile before "$temp/legacy-layout" '. == $before[0]' "$HOME/layout"
 scripts/install.sh --release
 scripts/install.sh --release
 jq -e '[.bar.layout[][] | .id] == ["other","arzaroth.kiln"]' "$HOME/layout"
