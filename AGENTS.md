@@ -12,7 +12,7 @@ Start at [brain/BRAIN.md](brain/BRAIN.md) and follow the relevant topic.
 - Confirm setup, update, removal, sharing and pairing. Recheck the target and current actions at confirmation time. Keep Cancel first.
 - Keep queries on demand. A closed panel does no periodic polling. A detached Omarchy job can outlive the panel.
 - Test against simulated commands and temporary homes. Keep real models, settings and network peers untouched.
-- The manifest and IPC target share the stable ID `arzaroth.local-models`. Keep English and French keys and placeholders in sync.
+- Keep the [widget module name and IPC target](Widget.qml) equal to the [manifest ID](manifest.json). Preserve existing installs when the ID changes. Keep English and French keys and placeholders in sync.
 
 ## Completion
 
