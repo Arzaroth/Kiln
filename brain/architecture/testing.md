@@ -23,6 +23,21 @@ Image tests use a loopback registry for anonymous token requests, pagination, so
 
 Catalog tests simulate replaced imports, changes to resolved deployment settings and cancellation during Compose recreation. A private loopback HTTP server exercises streaming and binary uploads. The native harness drives a mock CLI through search, selection, progress and SIGTERM cancellation. Keep real replacement, downloads and router changes on a disposable deployment.
 
+## Branch checks
+
+Run `mise run check` during development. Run `mise run gate` on committed
+changes after fetching the target branch. Set `BASE_REF` for a non-default
+target. Use the dependencies listed in the README. On Omarchy, run `tests/run.sh` as well. The native plugin validator checks the whole directory, including hidden files.
+
+PRs check mapped contracts and compare security findings with the merge base.
+`mise run audit` checks the full history for secrets and the current tree for
+security issues. It also lists source changes since each mapped page was edited.
+Review those candidates against the tests before changing the documentation.
+
 ## Sources
+
+[Gate](../../mise-tasks/gate), [project tests](../../.repo/test),
+[coverage](../../scripts/coverage.sh), [security workflow](../../.github/workflows/baseline.yml),
+[documentation checks](../../.repo/brain.py)
 
 [CI](../../.github/workflows/ci.yml), [coverage](../../scripts/coverage.sh), [report](../../tests/report.py), [Qt runner](../../tests/qml/run.sh), [native checks](../../tests/run.sh), [installer checks](../../tests/distribution.sh)

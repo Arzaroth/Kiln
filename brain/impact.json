@@ -16,5 +16,10 @@
   "brain/architecture/distribution.md": [
     "crates/kiln/src/project.rs",
     "manifest.json"
+  ],
+  "brain/architecture/testing.md": [
+    ".github/workflows/ci.yml",
+    "scripts/coverage.sh",
+    ".repo/test"
   ]
 }
