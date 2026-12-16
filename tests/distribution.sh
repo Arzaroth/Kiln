@@ -45,7 +45,8 @@ case "${0##*/}" in
         if [[ $1 == put ]]; then
             [[ $3 == --section && $5 == --index ]]
             jq -e --arg id "$2" --arg section "$4" --argjson index "$6" '
-                .bar.layout[$section] |= (.[:$index] + [{id:$id}] + .[$index:])' "$HOME/layout" > "$HOME/changed"
+                if env.CHANGE_NEIGHBOR == "put" then .bar.layout.left[0].size = 9 else . end
+                | .bar.layout[$section] |= (.[:$index] + [{id:$id}] + .[$index:])' "$HOME/layout" > "$HOME/changed"
             mv "$HOME/changed" "$HOME/layout"
             exit 0
         fi
@@ -102,7 +103,9 @@ case "${0##*/}" in
         fi ;;
     omarchy-plugin-disable)
         [[ ! -f $HOME/refuse-disable ]] || exit 1
-        jq --arg id "$1" 'del(.bar.layout[][] | select((if type == "object" then .id else . end) == $id))' "$HOME/layout" > "$HOME/changed"
+        jq --arg id "$1" '
+            if env.CHANGE_NEIGHBOR == "disable" then .bar.layout.left[0].size = 9 else . end
+            | del(.bar.layout[][] | select((if type == "object" then .id else . end) == $id))' "$HOME/layout" > "$HOME/changed"
         mv "$HOME/changed" "$HOME/layout"
         echo "$1" > "$HOME/removed"
         if [[ -f $HOME/unreadable ]]; then touch "$HOME/no-query"; fi
@@ -315,6 +318,17 @@ for path in "$legacy" "$target"; do
 done
 mv "$target" "$legacy"
 touch "$HOME/transient"
+for step in disable put; do
+    cp "$temp/legacy-layout" "$HOME/layout"
+    rm -f "$HOME/removed"
+    CHANGE_NEIGHBOR=$step reject --uninstall
+    grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
+    backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+    [[ $(<"$HOME/removed") == arzaroth.local-models && -f $legacy/.kiln-install ]]
+    jq -e '.entry.size == 12' "$backup/bar.json"
+    jq -e --arg step "$step" '.bar.layout.left == ([{id:"other",size:9}] +
+        if $step == "put" then [{id:"arzaroth.local-models"}] else [] end)' "$HOME/layout"
+done
 rm -f "$HOME/removed"
 echo '{"bar":{"layout":{"right":["other","arzaroth.local-models"]}}}' > "$HOME/layout"
 reject --uninstall
