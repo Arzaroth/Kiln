@@ -21,7 +21,7 @@ Service tests use a fake Docker command to exercise CPU and NVIDIA choices, occu
 
 Image tests use a loopback registry for anonymous token requests, pagination, sorting and variant filters. Fake Docker commands exercise failed pulls, retagged images, concurrent stops, failed health checks and recovery after a missing container. The Qt and Omarchy fixtures check selection, cancellation, exact arguments and streamed events. The native harness sends Qt Test key events to an offscreen window to check focus after Cancel, confirmation and the refreshed container identity.
 
-Catalog tests simulate replaced imports, changes to resolved deployment settings and cancellation during Compose recreation. A private loopback HTTP server exercises streaming and binary uploads. The native harness drives a mock CLI through search, selection, progress and SIGTERM cancellation. Keep real replacement, downloads and router changes on a disposable deployment.
+Catalog tests simulate replaced imports, changes to resolved deployment settings and cancellation during Compose recreation. The [cancellation test](../../tests/test_binary.py) waits for a second Strata status request before sending SIGTERM, then verifies that Kiln restores the original Compose file. A private loopback HTTP server exercises streaming and binary uploads. The native harness drives a mock CLI through search, selection, progress and SIGTERM cancellation. Keep real replacement, downloads and router changes on a disposable deployment.
 
 ## Branch checks
 
