@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-scripts/coverage.sh --check
 node --test tests/*.mjs
 tests/qml/run.sh
+scripts/coverage.sh --check
