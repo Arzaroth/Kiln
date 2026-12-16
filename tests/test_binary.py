@@ -530,13 +530,17 @@ class Kiln(unittest.TestCase):
         data = dict(STRATA, token=self.catalog("preview", STRATA)["token"])
         path = self.stack / "compose.yaml"
         before = path.read_bytes()
+        initial = self.calls.read_text().count("/v1/status")
         with subprocess.Popen([BIN, "catalog", "install", "--data", json.dumps(data)], env=dict(self.env, MODE="wait"),
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
             try:
-                for _ in range(150):
-                    if "/v1/status" in self.calls.read_text():
+                deadline = time.monotonic() + 12
+                while time.monotonic() < deadline:
+                    if self.calls.read_text().count("/v1/status") >= initial + 2:
                         break
                     time.sleep(.04)
+                else:
+                    self.fail("Strata readiness was never retried")
                 proc.terminate()
                 out, err = proc.communicate(timeout=6)
                 self.assertIn("restoring", out)
