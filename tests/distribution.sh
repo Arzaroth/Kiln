@@ -55,6 +55,7 @@ case "${0##*/}" in
                         echo ready > "$HOME/edit-on-second-read"
                     fi
                 fi
+                if [[ -f $HOME/skip-twice ]]; then rm "$HOME/skip-twice"; exit 1; fi
                 if [[ -f $HOME/skip-once ]]; then rm "$HOME/skip-once"; exit 1; fi
                 cat "$HOME/layout" ;;
             *) exit 1 ;;
@@ -115,7 +116,12 @@ case "${0##*/}" in
         if [[ -f $HOME/retry-enable ]]; then
             echo "$1" >> "$HOME/enables"
             touch "$HOME/skip-once"
+            if [[ -s $HOME/retry-enable ]]; then touch "$HOME/skip-twice"; fi
         fi
+        case ${GIT_ON_ENABLE:-} in
+            directory) mkdir "$HOME/.config/omarchy/plugins/$1/.git" ;;
+            symlink) ln -s "$HOME/missing" "$HOME/.config/omarchy/plugins/$1/.git" ;;
+        esac
         jq --arg id "$1" '
             if env.CHANGE_NEIGHBOR == "enable" then .bar.layout.left[0].size = 9 else . end
             | .bar.layout.right += [{id:$id}]' "$HOME/layout" > "$HOME/changed"
@@ -187,7 +193,15 @@ reject
 [[ ! -e $target && ! -e $HOME/.local/bin/kiln ]]
 [[ $(wc -l < "$HOME/scans") == 2 ]]
 rm "$HOME/refuse"
-touch "$HOME/plain-error"
+for kind in directory symlink; do
+    touch "$HOME/plain-error"
+    GIT_ON_ENABLE=$kind reject
+    grep -q "failed while enabling Kiln" "$temp/rejected"
+    [[ -f $target/.kiln-install && ! -e $HOME/removed ]]
+    if [[ $kind == directory ]]; then [[ -d $target/.git ]]; else [[ -L $target/.git ]]; fi
+    mv "$target" "$temp/checkout-$kind"
+    echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
+done
 reject
 grep -q "failed while enabling Kiln" "$temp/rejected"
 [[ $(<"$HOME/removed") == arzaroth.kiln && ! -e $target ]]
@@ -432,6 +446,12 @@ for key in 'custom label' '__proto__'; do
     jq --arg key "$key" '.bar.layout.left[1][$key] = 3' "$temp/legacy-layout" > "$HOME/layout"
     cp "$HOME/layout" "$temp/unsupported"
     rm -f "$HOME/removed"
+    touch "$HOME/drop-once"
+    reject
+    grep -q 'Cannot safely restore' "$temp/rejected"
+    [[ -f $HOME/drop-once && -f $legacy/.kiln-install && ! -e $target ]]
+    cmp "$temp/unsupported" "$HOME/layout"
+    rm "$HOME/drop-once"
     reject --uninstall
     grep -q 'Cannot safely restore' "$temp/rejected"
     [[ ! -e $HOME/removed && -f $legacy/.kiln-install ]]
@@ -664,7 +684,14 @@ for layout in '{}' '{"bar":{"layout":null}}' '{"bar":{"layout":{"left":"bad"}}}'
 done
 [[ ! -e $legacy && -f $target/.kiln-install ]]
 echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
-touch "$HOME/retry-enable"
+echo twice > "$HOME/retry-enable"
+rm -f "$HOME/removed"
+reject --release
+[[ $(<"$HOME/enables") == arzaroth.kiln && $(<"$HOME/removed") == arzaroth.kiln ]]
+[[ ! -e $HOME/skip-once && ! -e $HOME/skip-twice && -f $target/.kiln-install ]]
+jq -e '.bar.layout.right == []' "$HOME/layout"
+rm "$HOME/enables" "$HOME/removed"
+: > "$HOME/retry-enable"
 scripts/install.sh --release
 scripts/install.sh --release
 [[ $(<"$HOME/enables") == arzaroth.kiln && ! -f $HOME/skip-once ]]
