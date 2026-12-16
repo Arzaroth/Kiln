@@ -218,7 +218,12 @@ rm "$HOME/removed"
 cat > "$temp/bin/mv" <<'RACE'
 #!/usr/bin/env bash
 set -eu
-if [[ $1 == -T && $2 == */arzaroth.local-models && $3 == */old ]]; then
+if [[ $1 == -T && $2 == */arzaroth.kiln && $3 == */failed ]]; then
+    /usr/bin/mv "$2" "$HOME/published"
+    mkdir "$2"
+    ln "$HOME/published/.kiln-install" "$2/.kiln-install"
+    touch "$2/unrelated"
+elif [[ $1 == -T && $2 == */arzaroth.local-models && $3 == */old && ! -f $HOME/late ]]; then
     /usr/bin/mv "$2" "$HOME/original"
     mkdir "$2"
     touch "$2/.kiln-install" "$2/replacement"
@@ -229,9 +234,15 @@ chmod +x "$temp/bin/mv"
 reject
 grep -q "Plugin directory changed" "$temp/rejected"
 [[ -f $legacy/replacement && -f $HOME/original/.kiln-install && ! -e $target ]]
-rm "$temp/bin/mv"
 mv "$legacy" "$temp/replacement"
 mv "$HOME/original" "$legacy"
+touch "$HOME/late"
+reject
+failed=$(sed -n 's/^Replaced plugin kept in //p' "$temp/rejected")
+[[ -f $failed/unrelated && $failed/.kiln-install -ef $HOME/published/.kiln-install ]]
+[[ -f $legacy/.kiln-install && ! -e $target ]]
+jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.local-models","size":12}]' "$HOME/layout"
+rm "$temp/bin/mv"
 for conflict in alternate symlink; do
     echo "$conflict" > "$HOME/compete"
     reject
