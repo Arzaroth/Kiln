@@ -60,13 +60,13 @@ case "${0##*/}" in
         mv "$HOME/changed" "$HOME/layout"
         if [[ -f $HOME/late ]]; then rm "$HOME/late"; exit 1; fi ;;
     omarchy-plugin-disable)
-        jq --arg id "$1" 'del(.bar.layout.right[] | select(.id == $id))' "$HOME/layout" > "$HOME/changed"
-        mv "$HOME/changed" "$HOME/layout" ;;
-    omarchy-plugin-remove) [[ $2 == --yes ]] && echo "$1" > "$HOME/removed" ;;
+        jq --arg id "$1" 'del(.bar.layout[][] | select(.id == $id))' "$HOME/layout" > "$HOME/changed"
+        mv "$HOME/changed" "$HOME/layout"
+        echo "$1" > "$HOME/removed" ;;
 esac
 MOCK
 chmod +x "$temp/bin/mock"
-for cmd in omarchy-shell omarchy-bar omarchy-plugin-{enable,disable,validate,list,remove}; do
+for cmd in omarchy-shell omarchy-bar omarchy-plugin-{enable,disable,validate,list}; do
     ln -s mock "$temp/bin/$cmd"
 done
 
@@ -212,8 +212,11 @@ tar -czf "$temp/older/$tag/$name.tar.gz" -C "$temp" "$name"
 (cd "$temp/older/$tag" && sha256sum "$name.tar.gz" > SHA256SUMS)
 KILN_DOWNLOAD_URL=file://$temp/older scripts/install.sh --version "$version"
 [[ ! -e $target && -f $legacy/.kiln-install ]]
-scripts/install.sh --uninstall
-[[ $(<"$HOME/removed") == arzaroth.local-models ]]
+scripts/install.sh --uninstall > "$temp/uninstalled"
+saved=$(sed -n 's/^Removed .* Backup kept in //p' "$temp/uninstalled")
+[[ $(<"$HOME/removed") == arzaroth.local-models && ! -e $legacy && -f $saved/.kiln-install ]]
+mv "$saved" "$legacy"
+cp "$temp/legacy-layout" "$HOME/layout"
 rm "$HOME/removed"
 cat > "$temp/bin/mv" <<'RACE'
 #!/usr/bin/env bash

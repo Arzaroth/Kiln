@@ -190,17 +190,31 @@ install_plugin() {
     fail "Omarchy did not discover Kiln"
 }
 
+uninstall_widget() {
+    find_widget
+    [[ -n $previous ]] || fail "Kiln widget is not installed"
+    local removed=${previous##*/} placed
+    work=$(mktemp -d "$plugins/.$removed.bak.XXXXXXXX")
+    trap cleanup EXIT
+    save_widget
+    placed=$(bar_widget)
+    if [[ $(jq -r '.id' <<<"$placed") == "$removed" ]]; then
+        omarchy-plugin-disable "$removed"
+        placed=$(bar_widget)
+        [[ $placed == '{}' ]] || fail "Omarchy did not disable Kiln"
+    fi
+    trap - EXIT
+    echo "Removed $removed. Backup kept in $work/old"
+    omarchy-shell shell rescanPlugins >/dev/null
+}
+
 main() {
     if [[ ${1:-} != --version && $# -gt 1 ]]; then fail "Unexpected arguments"; fi
     mkdir -p "$HOME/.local/bin"
     exec 9>>"$HOME/.local/bin/.kiln-update.lock"
     flock -n 9 || fail "Another Kiln installation is running"
     case "${1:-}" in
-        --uninstall)
-            find_widget
-            [[ -n $previous ]] || fail "Kiln widget is not installed"
-            omarchy-plugin-remove "${previous##*/}" --yes
-            return ;;
+        --uninstall) uninstall_widget; return ;;
         --help|-h) echo "install.sh [--release | --version X.Y.Z | --uninstall]"; return ;;
         --release) source_dir="" ;;
         --version) [[ $# == 2 ]] || fail "Expected X.Y.Z"; source_dir="" ;;
