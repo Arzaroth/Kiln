@@ -14,7 +14,7 @@ mkdir -p "$work/$name/scripts" "$out"
 binary=$("$root/scripts/build.sh")
 [[ $("$binary" --version) == "Kiln $version" ]] || exit 1
 install -m755 "$binary" "$work/$name/kiln"
-"$root/scripts/stage-widget.sh" "$work/$name/frontends/omarchy/arzaroth.local-models"
+"$root/scripts/stage-widget.sh" "$work/$name/frontends/omarchy/arzaroth.kiln"
 cp "$root"/{manifest.json,LICENSE,README.md} "$work/$name/"
 cp "$root"/scripts/{build,stage-widget,install,install-core}.sh "$work/$name/scripts/"
 epoch=${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct)}

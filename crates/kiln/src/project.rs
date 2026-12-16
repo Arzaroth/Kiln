@@ -7,8 +7,8 @@ use std::{fs, path::Path, process::Command};
 const OMARCHY: Frontend = Frontend {
     id: "omarchy",
     label: "Kiln bar widget",
-    payload: "omarchy/arzaroth.local-models",
-    artifact: "arzaroth.local-models",
+    payload: "omarchy/arzaroth.kiln",
+    artifact: "arzaroth.kiln",
     version_source: VersionSource::ManifestVersion,
     gsettings_schemas: false,
     compiled: false,

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-id=arzaroth.local-models
+id=arzaroth.kiln
 plugins=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins
 target=$plugins/$id
 installed=false

@@ -12,7 +12,7 @@ Kiln is a Linux CLI for AI runtimes with an optional Omarchy 4.6 bar plugin. Sta
 - Confirm setup, update, removal, sharing and pairing. Recheck the target and current actions at confirmation time. Keep Cancel first.
 - Keep queries on demand. A closed panel does no periodic polling. A detached Omarchy job can outlive the panel.
 - Test against simulated commands and temporary homes. Keep real models, settings and network peers untouched.
-- The manifest and IPC target share the stable ID `arzaroth.local-models`. Keep English and French keys and placeholders in sync.
+- The manifest and IPC target share the stable ID `arzaroth.kiln`. Keep English and French keys and placeholders in sync.
 
 ## Conventions
 

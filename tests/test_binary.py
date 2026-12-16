@@ -52,7 +52,7 @@ class Kiln(unittest.TestCase):
         status = json.loads(self.cli("list", "--json"))["update"]
         self.assertTrue(status["available"])
         self.assertEqual(self.cli("--version").strip(), "Kiln " + status["current"])
-        plugin = self.home / ".config/omarchy/plugins/arzaroth.local-models"
+        plugin = self.home / ".config/omarchy/plugins/arzaroth.kiln"
         (plugin / ".git").mkdir(parents=True)
         self.assertIn("managed separately", self.cli("--update", error=True))
         self.cli("remove", "ollama/demo", error=True)

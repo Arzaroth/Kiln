@@ -7,7 +7,7 @@ import qs.Ui
 
 Panel {
     id: root
-    moduleName: "arzaroth.local-models"
+    moduleName: "arzaroth.kiln"
     ipcTarget: moduleName
     implicitWidth: button.implicitWidth
     implicitHeight: button.implicitHeight

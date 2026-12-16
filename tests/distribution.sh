@@ -11,7 +11,7 @@ fi
 export HOME=$temp/home PATH=$temp/bin:$PATH
 export XDG_CONFIG_HOME=$HOME/.config XDG_CACHE_HOME=$HOME/.cache
 export KILN_API_URL=file://$temp KILN_DOWNLOAD_URL=file://$temp/releases
-id=arzaroth.local-models
+id=arzaroth.kiln
 target=$HOME/.config/omarchy/plugins/$id
 version=$(jq -er .version manifest.json)
 tag=v$version
@@ -25,9 +25,9 @@ set -eu
 case "${0##*/}" in
     omarchy-plugin-validate) test -f "$1/$(jq -er .entryPoints.barWidget "$1/manifest.json")" ;;
     omarchy-shell) test "$*" = "shell rescanPlugins" && echo scan >> "$HOME/scans" ;;
-    omarchy-plugin-list) [[ ! -f $HOME/hidden ]] || exit 1; echo '[{"id":"arzaroth.local-models"}]' ;;
-    omarchy-plugin-enable) test "$*" = "arzaroth.local-models" && test ! -f "$HOME/refuse" ;;
-    omarchy-plugin-remove) test "$*" = "arzaroth.local-models --yes" && touch "$HOME/removed" ;;
+    omarchy-plugin-list) [[ ! -f $HOME/hidden ]] || exit 1; echo '[{"id":"arzaroth.kiln"}]' ;;
+    omarchy-plugin-enable) test "$*" = "arzaroth.kiln" && test ! -f "$HOME/refuse" ;;
+    omarchy-plugin-remove) test "$*" = "arzaroth.kiln --yes" && touch "$HOME/removed" ;;
 esac
 MOCK
 chmod +x "$temp/bin/mock"

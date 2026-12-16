@@ -26,7 +26,7 @@ The installer puts the command in `~/.local/bin`. Run the same script to
 upgrade. The CLI works independently of the desktop. To manage the widget
 with Git instead, install the CLI separately and use
 `omarchy plugin add https://github.com/Arzaroth/Kiln.git --enable`.
-Use `omarchy plugin update arzaroth.local-models` for that widget.
+Use `omarchy plugin update arzaroth.kiln` for that widget.
 
 For a prebuilt [release](https://github.com/Arzaroth/Kiln/releases),
 review the installer and run it with `--release` for the
@@ -46,7 +46,7 @@ The tooltip uses live readings and marks incomplete totals. See
 [model memory](brain/features/runtimes.md#model-memory) for details.
 
 Click the memory chip on the bar or run
-`omarchy-shell arzaroth.local-models toggle`. The interface follows the
+`omarchy-shell arzaroth.kiln toggle`. The interface follows the
 shell language, with English and French translations. The header shows the
 widget version even when the list is empty. Compare it with `kiln --version`
 to check that the CLI and widget match.
@@ -68,8 +68,8 @@ pulls the tag already configured in Compose. See [distribution](brain/architectu
 for archive layout, ownership checks and recovery.
 
 To inspect the running widget without opening the panel, run
-`omarchy-shell arzaroth.local-models.info refresh` once, then
-`omarchy-shell arzaroth.local-models.info status`. Wait for `loading` to
+`omarchy-shell arzaroth.kiln.info refresh` once, then
+`omarchy-shell arzaroth.kiln.info status`. Wait for `loading` to
 be false before reading the model, service and native recipe counts.
 If a Git-managed widget still shows an old version after an update,
 restart the Omarchy shell when convenient. The script installer gives
@@ -278,8 +278,8 @@ catalog and network caches. The widget keeps no separate model database.
 ## Disable or uninstall
 
 ```bash
-omarchy plugin disable arzaroth.local-models
-omarchy plugin remove arzaroth.local-models
+omarchy plugin disable arzaroth.kiln
+omarchy plugin remove arzaroth.kiln
 ```
 
 Removing the widget leaves the CLI, configuration, containers, models,

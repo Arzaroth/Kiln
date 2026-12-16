@@ -8,7 +8,7 @@ Kiln also requests `~/.local/bin/kiln list --json` on open and while visible. A 
 
 Run is the first action on managed models, running native recipes and running paired peers. The engine resolves the [harness](../features/runtimes.md#clients) and model ID at activation. For a row offering Load it holds the launch arguments until that job succeeds. Moving the selection cannot redirect the launch. Closing the panel discards those arguments even if the user reopens it before the load finishes.
 
-The header reads the manifest beside Engine.qml. The `arzaroth.local-models.info` IPC target exposes `status` for the widget version, loading flag, current row count and inventory counts. Model and service counts are null until a CLI snapshot is available. The `refresh` method requests one snapshot without opening the panel or starting periodic polling.
+The header reads the manifest beside Engine.qml. The `arzaroth.kiln.info` IPC target exposes `status` for the widget version, loading flag, current row count and inventory counts. Model and service counts are null until a CLI snapshot is available. The `refresh` method requests one snapshot without opening the panel or starting periodic polling.
 
 The version button and **u** trigger an explicit release check. Normal inventory snapshots carry cached update availability and installation ownership. A confirmation binds to the displayed release. A changed version or external owner prevents the widget from launching the updater. See [distribution](distribution.md).
 
