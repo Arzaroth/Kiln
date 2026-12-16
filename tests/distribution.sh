@@ -41,6 +41,10 @@ case "${0##*/}" in
                 elif type == "object" and .id == $old then .id = $id
                 else . end)' "$HOME/layout" > "$HOME/changed"
         mv "$HOME/changed" "$HOME/layout"
+        if [[ $4 == arzaroth.kiln && -f $HOME/drift ]]; then
+            jq '.bar.layout |= {right: [.left[1] | .size = 20], left: [.left[0]]}' "$HOME/layout" > "$HOME/changed"
+            mv "$HOME/changed" "$HOME/layout"
+        fi
         if [[ $4 == arzaroth.kiln && -f $HOME/compete ]]; then
             plugins=$HOME/.config/omarchy/plugins
             if [[ $(<"$HOME/compete") == symlink ]]; then
@@ -166,6 +170,13 @@ reject
 grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
 rm "$HOME/lost"
 cp "$temp/legacy-layout" "$HOME/layout"
+touch "$HOME/drift"
+reject
+grep -q "changed the Kiln bar placement or settings" "$temp/rejected"
+grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
+jq -e '.bar.layout.right == [{"id":"arzaroth.local-models","size":20}]' "$HOME/layout"
+rm "$HOME/drift"
+cp "$temp/legacy-layout" "$HOME/layout"
 touch "$HOME/late" "$HOME/no-restore"
 reject
 grep -q "Could not restore the Kiln bar entry" "$temp/rejected"
@@ -221,7 +232,13 @@ rm "$HOME/removed"
 cat > "$temp/bin/mv" <<'RACE'
 #!/usr/bin/env bash
 set -eu
-if [[ $1 == -T && $2 == */arzaroth.kiln && $3 == */failed ]]; then
+if [[ -f $HOME/disappear && $1 == -Tf && ( $2 == */marker || $2 == */bin ) ]]; then
+    exit 1
+elif [[ $1 == -T && $2 == */arzaroth.kiln && $3 == */failed ]]; then
+    if [[ -f $HOME/disappear ]]; then
+        /usr/bin/mv "$2" "$HOME/gone"
+        exit 1
+    fi
     /usr/bin/mv "$2" "$HOME/published"
     mkdir "$2"
     ln "$HOME/published/.kiln-install" "$2/.kiln-install"
@@ -230,15 +247,28 @@ elif [[ $1 == -T && $2 == */arzaroth.local-models && $3 == */old && ! -f $HOME/l
     /usr/bin/mv "$2" "$HOME/original"
     mkdir "$2"
     touch "$2/.kiln-install" "$2/replacement"
+    if [[ $3 == */.arzaroth.local-models.bak.*/old ]]; then mkdir "$2/.git"; fi
 fi
 exec /usr/bin/mv "$@"
 RACE
 chmod +x "$temp/bin/mv"
+reject --uninstall
+grep -q "Plugin directory changed" "$temp/rejected"
+[[ -d $legacy/.git && -f $legacy/replacement && ! -e $HOME/removed ]]
+mv "$legacy" "$temp/git-replacement"
+mv "$HOME/original" "$legacy"
 reject
 grep -q "Plugin directory changed" "$temp/rejected"
 [[ -f $legacy/replacement && -f $HOME/original/.kiln-install && ! -e $target ]]
 mv "$legacy" "$temp/replacement"
 mv "$HOME/original" "$legacy"
+touch "$HOME/disappear" "$HOME/late"
+reject
+grep -q "Could not move the failed widget" "$temp/rejected"
+backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
+[[ -f $backup/bin && -f $backup/marker && ! -e $target && -f $legacy/.kiln-install ]]
+jq -e '.bar.layout.left == [{"id":"other"},{"id":"arzaroth.local-models","size":12}]' "$HOME/layout"
+rm "$HOME/disappear"
 touch "$HOME/late"
 reject
 failed=$(sed -n 's/^Replaced plugin kept in //p' "$temp/rejected")
