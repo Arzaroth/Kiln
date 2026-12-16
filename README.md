@@ -292,6 +292,10 @@ catalog and network caches. The widget keeps no separate model database.
 
 ## Disable or uninstall
 
+For a script installation, run `scripts/install.sh --uninstall`. It disables
+the widget and prints the path to its backup. To disable the widget alone
+or remove a Git installation, use Omarchy.
+
 ```bash
 omarchy plugin disable arzaroth.kiln
 omarchy plugin remove arzaroth.kiln

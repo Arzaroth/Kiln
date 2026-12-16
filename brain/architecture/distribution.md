@@ -16,6 +16,10 @@ The installer recognizes the previous ID `arzaroth.local-models` and the current
 
 Omarchy can locate a string entry but requires an object to edit its ID. If the shell rejects the edit, the installer rolls back without adding a second entry. The installer also checks the directory identity after moving the previous widget and checks both plugin paths before finishing. If another installer takes either path and prevents safe restoration, Kiln prints the backup location and leaves the competing directory alone.
 
+Migration checks the section, index and widget settings against the original entry. Rollback warns if it cannot recover the entry exactly. Failures restoring the CLI or moving a failed widget leave the backup available while other recovery steps continue.
+
+The script uninstaller moves the widget into a hidden backup and verifies the directory and ownership again before disabling it. Omarchy handles the bar change and rescan. The script prints the backup path and leaves the CLI installed.
+
 The staging script hashes the manifest, module descriptor, QML, JavaScript and translations together. The installed root manifest points to `ui-<digest>/Widget.qml`. That directory contains the original manifest for the header. Each changed build gets new component URLs even when the version stays the same.
 
 ## Updates
