@@ -147,7 +147,7 @@ bar_widget() {
           | (.value | if type == "object" then .id else . end) as $id
           | if ($id | type) != "string" or $id == "" then error("Invalid Omarchy bar layout") else . end
           | select($id == $current or $id == $legacy)
-          | {section: $section.key, index: .key, entry: (if .value | type == "string" then {id:$id} else .value end), id: $id}] as $matches
+          | {section: $section.key, index: .key, entry: .value, id: $id}] as $matches
         | if ($matches | length) > 1 then error("Multiple Kiln widgets are on the bar") else . end
         | $matches[0] as $widget
         | {widget: ($widget // {}), rest: (if $widget then del(.[$widget.section][$widget.index]) else . end)}') || return 1
@@ -155,6 +155,9 @@ bar_widget() {
         digest=$(jq -cS '.rest | map_values(select(length > 0))' <<<"$state" | sha256sum) || return 1
         if [[ $1 == capture ]]; then
             printf '%s\n' "$digest" > "$work/layout.sha256" || return 1
+            if jq -e '.widget.entry | type == "string"' <<<"$state" >/dev/null; then
+                touch "$work/string-entry" || return 1
+            fi
         else
             [[ $digest == "$(<"$work/layout.sha256")" ]] || {
                 echo "Other Omarchy bar entries changed" >&2
@@ -162,12 +165,16 @@ bar_widget() {
             }
         fi
     fi
-    jq -ceS '.widget' <<<"$state"
+    jq -ceS '.widget | if (.entry | type) == "string" then .entry = {id} else . end' <<<"$state"
+}
+
+restorable_options() {
+    jq -e 'all(.entry | keys[]; test("\\A[a-zA-Z0-9_.-]+\\z") and . != "__proto__")' <<<"$previous_bar" >/dev/null
 }
 
 restore_missing_entry() {
     local placed section index expected option key value
-    jq -e 'all(.entry | keys[]; test("\\A[a-zA-Z0-9_.-]+\\z") and . != "__proto__")' <<<"$previous_bar" >/dev/null || return 1
+    restorable_options || return 1
     section=$(jq -er '.section' <<<"$previous_bar") || return 1
     index=$(jq -er '.index' <<<"$previous_bar") || return 1
     [[ $(bar_widget verify) == '{}' ]] || return 1
@@ -216,19 +223,34 @@ capture_bar() {
 }
 
 activate_widget() {
-    local placed enabled=true
+    local placed section index enabled=true
     placed=$(bar_widget verify) && [[ $placed == "$previous_bar" ]] || fail "Kiln bar entry changed before activation"
     [[ $previous_id != "$id" ]] || return 0
+    if ! published_widget_at "$target" || ! other_widget_absent "$target"; then
+        fail "Plugin directory changed before activation"
+    fi
     if [[ -n $previous_id ]]; then
         edited_bar=$(jq -cS --arg id "$id" '.id = $id | .entry.id = $id' <<<"$previous_bar")
         bar_change_pending=true
-        omarchy-bar set "$previous_id" id "$id"
+        if [[ -f $work/string-entry ]]; then
+            section=$(jq -er '.section' <<<"$previous_bar")
+            index=$(jq -er '.index' <<<"$previous_bar")
+            omarchy-plugin-disable "$previous_id"
+            placed=$(bar_widget verify)
+            [[ $placed == '{}' ]] || fail "Omarchy did not remove the old Kiln entry"
+            if ! published_widget_at "$target" || ! other_widget_absent "$target"; then
+                fail "Plugin directory changed during migration"
+            fi
+            omarchy-bar put "$id" --section "$section" --index "$index"
+        else
+            omarchy-bar set "$previous_id" id "$id"
+        fi
         placed=$(bar_widget verify)
         [[ $placed == "$edited_bar" ]] || fail "Omarchy changed the Kiln bar placement or settings"
         bar_change_pending=false
     else
         omarchy-plugin-enable "$id" || enabled=false
-        placed=$(bar_widget verify)
+        placed=$(bar_widget verify) || placed=$(bar_widget verify)
         [[ $(jq -r '.id' <<<"$placed") == "$id" ]] || fail "Omarchy did not activate Kiln"
         edited_bar=$(jq -cS '.entry = {id}' <<<"$placed")
         [[ $enabled == true ]] || fail "Omarchy failed while enabling Kiln"
@@ -283,6 +305,7 @@ uninstall_widget() {
     capture_bar
     [[ -z $previous_id || $previous_id == "$removed" ]] ||
         fail "Kiln bar entry $previous_id differs from installed widget $removed. Run the widget installer to reconcile them."
+    [[ -z $previous_id ]] || restorable_options || fail "Cannot safely restore the current Kiln bar settings after uninstall"
     save_widget
     placed=$(bar_widget verify) && [[ $placed == "$previous_bar" ]] || fail "Kiln bar entry changed during uninstall"
     widget_paths_absent || fail "Another Kiln plugin appeared during uninstall"

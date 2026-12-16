@@ -62,6 +62,7 @@ case "${0##*/}" in
     omarchy-bar)
         if [[ $1 == put ]]; then
             [[ $3 == --section && $5 == --index ]]
+            if [[ -f $HOME/refuse-put && $2 == arzaroth.kiln ]]; then exit 1; fi
             jq -e --arg id "$2" --arg section "$4" --argjson index "$6" '
                 if env.CHANGE_NEIGHBOR == "put" then .bar.layout.left[0].size = 9 else . end
                 | .bar.layout[$section] |= (.[:$index] + [{id:$id}] + .[$index:])' "$HOME/layout" > "$HOME/changed"
@@ -306,10 +307,11 @@ grep -q "Kiln bar entry changed before activation" "$temp/rejected"
 jq -e --slurpfile before "$temp/legacy-layout" '. == $before[0]' "$HOME/layout"
 echo '{"bar":{"layout":{"right":["before","arzaroth.local-models",{"id":"after"}]}}}' > "$HOME/layout"
 cp "$HOME/layout" "$temp/string-layout"
+touch "$HOME/refuse-put"
 reject
-grep -q "widget entry must be an object" "$temp/rejected"
-cmp "$HOME/layout" "$temp/string-layout"
+jq -e '.bar.layout.right == ["before",{id:"arzaroth.local-models"},{id:"after"}]' "$HOME/layout"
 [[ -f $legacy/previous && ! -e $target && -L $HOME/.local/bin/kiln ]]
+rm "$HOME/refuse-put"
 cp "$temp/legacy-layout" "$HOME/layout"
 touch "$HOME/lost"
 reject
@@ -415,10 +417,12 @@ jq -e '.bar.layout.left == [{id:"other",size:9}]' "$HOME/layout"
 touch "$HOME/transient"
 for key in 'custom label' '__proto__'; do
     jq --arg key "$key" '.bar.layout.left[1][$key] = 3' "$temp/legacy-layout" > "$HOME/layout"
+    cp "$HOME/layout" "$temp/unsupported"
+    rm -f "$HOME/removed"
     reject --uninstall
-    backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
-    jq -e --arg key "$key" '.entry[$key] == 3 and .entry.size == 12' "$backup/bar.json"
-    jq -e '.bar.layout.left == [{id:"other"}]' "$HOME/layout"
+    grep -q 'Cannot safely restore' "$temp/rejected"
+    [[ ! -e $HOME/removed && -f $legacy/.kiln-install ]]
+    cmp "$temp/unsupported" "$HOME/layout"
 done
 for step in disable put; do
     cp "$temp/legacy-layout" "$HOME/layout"
