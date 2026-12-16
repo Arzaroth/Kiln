@@ -47,6 +47,11 @@ widget_paths_absent() {
         ! -e $plugins/$legacy && ! -L $plugins/$legacy ]]
 }
 
+installer_owned() {
+    local path=$1
+    [[ ! -L $path && ! -e $path/.git && ! -L $path/.git && -f $path/.kiln-install && ! -L $path/.kiln-install ]]
+}
+
 original_paths_restored() {
     if [[ -z $previous ]]; then
         widget_paths_absent
@@ -112,9 +117,7 @@ cleanup() {
 }
 
 check_widget_owner() {
-    local path=$1
-    [[ ! -L $path && ! -e $path/.git && ! -L $path/.git && -f $path/.kiln-install && ! -L $path/.kiln-install ]] ||
-        fail "Existing plugin is managed separately: $path"
+    installer_owned "$1" || fail "Existing plugin is managed separately: $1"
 }
 
 find_widget() {
