@@ -223,7 +223,9 @@ jq -e '[.bar.layout[][] | .id] == ["other","arzaroth.kiln"]' "$HOME/layout"
 echo '{"bar":{"layout":{"left":[{"id":"arzaroth.local-models"}],"right":[{"id":"arzaroth.kiln"}]}}}' > "$HOME/layout"
 reject
 grep -q 'Multiple Kiln widgets' "$temp/rejected"
-for layout in '{}' '{"bar":{"layout":null}}' '{"bar":{"layout":{"left":"bad"}}}' '{"bar":{"layout":{"right":[null,{}]}}}'; do
+for layout in '{}' '{"bar":{"layout":null}}' '{"bar":{"layout":{"left":"bad"}}}' \
+    '{"bar":{"layout":{"right":[null]}}}' '{"bar":{"layout":{"right":[{}]}}}' \
+    '{"bar":{"layout":{"right":[{"id":42}]}}}' '{"bar":{"layout":{"right":[{"id":""}]}}}'; do
     echo "$layout" > "$HOME/layout"
     reject
     grep -q 'Invalid Omarchy bar layout' "$temp/rejected"
