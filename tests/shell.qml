@@ -84,7 +84,7 @@ ShellRoot {
                 break
             case 4:
                 check(engine.failure.includes("mock refusal"), "action failure")
-                check(panel.current.id === "strata/test-q" && panel.actions[0] === "opencode", "runtime model")
+                check(panel.current.id === "strata/test-q" && panel.actions[0] === "launch", "runtime model")
                 panel.tabRequested(1)
                 check(engine.servicesPage && panel.current.service === "strata", "service page")
                 panel.activateRequested(0)

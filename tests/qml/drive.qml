@@ -169,7 +169,7 @@ Item {
             refresh()
             break
         case 4:
-            click("launch")
+            click("launch pi")
             check(!widget.opened && Util.launch.join(" ") === "omarchy-agent --local-model alpha", "Pi")
             widget.toggle()
             query("stack").finish(null, 127)
@@ -241,12 +241,12 @@ Item {
             panel.moveRequested(0, 1)
             check(panel.details(panel.current).includes("mixed"), "fallback risk")
             panel.tabRequested(1)
-            check(panel.current.id === "alpha" && panel.actions[0] === "opencode", "native OpenCode")
+            check(panel.current.id === "alpha" && panel.actions[0] === "launch", "native OpenCode")
             panel.tabRequested(-1)
             check(engine.servicesPage, "reverse tab order")
             click("models")
             panel.moveRequested(0, 1)
-            check(panel.actions.join(" ") === "opencode pi load", "Strata controls")
+            check(panel.actions.join(" ") === "launch load", "Strata controls")
             check(panel.details(panel.current).includes("strataFiles"), "Strata ownership")
             panel.deleteRequested()
             check(!dialog.opened && !engine.confirmation, "no Strata deletion")

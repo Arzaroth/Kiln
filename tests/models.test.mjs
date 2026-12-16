@@ -176,8 +176,8 @@ test("managed models and services are distinct from native commands and fallback
     assert.equal(data.fallback, "translate")
     assert.equal(data.errors, "offline")
     assert.equal(parse("stack", {models: {}, services: {}}), null)
-    const cmd = (row, action) => Array.from(models.managedCommand(row, action, "/kiln"))
-    assert.deepEqual(cmd(data.models[0], "opencode"), ["omarchy-launch-terminal", "--app-id=org.omarchy.agent", "-e", "/kiln", "opencode", strata.id])
+    const cmd = (row, action) => Array.from(models.managedCommand(row, action, "/kiln", row.external ? "opencode" : "pi"))
+    assert.deepEqual(cmd(data.models[0], "launch"), ["omarchy-launch-terminal", "--app-id=org.omarchy.agent", "-e", "/kiln", "opencode", strata.id])
     assert.deepEqual(cmd(data.models[0], "remove"), [])
     assert.deepEqual(cmd(data.models[1], "load"), ["/kiln", "load", ollama.id])
     assert.deepEqual(cmd(data.models[1], "remove"), ["/kiln", "remove", ollama.id, "--yes"])
@@ -191,21 +191,20 @@ test("Strata memory controls require the matching state and CLI action", () => {
     const row = extra => parse("stack", {models: [{...model, ...extra}], services: {}}).models[0]
     const actions = ["load", "unload", "remove"]
     const idle = row({actions})
-    assert.deepEqual(Array.from(idle.actions), ["opencode", "pi", "load"])
-    assert.deepEqual(Array.from(row({actions, loaded: true}).actions), ["opencode", "pi", "unload"])
-    assert.deepEqual(Array.from(row({actions, loaded: null}).actions), ["opencode", "pi"])
-    assert.deepEqual(Array.from(row({actions: ["opencode", "pi"]}).actions), ["opencode", "pi"])
+    assert.deepEqual(Array.from(idle.actions), ["launch", "load"])
+    assert.deepEqual(Array.from(row({actions, loaded: true}).actions), ["launch", "unload"])
+    assert.deepEqual(Array.from(row({actions, loaded: null}).actions), ["launch"])
+    assert.deepEqual(Array.from(row({actions: ["opencode", "pi"]}).actions), ["launch"])
     assert.deepEqual(Array.from(models.managedCommand(idle, "load", "/kiln")), ["/kiln", "load", model.id])
     assert.deepEqual(Array.from(models.managedCommand(idle, "remove", "/kiln")), [])
 })
 
 test("managed Pi and native OpenCode sessions use the Omarchy agent class", () => {
     const prefix = ["omarchy-launch-terminal", "--app-id=org.omarchy.agent", "-e", "/kiln"]
-    const pi = {id: "strata/q", external: true, actions: ["pi"]}
+    const pi = {id: "strata/q", external: true, actions: ["launch"]}
     const native = listing(local)
-    native.actions.unshift("opencode")
-    assert.deepEqual(Array.from(models.managedCommand(pi, "pi", "/kiln")), [...prefix, "pi", pi.id])
-    assert.deepEqual(Array.from(models.managedCommand(native, "opencode", "/kiln")),
+    assert.deepEqual(Array.from(models.managedCommand(pi, "launch", "/kiln", "pi")), [...prefix, "pi", pi.id])
+    assert.deepEqual(Array.from(models.managedCommand(native, "launch", "/kiln", "opencode")),
         [...prefix, "opencode", "omarchy/" + native.id])
 })
 
