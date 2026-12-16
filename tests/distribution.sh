@@ -122,9 +122,11 @@ case "${0##*/}" in
             directory) mkdir "$HOME/.config/omarchy/plugins/$1/.git" ;;
             symlink) ln -s "$HOME/missing" "$HOME/.config/omarchy/plugins/$1/.git" ;;
         esac
-        jq --arg id "$1" '
+        [[ $2 == --section && $3 == right && $4 == --index ]]
+        jq --arg id "$1" --argjson index "$5" '
             if env.CHANGE_NEIGHBOR == "enable" then .bar.layout.left[0].size = 9 else . end
-            | .bar.layout.right += [{id:$id}]' "$HOME/layout" > "$HOME/changed"
+            | .bar.layout.right |= (.[:$index] + [{id:$id}] + .[$index:])
+            | if env.MOVE_ADDITION == "yes" then .bar.layout.right |= reverse else . end' "$HOME/layout" > "$HOME/changed"
         mv "$HOME/changed" "$HOME/layout"
         if [[ -f $HOME/enable-race ]]; then
             mkdir "$HOME/.config/omarchy/plugins/arzaroth.local-models"
@@ -686,17 +688,24 @@ done
 echo '{"bar":{"layout":{"right":[]}}}' > "$HOME/layout"
 echo twice > "$HOME/retry-enable"
 rm -f "$HOME/removed"
+echo '{"bar":{"layout":{"right":["other"]}}}' > "$HOME/layout"
+MOVE_ADDITION=yes reject --release
+grep -q 'Could not restore the Kiln bar entry' "$temp/rejected"
+[[ ! -e $HOME/removed && -f $target/.kiln-install ]]
+jq -e '.bar.layout.right == [{id:"arzaroth.kiln"},"other"]' "$HOME/layout"
+rm "$HOME/enables"
+echo '{"bar":{"layout":{"right":[{"id":"omarchy.tray"},"last"]}}}' > "$HOME/layout"
 reject --release
 [[ $(<"$HOME/enables") == arzaroth.kiln && $(<"$HOME/removed") == arzaroth.kiln ]]
 [[ ! -e $HOME/skip-once && ! -e $HOME/skip-twice && -f $target/.kiln-install ]]
-jq -e '.bar.layout.right == []' "$HOME/layout"
+jq -e '.bar.layout.right == [{id:"omarchy.tray"},"last"]' "$HOME/layout"
 rm "$HOME/enables" "$HOME/removed"
 : > "$HOME/retry-enable"
 scripts/install.sh --release
 scripts/install.sh --release
 [[ $(<"$HOME/enables") == arzaroth.kiln && ! -f $HOME/skip-once ]]
 rm "$HOME/retry-enable"
-jq -e '[.bar.layout[][] | .id] == ["arzaroth.kiln"]' "$HOME/layout"
+jq -e '.bar.layout.right == [{id:"omarchy.tray"},{id:"arzaroth.kiln"},"last"]' "$HOME/layout"
 marker=$HOME/.local/share/kiln/.kiln-install
 : > "$marker"
 scripts/install-core.sh
