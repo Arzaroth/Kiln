@@ -198,8 +198,7 @@ capture_bar() {
 
 activate_widget() {
     local placed enabled=true
-    placed=$(bar_widget)
-    [[ $placed == "$previous_bar" ]] || fail "Kiln bar entry changed before activation"
+    placed=$(bar_widget verify) && [[ $placed == "$previous_bar" ]] || fail "Kiln bar entry changed before activation"
     [[ $previous_id != "$id" ]] || return 0
     if [[ -n $previous_id ]]; then
         edited_bar=$(jq -cS --arg id "$id" '.id = $id | .entry.id = $id' <<<"$previous_bar")
@@ -261,7 +260,7 @@ uninstall_widget() {
     [[ -z $previous_id || $previous_id == "$removed" ]] ||
         fail "Kiln bar entry $previous_id differs from installed widget $removed. Run the widget installer to reconcile them."
     save_widget
-    [[ $(bar_widget) == "$previous_bar" ]] || fail "Kiln bar entry changed during uninstall"
+    placed=$(bar_widget verify) && [[ $placed == "$previous_bar" ]] || fail "Kiln bar entry changed during uninstall"
     widget_paths_absent || fail "Another Kiln plugin appeared during uninstall"
     if [[ -n $previous_id ]]; then
         omarchy-plugin-disable "$removed" || echo "Disable reported an error. Checking the bar layout." >&2
