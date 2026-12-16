@@ -9,7 +9,6 @@ unset previous_bar edited_bar
 installed=false
 saved=false
 published=false
-enable_succeeded=false
 bar_change_pending=false
 marker=$HOME/.local/share/kiln/.kiln-install
 self=${BASH_SOURCE[0]:-}
@@ -162,6 +161,8 @@ bar_widget() {
         digest=$(jq -cS '.rest | map_values(select(length > 0))' <<<"$state" | sha256sum) || return 1
         if [[ $1 == capture ]]; then
             printf '%s\n' "$digest" > "$work/layout.sha256" || return 1
+            jq -r '(.rest.right // []) | map(if type == "object" then .id else . end)
+                | (index("omarchy.tray") | select(. != null) + 1) // length' <<<"$state" > "$work/enable-index" || return 1
             if jq -e '.widget.entry | type == "string"' <<<"$state" >/dev/null; then
                 touch "$work/string-entry" || return 1
             fi
@@ -215,11 +216,7 @@ restore_bar() {
         original_paths_restored || return 1
         omarchy-bar set "$id" id "$previous_id" || return 1
     else
-        if [[ -z ${edited_bar:-} && $enable_succeeded == true ]]; then
-            jq -e --arg id "$id" '.entry == {id: $id}' <<<"$placed" >/dev/null || return 1
-        else
-            [[ $placed == "${edited_bar:-}" ]] || return 1
-        fi
+        [[ $placed == "${edited_bar:-}" ]] || return 1
         [[ $(bar_widget verify) == "$placed" ]] || return 1
         original_paths_restored || return 1
         omarchy-plugin-disable "$id" || return 1
@@ -234,7 +231,7 @@ capture_bar() {
 }
 
 activate_widget() {
-    local placed section index
+    local placed section index expected enabled=true
     placed=$(bar_widget verify) && [[ $placed == "$previous_bar" ]] || fail "Kiln bar entry changed before activation"
     [[ $previous_id != "$id" ]] || return 0
     if ! published_widget_at "$target" || ! other_widget_absent "$target"; then
@@ -260,11 +257,17 @@ activate_widget() {
         [[ $placed == "$edited_bar" ]] || fail "Omarchy changed the Kiln bar placement or settings"
         bar_change_pending=false
     else
-        if omarchy-plugin-enable "$id"; then enable_succeeded=true; fi
+        index=$(<"$work/enable-index")
+        expected=$(jq -cnS --arg id "$id" --argjson index "$index" '{section:"right", index:$index, id:$id, entry:{id:$id}}')
+        if omarchy-plugin-enable "$id" --section right --index "$index"; then
+            edited_bar=$expected
+        else
+            enabled=false
+        fi
         placed=$(bar_widget verify) || placed=$(bar_widget verify)
-        [[ $(jq -r '.id' <<<"$placed") == "$id" ]] || fail "Omarchy did not activate Kiln"
-        edited_bar=$(jq -cS '.entry = {id}' <<<"$placed")
-        [[ $enable_succeeded == true ]] || fail "Omarchy failed while enabling Kiln"
+        [[ $placed == "$expected" ]] || fail "Omarchy did not activate Kiln at the requested position"
+        edited_bar=$expected
+        [[ $enabled == true ]] || fail "Omarchy failed while enabling Kiln"
     fi
 }
 
