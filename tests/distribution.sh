@@ -214,6 +214,7 @@ jq -e '.bar.layout.right == [{"id":"arzaroth.kiln","size":20}]' "$HOME/layout"
 jq 'del(.bar.layout.left[1].size)' "$temp/legacy-layout" > "$HOME/layout"
 reject
 grep -q "Unexpected Kiln bar settings" "$temp/rejected"
+jq -e '.bar.layout == {left:[{"id":"other"}], right:[{"id":"arzaroth.kiln","size":20}]}' "$HOME/layout"
 backup=$(sed -n 's/^Backup kept in //p' "$temp/rejected")
 jq -e '.entry == {"id":"arzaroth.local-models"}' "$backup/bar.json"
 rm "$HOME/drifted"
