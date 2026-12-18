@@ -43,15 +43,16 @@ extracting it. It refuses to overwrite an installation managed by Git.
 
 ### Upgrading from arzaroth.local-models
 
-To upgrade a script installation from 1.6.0 to 1.8.1 or later, run
-`kiln --update`. This updates the CLI and widget together. The widget keeps its ID, bar position, settings
-and shortcuts. Use `arzaroth.local-models` in place of `arzaroth.kiln`
-in the IPC commands below.
+Run `kiln --update` from a script installation of 1.6.0 or 1.8.1.
+When Omarchy loads the updated widget, Kiln changes the plugin and bar
+entry to `arzaroth.kiln` in place. The widget keeps its position and
+options. A disabled widget waits until you enable it. Change custom
+shortcuts to use `arzaroth.kiln`.
 
-New installs use `arzaroth.kiln`. To switch an existing script installation
-to that ID, run `scripts/install.sh --release` once. This also repairs a
-1.7.0 or 1.8.0 CLI paired with the old widget. Those two CLI versions
-refuse to update the old ID before contacting GitHub.
+If a previous update left a 1.7.0 or 1.8.0 CLI paired with the old
+widget, those CLIs refuse the old path before contacting GitHub. Run
+`scripts/install.sh --release` once from a current checkout to repair
+that combination or recover from a failed migration.
 
 For a Git installation, rename the checkout directory under
 `~/.config/omarchy/plugins` from `arzaroth.local-models` to `arzaroth.kiln`
@@ -71,9 +72,9 @@ shell language, with English and French translations. The header shows the
 widget version even when the list is empty. Compare it with `kiln --version`
 to check that the CLI and widget match.
 
-Click **Updates**, click the version or press **u** to check for a release.
+Click the version or press **u** to check for a release.
 When a newer version is available, a banner shows its version and an
-**Update Kiln** button. Click it to recheck the release and confirm the
+**Update** button. Click it to recheck the release and confirm the
 update. For an externally managed installation, the banner shows how to
 upgrade. Ordinary inventory refreshes only read the cached result.
 

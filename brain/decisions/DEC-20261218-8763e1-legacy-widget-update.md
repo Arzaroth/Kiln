@@ -2,7 +2,7 @@
 
 **Kind** ADR
 
-**Status** active
+**Status** superseded
 
 **Who** The user requested a single update command without duplicate widgets. Codex chose to package both IDs and preserve the installed one.
 

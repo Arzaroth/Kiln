@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `kiln --update` now finishes the rename from `arzaroth.local-models` to `arzaroth.kiln` when Omarchy loads the updated widget. The bar keeps one entry with the same position and settings. Change custom shortcuts to use the new ID.
+- The panel shows **Update** only when a newer release is available. Click the version or press **u** to check manually.
+
 ## [1.8.1] - 2026-12-18
 
 ### Fixed

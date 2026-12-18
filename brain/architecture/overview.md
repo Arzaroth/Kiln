@@ -10,7 +10,7 @@ Run is the first action on managed models, running native recipes and running pa
 
 The header reads the manifest beside Engine.qml. The `arzaroth.kiln.info` IPC target exposes `status` for the widget version, loading flag, current row count and inventory counts. Model and service counts are null until a CLI snapshot is available. The `refresh` method requests one snapshot without opening the panel or starting periodic polling.
 
-The **Updates** button, the version and **u** trigger an explicit release check. A cached offer immediately shows a banner with **Update Kiln** or the installation owner’s instructions. The banner button rechecks the release before asking for confirmation. A confirmation binds to the displayed release. A changed version or external owner prevents the widget from launching the updater. See [distribution](distribution.md).
+Clicking the version or pressing **u** checks for a release. A cached offer immediately shows a banner with **Update** or the installation owner’s instructions. The banner button rechecks the release before asking for confirmation. A confirmation binds to the displayed release. A changed version or external owner prevents the widget from launching the updater. See [distribution](distribution.md).
 
 Hovering over the bar icon while closed requests one CLI inventory and native status snapshot. Active native models trigger a memory read. The widget updates the shell tooltip only while the pointer remains over the icon. It requests the native catalog only if the active model lacks a memory type in both status and cached recipes. Hover skips tailnet discovery and starts no polling timer. See [model memory](../features/runtimes.md#model-memory) for the calculation.
 

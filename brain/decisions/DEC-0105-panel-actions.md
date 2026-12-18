@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The user requested visible update and model removal controls. Codex chose the header button, release banner and per-row trash icon.
 
