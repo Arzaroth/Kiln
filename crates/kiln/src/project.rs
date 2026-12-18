@@ -15,42 +15,62 @@ const OMARCHY: Frontend = Frontend {
     restart: Restart::Cheap("omarchy-shell shell rescanPlugins"),
 };
 
+const LEGACY: Frontend = Frontend {
+    payload: "omarchy/arzaroth.local-models",
+    artifact: "arzaroth.local-models",
+    ..OMARCHY
+};
+
 pub const KILN: Project = Project {
     binaries: &["kiln"],
     repo: "Arzaroth/Kiln",
     repo_env: "KILN_REPO",
     version: env!("CARGO_PKG_VERSION"),
-    frontends: &[OMARCHY],
+    frontends: &[],
     aliases: &[],
     legacy: &[],
     targets: selvedge::SHORT_TARGETS,
     msi_marker_key: None,
 };
 
-fn managed_elsewhere() -> Result<Option<String>> {
+enum UpdateTarget {
+    Managed(Project),
+    External(String),
+}
+
+fn update_target() -> Result<UpdateTarget> {
     if let Some(owner) = update::owner(&KILN)? {
-        return Ok(Some(owner.advice(&KILN)));
+        return Ok(UpdateTarget::External(owner.advice(&KILN)));
     }
-    if let Some(dir) = OMARCHY.dest_dir() {
-        let legacy = dir.with_file_name("arzaroth.local-models");
-        if legacy.exists() || legacy.is_symlink() {
-            return Ok(Some(
-                "Kiln's plugin ID changed. Migrate the widget with its original installer.".into(),
+    let mut project = KILN;
+    for widget in [&OMARCHY, &LEGACY] {
+        let Some(dir) = widget.dest_dir() else {
+            continue;
+        };
+        if !dir.is_symlink() && !dir.try_exists()? {
+            continue;
+        }
+        if !project.frontends.is_empty() {
+            return Ok(UpdateTarget::External(
+                "Both Kiln plugin directories exist. Keep only the widget you use.".into(),
             ));
         }
         let marker = dir.join(".kiln-install");
+        let git = dir.join(".git");
         if dir.is_symlink()
-            || dir.join(".git").exists()
-            || dir.join(".git").is_symlink()
+            || !dir.is_dir()
+            || git.is_symlink()
+            || git.try_exists()?
             || marker.is_symlink()
-            || (dir.exists() && !marker.is_file())
+            || !marker.is_file()
         {
-            return Ok(Some(
-                "Widget managed separately. Update it through its original installer.".into(),
+            return Ok(UpdateTarget::External(
+                "Widget managed separately. Migrate the widget with its original installer.".into(),
             ));
         }
+        project.frontends = std::slice::from_ref(widget);
     }
-    Ok(None)
+    Ok(UpdateTarget::Managed(project))
 }
 
 fn checked_status(result: Result<state::UpdateStatus>) -> Result<Option<state::UpdateStatus>> {
@@ -75,11 +95,15 @@ pub fn status(force: bool) -> Result<Value> {
     let available = latest
         .as_ref()
         .is_some_and(|v| update::version_gt(v, KILN.version));
+    let owner = match update_target()? {
+        UpdateTarget::Managed(_) => None,
+        UpdateTarget::External(message) => Some(message),
+    };
     Ok(json!({
         "current": KILN.version,
         "latest": latest,
         "available": available,
-        "owner": managed_elsewhere()?
+        "owner": owner
     }))
 }
 
@@ -94,12 +118,13 @@ fn record_binary(home: &Path, exe: &Path) -> Result<()> {
 }
 
 pub fn apply() -> Result<()> {
-    if let Some(message) = managed_elsewhere()? {
-        anyhow::bail!("{message}")
-    }
+    let project = match update_target()? {
+        UpdateTarget::Managed(project) => project,
+        UpdateTarget::External(message) => anyhow::bail!("{message}"),
+    };
     let exe = std::env::current_exe()?;
-    let installed = OMARCHY.is_installed();
-    let result = update::apply(&KILN, &state::update_cache_file(&KILN))?;
+    let installed = !project.frontends.is_empty();
+    let result = update::apply(&project, &state::update_cache_file(&KILN))?;
     finish_update(&exe, installed, result, Command::new("omarchy-shell"))
 }
 
