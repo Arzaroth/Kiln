@@ -113,8 +113,9 @@ PanelKeyCatcher {
         return Commons.I18n.formatNumber(value, decimals || 0)
     }
 
+    readonly property var rowIcons: ({launch: "", load: "", unload: "", remove: "󰆴"})
     function inlineAction(action) {
-        return action === "launch" || action === "load" || action === "unload" || action === "images"
+        return action === "images" || !!root.rowIcons[action]
     }
 
     function facts(row) {
@@ -445,11 +446,12 @@ PanelKeyCatcher {
                             readonly property string latest: tile.row && tile.row.latest || ""
                             enabled: !root.backend.pending
                             selected: tile.chosen && root.actions[root.cursor] === modelData
-                            iconText: imageAction ? (latest ? "󰁞" : "󰑐") : modelData === "launch" ? "" : modelData === "load" ? "" : ""
+                            iconText: imageAction ? (latest ? "󰁞" : "󰑐") : root.rowIcons[modelData]
                             tooltipText: imageAction ? (latest ? root.labels.t("upgradeable").arg(latest) : root.labels.t("versions"))
                                 : modelData === "launch" ? root.labels.t("launch").arg(root.labels.t(root.backend.harness))
                                 : root.labels.t(modelData)
-                            foreground: latest || modelData === "launch" || modelData === "load" ? root.accent : root.ink
+                            foreground: modelData === "remove" ? Commons.Color.urgent
+                                : latest || modelData === "launch" || modelData === "load" ? root.accent : root.ink
                             onClicked: {
                                 root.selection = tile.row.id
                                 if (imageAction) root.openImages(tile.row)
@@ -554,7 +556,7 @@ PanelKeyCatcher {
             Layout.fillWidth: true
             Layout.preferredHeight: implicitHeight
             spacing: Style.space(4)
-            visible: root.actions.length > 0
+            visible: root.actions.some(action => !root.inlineAction(action))
             Repeater {
                 model: root.actions
                 Action {
@@ -564,7 +566,6 @@ PanelKeyCatcher {
                     text: root.labels.t(modelData)
                     enabled: !root.backend.pending
                     selected: index === root.cursor
-                    foreground: modelData === "remove" ? Commons.Color.urgent : root.ink
                     onClicked: root.backend.request(root.current.id, modelData)
                 }
             }
