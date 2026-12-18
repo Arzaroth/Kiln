@@ -219,6 +219,8 @@ PanelKeyCatcher {
                         id: release
                         text: root.backend.version ? "v" + root.backend.version : ""
                         enabled: !!root.backend.release && !root.backend.pending
+                        iconSpinning: root.backend.pending === "check"
+                        iconText: iconSpinning ? "󰑐" : ""
                         tooltipText: root.labels.t("updates")
                         foreground: root.muted
                         horizontalPadding: Style.space(4)
@@ -240,16 +242,6 @@ PanelKeyCatcher {
                         return parts.join(" · ")
                     }
                 }
-            }
-            Action {
-                visible: !!root.backend.release && !root.availableRelease
-                enabled: !root.backend.pending
-                bordered: true
-                iconText: root.backend.pending === "check" ? "󰑐" : "󰇚"
-                iconSpinning: root.backend.pending === "check"
-                text: root.labels.t("checkUpdates")
-                tooltipText: root.labels.t("updates")
-                onClicked: root.backend.checkRelease()
             }
             Action {
                 iconText: "󰒓"

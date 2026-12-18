@@ -141,7 +141,7 @@ Item {
             job.stdout.read("working")
             job.finish("refused", 1)
             check(engine.problem.includes("refused"), "error visible")
-            check(!find(panel, b => b.clicked && b.visible && b.text === "checkUpdates"), "no updater without CLI")
+            check(!find(panel, b => b.clicked && b.tooltipText === "updates").enabled, "no updater without CLI")
             refresh()
             click("refresh")
             refresh()
@@ -349,13 +349,13 @@ Item {
             const newer = {current: "2.3.4", latest: "2.4.0", available: true}
             engine.stack = {models: [], services: [], update: newer}
             const upgrade = find(panel, b => b.clicked && b.text === "upgrade")
-            const updates = find(panel, b => b.clicked && b.text === "checkUpdates")
-            check(upgrade && upgrade.visible && !updates.visible && !engine.checked
+            const version = find(panel, b => b.clicked && b.tooltipText === "updates")
+            check(upgrade && upgrade.visible && !engine.checked
                 && find(panel, o => o.visible && o.text === "newVersion 2.4.0"), "cached release banner")
             engine.stack = {models: [], services: [], update: current}
-            check(updates.visible && !upgrade.visible, "visible update check")
-            updates.clicked()
-            check(!updates.enabled && updates.iconSpinning && query("release").command.join(" ").endsWith("kiln --check-update"),
+            check(version.visible && version.text === "v2.3.4" && !upgrade.visible, "current release shows version only")
+            version.clicked()
+            check(!version.enabled && version.iconSpinning && query("release").command.join(" ").endsWith("kiln --check-update"),
                 "explicit update check")
             query("release").finish(Object.assign({}, current, {latest: null}))
             check(find(panel, o => o.text === "noRelease"), "unpublished")
