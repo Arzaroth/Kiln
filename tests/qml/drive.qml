@@ -126,7 +126,14 @@ Item {
             check(dialog.opened && dialog.selectedIndex === 0, "cancel selected")
             dialog.canceled()
             check(!engine.confirmation, "cancel")
-            panel.moveRequested(0, -1)
+            const trash = find(panel, b => b.clicked && b.visible && b.tooltipText === "remove")
+            check(trash && trash.iconText && !find(panel, b => b.clicked && b.visible && b.text === "remove"),
+                "remove appears on the row only")
+            trash.clicked()
+            check(panel.current.id === "alpha" && dialog.opened && dialog.selectedIndex === 0
+                && dialog.message.includes("alpha") && dialog.message.includes("defaultWarning"), "clicked default model")
+            dialog.canceled()
+            check(!job.running && !engine.confirmation, "cancel row removal")
             panel.deleteRequested()
             check(dialog.message.includes("defaultWarning"), "removing default")
             dialog.confirmed()
@@ -134,6 +141,7 @@ Item {
             job.stdout.read("working")
             job.finish("refused", 1)
             check(engine.problem.includes("refused"), "error visible")
+            check(!find(panel, b => b.clicked && b.visible && b.text === "checkUpdates"), "no updater without CLI")
             refresh()
             click("refresh")
             refresh()
@@ -152,6 +160,7 @@ Item {
             query("network").finish({models: {"box/alpha": peer}, can_share: true})
             panel.moveRequested(0, 1)
             check(panel.details(panel.current) === "box.example/alpha", "peer DNS")
+            check(!panel.actions.includes("remove"), "no removal on peers")
             break
         case 3:
             click("pair")
@@ -220,8 +229,14 @@ Item {
             progress.contents = JSON.stringify(status)
             load.clicked()
             check(job.command.slice(-2).join(" ") === "load strata/q" && panel.current.runtime === "strata", "load unselected model")
-            check(!unload.enabled, "lock all row controls during load")
+            const removeOllama = find(panel, b => b.clicked && b.visible && b.tooltipText === "remove")
+            check(!unload.enabled && removeOllama && !removeOllama.enabled, "lock all row controls during load")
             job.finish("")
+            removeOllama.clicked()
+            check(dialog.opened && dialog.message.includes("ollama/demo:latest") && dialog.selectedIndex === 0,
+                "Ollama row removal while Strata was selected")
+            dialog.canceled()
+            panel.moveRequested(0, 1)
             panel.moveRequested(-1, 0)
             check(load.selected, "keyboard cursor on row action")
             panel.moveRequested(0, -1)
@@ -332,9 +347,16 @@ Item {
             refresh()
             const current = {current: "2.3.4", latest: "2.3.4", available: false}
             const newer = {current: "2.3.4", latest: "2.4.0", available: true}
+            engine.stack = {models: [], services: [], update: newer}
+            const upgrade = find(panel, b => b.clicked && b.text === "upgrade")
+            const updates = find(panel, b => b.clicked && b.text === "checkUpdates")
+            check(upgrade && upgrade.visible && !updates.visible && !engine.checked
+                && find(panel, o => o.visible && o.text === "newVersion 2.4.0"), "cached release banner")
             engine.stack = {models: [], services: [], update: current}
-            click("updates")
-            check(query("release").command.join(" ").endsWith("kiln --check-update"), "explicit update check")
+            check(updates.visible && !upgrade.visible, "visible update check")
+            updates.clicked()
+            check(!updates.enabled && updates.iconSpinning && query("release").command.join(" ").endsWith("kiln --check-update"),
+                "explicit update check")
             query("release").finish(Object.assign({}, current, {latest: null}))
             check(find(panel, o => o.text === "noRelease"), "unpublished")
             click("updates")
@@ -342,13 +364,15 @@ Item {
             check(engine.checked && !engine.confirmation, "no change")
             panel.textKey("u")
             query("release").finish(Object.assign({}, newer, {owner: "Git"}))
-            check(!dialog.opened && engine.release.owner === "Git", "external owner")
+            check(!dialog.opened && !upgrade.visible && find(panel, o => o.visible && o.text === "newVersion 2.4.0\nGit"),
+                "external owner instructions replace update button")
             click("updates")
             query("release").finish(newer)
             check(dialog.opened && dialog.selectedIndex === 0 && dialog.message.includes("2.4.0"), "confirm upgrade")
             dialog.canceled()
-            check(!job.running, "cancel upgrade")
-            click("updates")
+            check(!job.running && upgrade.visible, "cancel keeps release banner")
+            upgrade.clicked()
+            check(!upgrade.enabled && query("release").running && !job.running, "recheck before installing")
             query("release").finish(newer)
             engine.stack = {models: [], services: [], update: current}
             dialog.confirmed()
@@ -356,7 +380,8 @@ Item {
             click("updates")
             query("release").finish(newer)
             dialog.confirmed()
-            check(job.command.join(" ") === "/fake/.local/bin/kiln --update", "self-update command")
+            check(!upgrade.enabled && upgrade.text === "updating"
+                && job.command.join(" ") === "/fake/.local/bin/kiln --update", "self-update command")
             job.finish("Kiln 2.4.0")
             refresh()
             break
