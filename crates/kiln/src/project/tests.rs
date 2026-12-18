@@ -6,27 +6,32 @@ fn release_payload_replaces_only_the_widget() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let temp = tempfile::tempdir()?;
     let source = temp.path().join("archive");
-    let payload = source.join("frontends").join(OMARCHY.payload);
-    assert!(
-        Command::new(root.join("scripts/stage-widget.sh"))
-            .arg(payload)
-            .status()?
-            .success()
-    );
-    let target = temp.path().join("plugins").join(OMARCHY.artifact);
-    fs::create_dir_all(&target)?;
-    fs::write(target.join("old.qml"), "")?;
-    OMARCHY.install_into(&source, &target)?;
-    assert!(!target.join("old.qml").exists());
-    assert!(target.join(".kiln-install").is_file());
-    assert_eq!(OMARCHY.version_in(&target).as_deref(), Some(KILN.version));
-    let manifest: Value = serde_json::from_slice(&fs::read(target.join("manifest.json"))?)?;
-    assert_eq!(manifest["id"], OMARCHY.artifact);
-    assert!(
-        target
-            .join(manifest["entryPoints"]["barWidget"].as_str().unwrap())
-            .is_file()
-    );
+    for widget in [OMARCHY, LEGACY] {
+        assert!(
+            Command::new(root.join("scripts/stage-widget.sh"))
+                .arg(source.join("frontends/omarchy").join(widget.artifact))
+                .arg(widget.artifact)
+                .status()?
+                .success()
+        );
+    }
+    for widget in [OMARCHY, LEGACY] {
+        let plugins = temp.path().join(widget.artifact).join("plugins");
+        let target = plugins.join(widget.artifact);
+        fs::create_dir_all(&target)?;
+        fs::write(target.join("old.qml"), "")?;
+        widget.install_into(&source, &target)?;
+        assert_eq!(fs::read_dir(plugins)?.count(), 1);
+        assert!(!target.join("old.qml").exists());
+        assert!(target.join(".kiln-install").is_file());
+        assert_eq!(widget.version_in(&target).as_deref(), Some(KILN.version));
+        let manifest: Value = serde_json::from_slice(&fs::read(target.join("manifest.json"))?)?;
+        assert_eq!(manifest["id"], widget.artifact);
+        let entry = target.join(manifest["entryPoints"]["barWidget"].as_str().unwrap());
+        assert!(
+            fs::read_to_string(entry)?.contains(&format!("moduleName: \"{}\"", widget.artifact))
+        );
+    }
     Ok(())
 }
 

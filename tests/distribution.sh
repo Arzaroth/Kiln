@@ -417,13 +417,18 @@ grep -q 'Missing Kiln widget marker' "$temp/rejected"
 [[ -f $target/.kiln-install ]]
 touch "$payload/.kiln-install"
 mkdir -p "$temp/older/$tag"
-sed -i 's/arzaroth\.kiln/arzaroth.local-models/g' "$temp/$name/manifest.json" \
-    "$temp/$name/scripts/stage-widget.sh" "$payload/manifest.json" "$payload/$ui"/{manifest.json,Widget.qml}
-for manifest in "$temp/$name/manifest.json" "$payload/manifest.json" "$payload/$ui/manifest.json"; do
-    jq 'del(.barWidget.aliases)' "$manifest" > "$temp/legacy-manifest"
-    mv "$temp/legacy-manifest" "$manifest"
+legacy_payload=${payload%/*}/arzaroth.local-models
+legacy_ui=$(dirname "$(jq -er .entryPoints.barWidget "$legacy_payload/manifest.json")")
+[[ $legacy_ui == ui-* && $legacy_ui != "$ui" && -f $legacy_payload/.kiln-install ]]
+for manifest in "$legacy_payload/manifest.json" "$legacy_payload/$legacy_ui/manifest.json"; do
+    jq -e --arg version "$version" '.id == "arzaroth.local-models" and .version == $version and .barWidget.allowMultiple == false' "$manifest"
 done
-mv "$payload" "${payload%/*}/arzaroth.local-models"
+grep -Fq 'moduleName: "arzaroth.local-models"' "$legacy_payload/$legacy_ui/Widget.qml"
+grep -Fq 'ipcTarget: moduleName' "$legacy_payload/$legacy_ui/Widget.qml"
+diff -r --exclude=Widget.qml --exclude=manifest.json "$payload/$ui" "$legacy_payload/$legacy_ui"
+cp "$legacy_payload/$legacy_ui/manifest.json" "$temp/$name/manifest.json"
+sed -i 's/arzaroth\.kiln/arzaroth.local-models/g' "$temp/$name/scripts/stage-widget.sh"
+rm -r "$payload"
 tar -czf "$temp/older/$tag/$name.tar.gz" -C "$temp" "$name"
 (cd "$temp/older/$tag" && sha256sum "$name.tar.gz" > SHA256SUMS)
 KILN_DOWNLOAD_URL=file://$temp/older scripts/install.sh --version "$version"

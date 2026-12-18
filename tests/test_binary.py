@@ -72,6 +72,36 @@ class Kiln(unittest.TestCase):
         self.cli("deploy", "ollama", error=True)
         self.cli("webui", error=True)
 
+    def test_widget_update_ownership(self):
+        plugins = self.home / "xdg/omarchy/plugins"
+        self.env["XDG_CONFIG_HOME"] = str(self.home / "xdg")
+        current = plugins / "arzaroth.kiln"
+        legacy = plugins / "arzaroth.local-models"
+
+        def owner():
+            return json.loads(self.cli("list", "--json"))["update"]["owner"]
+
+        self.assertIsNone(owner())
+        for widget in (legacy, current):
+            widget.mkdir(parents=True)
+            marker = widget / ".kiln-install"
+            marker.touch()
+            self.assertIsNone(owner())
+            (widget / ".git").mkdir()
+            self.assertIn("managed separately", self.cli("--update", error=True))
+            (widget / ".git").rmdir()
+            marker.unlink()
+            widget.rmdir()
+            widget.symlink_to(self.home / "missing")
+            self.assertIn("managed separately", owner())
+            widget.unlink()
+        for widget in (legacy, current):
+            widget.mkdir()
+            (widget / ".kiln-install").touch()
+        self.assertIn("Both Kiln plugin directories", owner())
+        self.assertIn("Both Kiln plugin directories", self.cli("--update", error=True))
+        self.assertEqual(set(plugins.iterdir()), {current, legacy})
+
     def test_private_directory(self):
         for home in ("", "relative"):
             self.assertIn("absolute", self.cli("init", HOME=home, error=True))
