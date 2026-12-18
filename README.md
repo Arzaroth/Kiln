@@ -43,10 +43,15 @@ extracting it. It refuses to overwrite an installation managed by Git.
 
 ### Upgrading from arzaroth.local-models
 
-The plugin ID is now `arzaroth.kiln`. For a script installation, run the
-new `scripts/install.sh` once to migrate the widget in its current bar
-position. Older versions of `kiln --update` look for the old widget path
-and may update only the CLI. Running the new installer also fixes that case.
+To upgrade a script installation from 1.6.0 to 1.8.1 or later, run
+`kiln --update`. This updates the CLI and widget together. The widget keeps its ID, bar position, settings
+and shortcuts. Use `arzaroth.local-models` in place of `arzaroth.kiln`
+in the IPC commands below.
+
+New installs use `arzaroth.kiln`. To switch an existing script installation
+to that ID, run `scripts/install.sh --release` once. This also repairs a
+1.7.0 or 1.8.0 CLI paired with the old widget. Those two CLI versions
+refuse to update the old ID before contacting GitHub.
 
 For a Git installation, rename the checkout directory under
 `~/.config/omarchy/plugins` from `arzaroth.local-models` to `arzaroth.kiln`
