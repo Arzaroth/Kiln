@@ -1,6 +1,6 @@
 # Kiln roadmap
 
-Kiln manages existing model servers and native Omarchy recipes. See the [glossary](brain/glossary.md) and [decisions](brain/decisions.md) for boundaries.
+Kiln manages existing model servers and native Omarchy recipes. See the [glossary](brain/glossary.md) and [decisions](brain/decisions/README.md) for boundaries.
 
 ## M0 - Foundation
 

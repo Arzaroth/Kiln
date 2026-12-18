@@ -5,7 +5,7 @@
 | Runtime, tests and packaging | [Architecture](architecture/index.md) |
 | User workflows | [Features](features/index.md) |
 | Names and units | [Glossary](glossary.md) |
-| Design choices | [Decisions](decisions.md) |
+| Design choices | [Decisions](decisions/README.md) |
 
 ## Find by question
 

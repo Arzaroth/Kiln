@@ -16,6 +16,6 @@
 
 **Tests** `tests/test_binary.py`
 
-**Evidence** [Original decision 0012](../decisions.md#0012---stop-a-batch-at-the-first-failed-service)
+**Evidence** [Original decision 0012](DEC-0012-stop-a-batch-at-the-first-failed-service.md), recorded in the retired register on 2026-12-15.
 
 **Revisit** When the deployment can restore application data as well as images.
