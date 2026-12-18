@@ -308,6 +308,7 @@ install_plugin() {
     [[ $id == "$current" || $id == "$legacy" ]] || fail "Wrong plugin"
     [[ $(jq -er .id "$work/new/manifest.json") == "$id" ]] || fail "Wrong plugin"
     [[ -f $work/new/.kiln-install && ! -L $work/new/.kiln-install ]] || fail "Missing Kiln widget marker"
+    check_widget_owner "$work/new"
     exec {staged_fd}<"$work/new/"
     ln "$work/new/.kiln-install" "$work/widget-marker"
     target=$plugins/$id
