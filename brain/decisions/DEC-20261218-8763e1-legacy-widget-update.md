@@ -8,7 +8,7 @@
 
 **When** 2026-12-18
 
-**What** Package the same UI for both Omarchy IDs. Update only the existing script-managed widget. Leave CLI-only installs alone and refuse a conflicting pair, Git checkout, symlink or missing ownership marker.
+**What** Package the same UI for both Omarchy IDs. Update only the existing script-managed widget. Leave CLI-only installs alone and refuse a conflicting pair, Git checkout, symlink or missing ownership marker. If Kiln cannot check ownership, report the available version and block installation.
 
 **Why** The 1.6.0 updater looks up a fixed archive path and writes to the matching plugin directory. Shipping only the new ID left the widget on the previous version after replacing the CLI.
 
