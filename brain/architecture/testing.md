@@ -21,8 +21,32 @@ Service tests use a fake Docker command to exercise CPU and NVIDIA choices, occu
 
 Image tests use a loopback registry for anonymous token requests, pagination, sorting and variant filters. Fake Docker commands exercise failed pulls, retagged images, concurrent stops, failed health checks and recovery after a missing container. The Qt and Omarchy fixtures check selection, cancellation, exact arguments and streamed events. The native harness sends Qt Test key events to an offscreen window to check focus after Cancel, confirmation and the refreshed container identity.
 
-Catalog tests simulate replaced imports, changes to resolved deployment settings and cancellation during Compose recreation. A private loopback HTTP server exercises streaming and binary uploads. The native harness drives a mock CLI through search, selection, progress and SIGTERM cancellation. Keep real replacement, downloads and router changes on a disposable deployment.
+Catalog tests simulate replaced imports, changes to resolved deployment settings and cancellation during Compose recreation. The [cancellation test](../../tests/test_binary.py) waits for a second Strata status request before sending SIGTERM, then verifies that Kiln restores the original Compose file. A private loopback HTTP server exercises streaming and binary uploads. The native harness drives a mock CLI through search, selection, progress and SIGTERM cancellation. Keep real replacement, downloads and router changes on a disposable deployment.
+
+## Branch checks
+
+Run `mise run check` during development. Run `mise run gate` on committed
+changes after fetching the target branch. The gate checks for a clean tree
+and complete history before starting coverage. Both CI and the local gate
+run ShellCheck on the scripts, including the extensionless helpers in
+`.repo` and `mise-tasks`. If `origin/HEAD` is missing or points to the wrong target,
+set `BASE_REF` to the remote-tracking ref for the PR target branch. For a PR
+that targets `master` on `origin`, run
+`BASE_REF=origin/master mise run gate`. Use the dependencies listed in the README. On Omarchy, run `tests/run.sh` as well. The native plugin validator checks the whole directory, including hidden files.
+
+The gate fails if the branch has no commits beyond the comparison base.
+On a fork, fetch the upstream target and set `BASE_REF` to that ref.
+For a full scan without a branch diff, use `mise run audit`.
+
+PRs check mapped contracts and compare security findings with the merge base.
+`mise run audit` checks the full history for secrets and the current tree for
+security issues. It also lists source changes since each mapped page was edited.
+Review those candidates against the tests before changing the documentation.
 
 ## Sources
+
+[Gate](../../mise-tasks/gate), [project tests](../../.repo/test),
+[coverage](../../scripts/coverage.sh), [security workflow](../../.github/workflows/baseline.yml),
+[documentation checks](../../.repo/brain.py)
 
 [CI](../../.github/workflows/ci.yml), [coverage](../../scripts/coverage.sh), [report](../../tests/report.py), [Qt runner](../../tests/qml/run.sh), [native checks](../../tests/run.sh), [installer checks](../../tests/distribution.sh)

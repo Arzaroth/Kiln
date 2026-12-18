@@ -8,7 +8,8 @@ Each `kiln-vX.Y.Z-linux-ARCH.tar.gz` wraps its files in a directory with the sam
 
 ## Installation
 
-The checkout keeps the manifest and QML at the root for direct Omarchy Git installs. The script installer builds a checkout with Cargo or takes the packaged executable. It replaces `~/.local/bin/kiln` atomically and records the executable's SHA256 digest in `~/.local/share/kiln/.kiln-install`. When upgrading from Python it recognizes the old symlink only with a matching path and ownership marker. The old core remains inactive. The installers and self-update share an exclusive lock in the binary directory. If a development build has an empty ownership record, use `kiln --update` first. The installer will only adopt an identical executable in that case. Private files stay under `~/.config/kiln`.
+The checkout keeps the manifest and QML at the root for direct Omarchy Git installs. Omarchy validates the full plugin tree and rejects symlinks. Keep the agent
+skill entry points as plain Markdown links. The script installer builds a checkout with Cargo or takes the packaged executable. It replaces `~/.local/bin/kiln` atomically and records the executable's SHA256 digest in `~/.local/share/kiln/.kiln-install`. When upgrading from Python it recognizes the old symlink only with a matching path and ownership marker. The old core remains inactive. The installers and self-update share an exclusive lock in the binary directory. If a development build has an empty ownership record, use `kiln --update` first. The installer will only adopt an identical executable in that case. Private files stay under `~/.config/kiln`.
 
 The widget installer stages and validates the module, then asks the shell to rescan and enable it. If activation fails, the installer attempts to restore the previous binary and widget. Downloaded archives must match SHA256SUMS before extraction. Both files come from the same release.
 
