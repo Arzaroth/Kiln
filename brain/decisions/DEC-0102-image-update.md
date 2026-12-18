@@ -6,7 +6,7 @@
 
 **Who** Original decision maker unknown. Codex recorded the surviving evidence on 2026-12-18.
 
-**When** unknown
+**When** 2026-12-15
 
 **What** Apply only the confirmed plan in update_all. Finish the health check for each service before proceeding. Stop at the first failure.
 
