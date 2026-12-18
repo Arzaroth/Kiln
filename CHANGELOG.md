@@ -2,10 +2,16 @@
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-18
+
 ### Added
 
 - Check for releases with **Updates** in the panel header. When a release is available, the banner offers **Update Kiln** or shows how to upgrade an externally managed installation.
 - Click the trash icon on an Omarchy model or removable Ollama tag to review and confirm removal.
+
+### Upgrading
+
+If your widget still uses `arzaroth.local-models`, follow the [one-time migration steps](https://github.com/Arzaroth/Kiln/blob/v1.8.0/README.md#upgrading-from-arzarothlocal-models) to keep a single bar entry.
 
 ## [1.7.0] - 2026-12-16
 
