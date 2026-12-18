@@ -26,7 +26,7 @@ The staging script hashes the manifest, module descriptor, QML, JavaScript and t
 
 ## Updates
 
-The CLI supplies Selvedge with the release repository, platform names, binary and Omarchy payload. `kiln list --json` reads the cached status locally. Clicking the version or pressing **u** calls `kiln --check-update` to check GitHub for a matching platform archive. A successful check with no published build returns a null latest version. A failed request reports an error.
+The CLI supplies Selvedge with the release repository, platform names, binary and Omarchy payload. `kiln list --json` reads the cached status locally. Choosing **Updates**, clicking the version or pressing **u** calls `kiln --check-update` to check GitHub for a matching platform archive. A successful check with no published build returns a null latest version. A failed request reports an error.
 
 `kiln --update` uses Selvedge to replace the executable and refresh an installed widget. A CLI-only install stays CLI-only. After replacement Kiln refreshes the digest for an installer-managed command. Kiln checks the resulting widget version before asking Omarchy to rescan. If the binary updated but the widget failed, rerun the installer. Self-update refuses the old plugin directory, Git checkouts, symlinked widgets, unmarked plugin directories and externally owned packages. Use the original installation method in those cases.
 

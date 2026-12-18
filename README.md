@@ -66,9 +66,11 @@ shell language, with English and French translations. The header shows the
 widget version even when the list is empty. Compare it with `kiln --version`
 to check that the CLI and widget match.
 
-Click the version or press **u** to check for a release. An up arrow
-beside the version means an update is available. The widget asks before
-applying it. Ordinary inventory refreshes only read the cached result.
+Click **Updates**, click the version or press **u** to check for a release.
+When a newer version is available, a banner shows its version and an
+**Update Kiln** button. Click it to recheck the release and confirm the
+update. For an externally managed installation, the banner shows how to
+upgrade. Ordinary inventory refreshes only read the cached result.
 
 ```bash
 kiln --check-update
@@ -122,9 +124,10 @@ still finish. Models without a load control can load on the first request.
 - **Models** shows installed Ollama models, the Strata model and configured
   loopback endpoints. OpenCode and Pi use Omarchy's agent window class.
   Use the play or eject icon at the right of an Ollama or Strata row to
-  load or unload that model. Hover for the action name. With the keyboard,
-  select the row, use Left or Right to highlight the icon and press Enter.
-  Remove deletes an Ollama tag. Compose selects the Strata model and retains its files.
+  load or unload that model. Use the trash icon to remove an Ollama tag.
+  Hover for the action name. With the keyboard, select the row, use Left
+  or Right to highlight the icon and press Enter. Compose selects the
+  Strata model and retains its files.
   Disk sizes can include layers shared by multiple tags.
 - **Services** shows service versions, health, start and stop controls, the
   WebUI launcher and any aliases with configured LiteLLM fallbacks.
@@ -248,8 +251,9 @@ Closing applications can free memory but cannot raise that limit. The
 - **Set default** changes the system-wide default coding agent to this
   local or paired model. **Run** starts a session on a running model
   without changing that default.
-- **Remove** asks before stopping a model and deleting its files. It can
-  also cancel a download. If you remove the default, select a replacement
+- Click the trash icon on an installed model or press **Delete** to request
+  **Remove**. Confirming stops the model and deletes its downloaded files.
+  It can also cancel a download. If you remove the default, select a replacement
   to avoid falling back to the last model Omarchy started.
 
 ## Tailnet

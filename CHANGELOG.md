@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Check for releases with **Updates** in the panel header. When a release is available, the banner offers **Update Kiln** or shows how to upgrade an externally managed installation.
+- Click the trash icon on an Omarchy model or removable Ollama tag to review and confirm removal.
+
 ## [1.7.0] - 2026-12-16
 
 ### Added
