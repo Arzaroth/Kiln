@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-18
+
 ### Fixed
 
 - Run `kiln --update` from 1.6.0 to update the CLI and Omarchy widget together. The widget keeps its existing ID, bar position and settings. New installations use `arzaroth.kiln`.
