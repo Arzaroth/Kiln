@@ -26,6 +26,7 @@ PanelKeyCatcher {
     readonly property var actions: options ? options.split(" ") : []
     property int cursor: 0
     readonly property var choice: backend.confirmation
+    readonly property var availableRelease: backend.release && backend.release.available ? backend.release : null
     property bool adding: false
     property bool addingService: false
     property bool updatingImage: false
@@ -213,11 +214,10 @@ PanelKeyCatcher {
                     }
                     Action {
                         id: release
-                        readonly property bool available: !!root.backend.release && root.backend.release.available
-                        text: root.backend.version ? "v" + root.backend.version + (available ? " ↑" : "") : ""
+                        text: root.backend.version ? "v" + root.backend.version : ""
                         enabled: !!root.backend.release && !root.backend.pending
                         tooltipText: root.labels.t("updates")
-                        foreground: available ? root.accent : root.muted
+                        foreground: root.muted
                         horizontalPadding: Style.space(4)
                         verticalPadding: Style.space(2)
                         onClicked: root.backend.checkRelease()
@@ -239,6 +239,16 @@ PanelKeyCatcher {
                 }
             }
             Action {
+                visible: !!root.backend.release && !root.availableRelease
+                enabled: !root.backend.pending
+                bordered: true
+                iconText: root.backend.pending === "check" ? "󰑐" : "󰇚"
+                iconSpinning: root.backend.pending === "check"
+                text: root.labels.t("checkUpdates")
+                tooltipText: root.labels.t("updates")
+                onClicked: root.backend.checkRelease()
+            }
+            Action {
                 iconText: "󰒓"
                 tooltipText: root.labels.t("settings") + "  ,"
                 enabled: !root.backend.pending
@@ -250,6 +260,35 @@ PanelKeyCatcher {
                 iconSpinning: root.backend.loading
                 enabled: !root.backend.loading
                 onClicked: root.reload()
+            }
+        }
+
+        Rectangle {
+            visible: !!root.availableRelease
+            Layout.fillWidth: true
+            implicitHeight: releaseRow.implicitHeight + Style.space(16)
+            radius: Style.cornerRadius
+            color: Util.alpha(root.accent, 0.12)
+
+            RowLayout {
+                id: releaseRow
+                anchors.fill: parent
+                anchors.margins: Style.space(8)
+                spacing: Style.space(8)
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: root.availableRelease ? root.labels.t("newVersion").arg(root.availableRelease.latest)
+                        + (root.availableRelease.owner ? "\n" + root.availableRelease.owner : "") : ""
+                }
+                Action {
+                    visible: !!root.availableRelease && !root.availableRelease.owner
+                    enabled: !root.backend.pending
+                    bordered: true
+                    foreground: root.accent
+                    text: root.backend.pending === "upgrade" ? root.labels.t("updating") : root.labels.t("upgrade")
+                    onClicked: root.backend.checkRelease()
+                }
             }
         }
 
@@ -317,11 +356,8 @@ PanelKeyCatcher {
             text: {
                 if (root.backend.problem) return root.backend.problem
                 if (root.backend.pending) return root.labels.t("busy").arg(root.backend.target)
-                if (root.backend.checked && root.backend.release) {
-                    const update = root.backend.release
-                    if (update.available) return update.owner || root.labels.t("newVersion").arg(update.latest)
-                    return root.labels.t(update.latest ? "currentVersion" : "noRelease")
-                }
+                if (root.backend.checked && root.backend.release && !root.availableRelease)
+                    return root.labels.t(root.backend.release.latest ? "currentVersion" : "noRelease")
                 if (root.backend.modelsPage && root.backend.stack.errors)
                     return root.labels.t("offlineRuntime").arg(root.backend.stack.errors)
                 if (root.noMatch) return root.labels.t("noMatch")
