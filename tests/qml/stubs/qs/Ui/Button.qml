@@ -8,6 +8,7 @@ Item {
     property string iconText
     property string tooltipText
     property bool iconSpinning
+    property bool bordered
     property bool selected
     property bool focusable
     implicitHeight: 28
