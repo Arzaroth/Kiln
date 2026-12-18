@@ -445,6 +445,12 @@ check_widget_migration() {
     mkdir "$old/.git"
     reject --migrate-widget
     rmdir "$old/.git"
+    mkdir "$old/.kiln-next/.git"
+    reject --migrate-widget
+    grep -q 'managed separately' "$temp/rejected"
+    cmp "$HOME/original" "$HOME/layout"
+    [[ ! -e $new && ! -e $old/.migration-started && ! -e $HOME/scans ]]
+    rmdir "$old/.kiln-next/.git"
     mkdir "$new"
     reject --migrate-widget
     rmdir "$new"
