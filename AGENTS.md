@@ -1,6 +1,11 @@
 # Kiln
 
 Start at [brain/BRAIN.md](brain/BRAIN.md) and follow the relevant topic.
+Use `mise run why -- <path-or-symbol>` before changing a rule. Record who
+decided what, when, where and why in the [register](brain/decisions/INDEX.md).
+Distinguish agent defaults from user requirements. Use an ADR for architecture
+or costly reversals. Follow the [brain skill](.claude/skills/brain/SKILL.md)
+and run `python3 .repo/decisions.py index` before committing.
 
 ## Contracts
 
@@ -24,8 +29,8 @@ Start at [brain/BRAIN.md](brain/BRAIN.md) and follow the relevant topic.
 - Run `mise run check` while editing and `mise run gate` on committed work.
   Keep the 98% line coverage gate green.
   Use `mise run audit` for full history, dependency and documentation checks.
-- Use [feature-treatment](.claude/skills/feature-treatment/SKILL.md) for OCR
-  before automatic PR review. Coordinate the shared slot and batch fixes.
+- Use [feature-treatment](.claude/skills/feature-treatment/SKILL.md) for hosted OCR.
+  Stop after the initial review and one delta review. Coordinate the shared slot and batch fixes.
   Only push to origin. Use [release](.claude/skills/release/SKILL.md) for releases.
 
 Preserve the Forgejo-first merge and tag flow. Check the GitHub mirror and

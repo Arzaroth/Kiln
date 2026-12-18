@@ -21,3 +21,5 @@
 | Which identity is sent to Pair or Pi? | [Sharing](features/sharing.md) |
 | How can I reproduce a failure without a model? | [Testing](architecture/testing.md) |
 | How do Kiln updates and release archives work? | [Distribution](architecture/distribution.md) |
+
+See the [decision register](decisions/INDEX.md) for rule ownership, rationale and evidence.
