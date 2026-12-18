@@ -72,6 +72,23 @@ class Kiln(unittest.TestCase):
         self.cli("deploy", "ollama", error=True)
         self.cli("webui", error=True)
 
+    def test_update_status_survives_inaccessible_plugin_directory(self):
+        cache = self.home / ".cache/kiln/update.json"
+        cache.parent.mkdir(parents=True)
+        cache.write_text('{"latest":"9.0.0"}')
+        plugins = self.home / ".config/omarchy/plugins"
+        plugins.mkdir(parents=True, mode=0o600)
+        if os.access(plugins, os.X_OK):
+            plugins.rmdir()
+            plugins.symlink_to(plugins)
+        status = json.loads(self.cli("list", "--json"))["update"]
+        self.assertTrue(status["available"])
+        self.assertEqual(status["latest"], "9.0.0")
+        self.assertIn("Cannot verify update ownership", status["owner"])
+        with self.assertRaises(OSError) as failure:
+            (plugins / "arzaroth.kiln").stat()
+        self.assertIn(f"os error {failure.exception.errno}", self.cli("--update", error=True))
+
     def test_widget_update_ownership(self):
         plugins = self.home / "xdg/omarchy/plugins"
         self.env["XDG_CONFIG_HOME"] = str(self.home / "xdg")
