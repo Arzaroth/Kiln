@@ -210,6 +210,8 @@ PanelKeyCatcher {
                     Label {
                         Layout.maximumWidth: parent.width - release.implicitWidth - parent.spacing
                         text: root.labels.t("title")
+                        fontSizeMode: Text.HorizontalFit
+                        minimumPixelSize: Style.font.body
                         font.pixelSize: Style.font.heading
                         font.bold: true
                     }
