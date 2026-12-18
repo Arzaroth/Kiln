@@ -81,7 +81,14 @@ Item {
 
     FileView {
         path: Qt.resolvedUrl("manifest.json")
-        onLoaded: root.version = JSON.parse(text()).version
+        onLoaded: {
+            const manifest = JSON.parse(text())
+            root.version = manifest.version
+            if (manifest.id === "arzaroth.local-models") {
+                const script = Qt.resolvedUrl("../.kiln-migrate.sh").toString()
+                Quickshell.execDetached(["bash", decodeURIComponent(script.slice("file://".length)), "--migrate-widget"])
+            }
+        }
     }
     WatchedFile { id: agent; path: root.home + "/.config/omarchy/defaults/agent" }
     WatchedFile { id: selected; path: root.home + "/.config/omarchy/defaults/local-model" }

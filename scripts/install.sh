@@ -7,6 +7,7 @@ plugins=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins
 previous=""
 unset previous_bar edited_bar
 installed=false
+migrating=false
 saved=false
 published=false
 bar_change_pending=false
@@ -85,8 +86,10 @@ restore_directory() {
 cleanup() {
     local status=$? keep=false displaced=false before_rescan
     if [[ $status != 0 && $installed == true ]]; then
-        restore_file "$work/marker" "$marker" || keep=true
-        restore_file "$work/bin" "$HOME/.local/bin/kiln" || keep=true
+        if [[ $migrating == false ]]; then
+            restore_file "$work/marker" "$marker" || keep=true
+            restore_file "$work/bin" "$HOME/.local/bin/kiln" || keep=true
+        fi
         if [[ $published == true ]] && published_widget_at "$target"; then
             if ! mv -T "$target" "$work/failed"; then
                 echo "Could not move the failed widget from $target" >&2
@@ -286,25 +289,44 @@ activate_widget() {
 }
 
 install_plugin() {
-    "$source_dir/scripts/stage-widget.sh" "$work/new"
+    if [[ $migrating == true ]]; then
+        find_widget
+        [[ $previous == "$plugins/$legacy" ]] || return 0
+        capture_bar
+        [[ $previous_id == "$legacy" && ! -e $previous/.migration-started ]] || return 0
+        omarchy-plugin-validate "$previous"
+        [[ -d $previous/.kiln-next && ! -L $previous/.kiln-next ]] || fail "Missing Kiln migration payload"
+        cp -R "$previous/.kiln-next" "$work/new"
+        id=$current
+        jq -es --arg old "$legacy" '.[0].id == $old and .[0].version == .[1].version' \
+            "$previous/manifest.json" "$work/new/manifest.json" >/dev/null || fail "Mismatched Kiln migration payload"
+    else
+        "$source_dir/scripts/stage-widget.sh" "$work/new"
+        id=$(jq -er .id "$source_dir/manifest.json")
+    fi
     omarchy-plugin-validate "$work/new"
-    id=$(jq -er .id "$source_dir/manifest.json")
     [[ $id == "$current" || $id == "$legacy" ]] || fail "Wrong plugin"
     [[ $(jq -er .id "$work/new/manifest.json") == "$id" ]] || fail "Wrong plugin"
     [[ -f $work/new/.kiln-install && ! -L $work/new/.kiln-install ]] || fail "Missing Kiln widget marker"
     exec {staged_fd}<"$work/new/"
     ln "$work/new/.kiln-install" "$work/widget-marker"
     target=$plugins/$id
-    find_widget
-    capture_bar
+    if [[ $migrating == false ]]; then
+        find_widget
+        capture_bar
+    fi
     if [[ -f $work/string-entry && $previous_id != "$id" && $previous != "$plugins/$previous_id" ]]; then
         fail "Cannot restore the bare $previous_id bar entry without its plugin. Remove the stale entry before installing."
     fi
     save_widget
-    local bin=$HOME/.local/bin/kiln
-    if [[ -f $bin || -L $bin ]]; then cp -a "$bin" "$work/bin"; fi
-    if [[ -f $marker ]]; then cp -a "$marker" "$work/marker"; fi
-    "$source_dir/scripts/install-core.sh"
+    if [[ $migrating == true ]]; then
+        mkdir "$work/old/.migration-started"
+    else
+        local bin=$HOME/.local/bin/kiln
+        if [[ -f $bin || -L $bin ]]; then cp -a "$bin" "$work/bin"; fi
+        if [[ -f $marker ]]; then cp -a "$marker" "$work/marker"; fi
+        "$source_dir/scripts/install-core.sh"
+    fi
     installed=true
     other_widget_absent "$target" || fail "Another Kiln plugin appeared during installation"
     mv -Tn "$work/new" "$target"
@@ -359,6 +381,7 @@ main() {
     flock -n 9 || fail "Another Kiln installation is running"
     case "${1:-}" in
         --uninstall) uninstall_widget; return ;;
+        --migrate-widget) migrating=true ;;
         --help|-h) echo "install.sh [--release | --version X.Y.Z | --uninstall]"; return ;;
         --release) source_dir="" ;;
         --version) [[ $# == 2 ]] || fail "Expected X.Y.Z"; source_dir="" ;;
@@ -368,7 +391,7 @@ main() {
     mkdir -p "$plugins"
     work=$(mktemp -d "$plugins/.kiln.XXXXXXXX")
     trap cleanup EXIT
-    if [[ -z $source_dir ]]; then
+    if [[ -z $source_dir && $migrating == false ]]; then
         local v=${2:-}
         download "${v:+v${v#v}}"
     fi
