@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import qs.Commons
 import "plugin"
 
@@ -63,8 +64,15 @@ Item {
         case 0:
             check(!engine.loading && !engine.opened, "idle on construction")
             const manifest = find(engine, o => String(o.path).endsWith("/manifest.json"))
-            manifest.contents = '{"version":"2.3.4"}'
+            manifest.contents = '{"version":"2.3.4","id":"arzaroth.kiln"}'
             manifest.loaded()
+            check(!Quickshell.commands.length, "canonical widget stays idle")
+            manifest.contents = '{"version":"2.3.4","id":"arzaroth.local-models"}'
+            manifest.loaded()
+            const migration = Quickshell.commands[0]
+            check(Quickshell.commands.length === 1 && migration.length === 3 && migration[0] === "bash"
+                && migration[1].endsWith("/.kiln-migrate.sh") && migration[2] === "--migrate-widget",
+                "legacy widget starts detached migration")
             check(find(panel, o => o.text === "v2.3.4"), "version in empty header")
             check(JSON.parse(info.status()).version === "2.3.4", "running version")
             const icon = find(widget, o => "tooltipHovered" in o)
@@ -354,6 +362,8 @@ Item {
                 && find(panel, o => o.visible && o.text === "newVersion 2.4.0"), "cached release banner")
             engine.stack = {models: [], services: [], update: current}
             check(version.visible && version.text === "v2.3.4" && !upgrade.visible, "current release shows version only")
+            check(!find(panel, b => b.visible && b.clicked && b !== version && b.tooltipText === "updates"),
+                "no permanent header update action")
             version.clicked()
             check(!version.enabled && version.iconSpinning && query("release").command.join(" ").endsWith("kiln --check-update"),
                 "explicit update check")

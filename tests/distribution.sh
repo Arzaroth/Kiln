@@ -426,6 +426,43 @@ done
 grep -Fq 'moduleName: "arzaroth.local-models"' "$legacy_payload/$legacy_ui/Widget.qml"
 grep -Fq 'ipcTarget: moduleName' "$legacy_payload/$legacy_ui/Widget.qml"
 diff -r --exclude=Widget.qml --exclude=manifest.json "$payload/$ui" "$legacy_payload/$legacy_ui"
+cmp scripts/install.sh "$legacy_payload/.kiln-migrate.sh"
+diff -r "$payload" "$legacy_payload/.kiln-next"
+check_widget_migration() {
+    local -x HOME="$temp/migration home"
+    local -x XDG_CONFIG_HOME=$HOME/.config
+    local old=$XDG_CONFIG_HOME/omarchy/plugins/arzaroth.local-models
+    local new=$XDG_CONFIG_HOME/omarchy/plugins/arzaroth.kiln
+    mkdir -p "${old%/*}" "$HOME/.local/bin" "$HOME/.local/share/kiln"
+    echo cli > "$HOME/.local/bin/kiln"
+    echo digest > "$HOME/.local/share/kiln/.kiln-install"
+    cp -R "$legacy_payload" "$old"
+    echo '{"bar":{"layout":{"left":[]}}}' > "$HOME/layout"
+    scripts/install.sh --migrate-widget
+    [[ -d $old && ! -e $new && ! -e $HOME/scans ]]
+    echo '{"bar":{"layout":{"left":[{"id":"other"},{"id":"arzaroth.local-models","size":12}]}}}' > "$HOME/layout"
+    cp "$HOME/layout" "$HOME/original"
+    mkdir "$old/.git"
+    reject --migrate-widget
+    rmdir "$old/.git"
+    mkdir "$new"
+    reject --migrate-widget
+    rmdir "$new"
+    touch "$HOME/refuse"
+    reject --migrate-widget
+    cmp "$HOME/original" "$HOME/layout"
+    [[ -d $old/.migration-started && ! -e $new ]]
+    rm "$HOME/refuse"
+    scripts/install.sh --migrate-widget
+    [[ -d $old && ! -e $new ]]
+    rmdir "$old/.migration-started"
+    scripts/install.sh --migrate-widget
+    scripts/install.sh --migrate-widget
+    diff -r "$payload" "$new"
+    [[ ! -e $old && $(<"$HOME/.local/bin/kiln") == cli && $(<"$HOME/.local/share/kiln/.kiln-install") == digest ]]
+    jq -e '.bar.layout.left == [{id:"other"},{id:"arzaroth.kiln",size:12}]' "$HOME/layout"
+}
+check_widget_migration
 cp "$legacy_payload/$legacy_ui/manifest.json" "$temp/$name/manifest.json"
 sed -i 's/arzaroth\.kiln/arzaroth.local-models/g' "$temp/$name/scripts/stage-widget.sh"
 rm -r "$payload"
