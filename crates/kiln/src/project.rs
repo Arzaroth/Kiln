@@ -95,9 +95,10 @@ pub fn status(force: bool) -> Result<Value> {
     let available = latest
         .as_ref()
         .is_some_and(|v| update::version_gt(v, KILN.version));
-    let owner = match update_target()? {
-        UpdateTarget::Managed(_) => None,
-        UpdateTarget::External(message) => Some(message),
+    let owner = match update_target() {
+        Ok(UpdateTarget::Managed(_)) => None,
+        Ok(UpdateTarget::External(message)) => Some(message),
+        Err(error) => Some(format!("Cannot verify update ownership ({error}).")),
     };
     Ok(json!({
         "current": KILN.version,
