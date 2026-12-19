@@ -48,6 +48,11 @@ Review those candidates against the tests before changing the documentation.
 The read-only evidence job runs on relevant changes, including drafts.
 The workload is **Parse and filter 100 catalogs of 200 models including Node startup**.
 The visual fixture is **Model manager with a simulated local service**. The report compares equal viewports and highlights changed pixels.
+The driver compares the unique merge base with the PR head. The artifact keeps
+the original base and head IDs and records the merge base as `measured_base`.
+Each timed sample has 60 seconds before the driver stops its process group.
+CI selects Node 22 from the project tool configuration.
+
 Both revisions run with the same driver. After warm-up, eleven alternating
 runs per revision give median and p95 elapsed time and peak resident memory.
 Use the CI summary and the bot's `ci-comparison` artifact for investigation.
