@@ -35,6 +35,9 @@ that targets `master` on `origin`, run
 `BASE_REF=origin/master mise run gate`. Use the dependencies listed in the README. On Omarchy, run `tests/run.sh` as well. The native plugin validator checks the whole directory, including hidden files.
 
 The gate fails if the branch has no commits beyond the comparison base.
+It also fails if the branch exceeds a file limit in
+[reviewers.json](../../.repo/reviewers.json). See
+[DEC-20261222-ee0f80](../decisions/DEC-20261222-ee0f80-reviewer-file-limits.md).
 On a fork, fetch the upstream target and set `BASE_REF` to that ref.
 For a full scan without a branch diff, use `mise run audit`.
 
