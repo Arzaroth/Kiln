@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Run Mistral 5 Nano through Strata or Ollama. New deployments use Strata 0.2.41 and Ollama 0.40.25. On an existing deployment, choose **Check images** and update the service before adding the model.
+
+### Fixed
+
+- The memory estimate for models that use attention in only some layers, such as Mistral 5, no longer counts a cache for every layer. Kiln also reads the dimensions of Hugging Face GGUF files whose repository has no `config.json`.
+
 ## [1.8.2] - 2026-12-18
 
 ### Fixed
