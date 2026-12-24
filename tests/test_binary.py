@@ -14,6 +14,9 @@ from threading import Thread
 import unittest
 
 BIN = Path(os.environ.get("KILN_BIN", "target/debug/kiln")).resolve()
+TEMPLATE = (Path(__file__).parents[1] / "crates/kiln-core/templates/compose.yaml").read_text()
+OLLAMA_TAG, STRATA_TAG = (re.search(rf"image: {image}:(\S+)", TEMPLATE)[1] for image in ("ollama/ollama", "ghcr.io/niko1221/strata"))
+NEXT_STRATA = "0.3.31-cuda13"
 STRATA = dict(runtime="strata", source="strata", name="demo · Coding", context=8192, variant="Q2")
 LOCAL = dict(runtime="ollama", source="gguf", name="local", context=8192, path="~/demo.gguf")
 
@@ -216,7 +219,7 @@ class Kiln(unittest.TestCase):
     def batch_fixture(self, extra=""):
         self.image_fixture(extra)
         state = json.loads(self.image_state.read_text())
-        state["offers"]["strata"]["versions"] = ["0.2.31-cuda13"]
+        state["offers"]["strata"]["versions"] = [NEXT_STRATA]
         state["offers"]["litellm"]["versions"] = ["v1.106.0"]
         state["offers"]["open-webui"]["versions"] = ["v0.14.1", "v0.14.0"]
         state["skipped"]["open-webui"] = "v0.14.1"
@@ -226,7 +229,7 @@ class Kiln(unittest.TestCase):
     def test_image_batch_review(self):
         plan = self.batch_fixture()
         self.assertEqual([u["service"] for u in plan], ["ollama", "strata", "litellm"])
-        self.assertEqual(plan[1]["tag"], "0.2.31-cuda13")
+        self.assertEqual(plan[1]["tag"], NEXT_STRATA)
         self.assertEqual(json.loads(self.cli("images", "update-all", MODE="stopped")), [])
         args = ["images", "update-all"]
         self.cli(*args, "--apply", error=True)
@@ -256,7 +259,7 @@ class Kiln(unittest.TestCase):
         self.assertEqual(self.compose.read_text(), self.original)
 
     def test_image_batch_names_invalid_reference(self):
-        plan = self.batch_fixture("\nx-other: ghcr.io/niko1221/strata:0.2.27-cuda13\n")
+        plan = self.batch_fixture(f"\nx-other: ghcr.io/niko1221/strata:{STRATA_TAG}\n")
         message = self.cli("images", "update-all", "--data", json.dumps(plan), "--apply", error=True)
         self.assertIn("strata: Expected a unique literal image", message)
         self.assertNotIn("image pull", self.calls.read_text())
@@ -270,10 +273,10 @@ class Kiln(unittest.TestCase):
         remaining = self.cli("images", "update-all")
         self.assertEqual([u["service"] for u in json.loads(remaining)], ["strata", "litellm"])
         self.cli(*args, remaining)
-        self.image_job("rollback", tag="0.40.21", MODE="daemon", error=True)
-        self.image_job("rollback", tag="0.40.21")
-        self.assertIn("ollama/ollama:0.40.21", self.compose.read_text())
-        self.assertIn("strata:0.2.31-cuda13", self.compose.read_text())
+        self.image_job("rollback", tag=OLLAMA_TAG, MODE="daemon", error=True)
+        self.image_job("rollback", tag=OLLAMA_TAG)
+        self.assertIn(f"ollama/ollama:{OLLAMA_TAG}", self.compose.read_text())
+        self.assertIn(f"strata:{NEXT_STRATA}", self.compose.read_text())
         self.assertIn("litellm:v1.106.0", self.compose.read_text())
 
     def test_image_batch_stops_on_failure(self):
@@ -282,10 +285,10 @@ class Kiln(unittest.TestCase):
                            MODE="strata-pull-failed", error=True)
         self.assertIn("strata: Image pull failed", message)
         self.assertEqual(self.calls.read_text().count("image pull"), 2)
-        self.assertEqual(self.compose.read_text(), self.original.replace("0.40.21", "0.41.0"))
+        self.assertEqual(self.compose.read_text(), self.original.replace(OLLAMA_TAG, "0.41.0"))
         remaining = json.loads(self.cli("images", "update-all"))
         self.assertEqual([u["service"] for u in remaining], ["strata", "litellm"])
-        self.image_job("rollback", tag="0.40.21")
+        self.image_job("rollback", tag=OLLAMA_TAG)
         self.assertEqual(self.compose.read_text(), self.original)
 
     def test_image_preferences(self):
@@ -307,13 +310,13 @@ class Kiln(unittest.TestCase):
         self.image_fixture()
         events = [json.loads(line)["stage"] for line in self.image_job().splitlines()]
         self.assertEqual(events, ["pullImage", "configureService", "startContainer", "healthCheck", "healthy"])
-        self.assertEqual(self.compose.read_text(), self.original.replace("0.40.21", "0.41.0"))
+        self.assertEqual(self.compose.read_text(), self.original.replace(OLLAMA_TAG, "0.41.0"))
         self.assertIsNotNone(self.services()["settings"])
         self.image_job(name="strata", tag="0.41.0-cuda13")
         self.image_job("rollback", tag="0.40.19", error=True)
-        self.image_job("rollback", tag="0.40.21", MODE="retagged", error=True)
-        self.image_job("rollback", tag="0.40.21")
-        self.image_job("rollback", "strata", "0.2.27-cuda13")
+        self.image_job("rollback", tag=OLLAMA_TAG, MODE="retagged", error=True)
+        self.image_job("rollback", tag=OLLAMA_TAG)
+        self.image_job("rollback", "strata", STRATA_TAG)
         self.assertEqual(self.compose.read_text(), self.original)
         self.assertFalse(json.loads(self.cli("images", "status"))["rollbacks"])
         self.assertEqual(self.calls.read_text().count("image pull"), 2)
@@ -343,38 +346,38 @@ class Kiln(unittest.TestCase):
     def assert_recovered(self):
         self.assertEqual(self.compose.read_text(), self.original)
         service = json.loads((self.home / "containers").read_text())["ollama"]
-        self.assertEqual(service["Image"], "ollama/ollama:0.40.21")
+        self.assertEqual(service["Image"], f"ollama/ollama:{OLLAMA_TAG}")
         self.assertEqual((service["State"], service["Health"]), ("running", "healthy"))
 
     def test_image_retagged_during_recreation(self):
         self.image_fixture()
         self.assertIn("Container image changed", self.image_job(MODE="retag-at-create", error=True))
         self.assertNotIn("container start", self.calls.read_text())
-        self.image_job("rollback", tag="0.40.21")
+        self.image_job("rollback", tag=OLLAMA_TAG)
         self.assert_recovered()
 
     def test_image_pending_recovery(self):
         self.image_fixture()
         for mode in ["inspect-created", "inspect-missing", "inspect-old"]:
             self.assertIn("docker command failed", self.image_job(MODE=mode, error=True))
-            self.assertIn("changed", self.image_job("rollback", tag="0.40.21", MODE="daemon", error=True))
-            self.image_job("rollback", tag="0.40.21")
+            self.assertIn("changed", self.image_job("rollback", tag=OLLAMA_TAG, MODE="daemon", error=True))
+            self.image_job("rollback", tag=OLLAMA_TAG)
             self.assert_recovered()
             if mode != "inspect-old":
                 state = json.loads(self.cli("images", "check", MODE="offline"))
-                state["offers"]["ollama"].update(image="ollama/ollama:0.40.21", versions=["0.41.0"], problem=None)
+                state["offers"]["ollama"].update(image=f"ollama/ollama:{OLLAMA_TAG}", versions=["0.41.0"], problem=None)
                 self.image_state.write_text(json.dumps(state))
 
     def test_image_failed_health(self):
         self.image_fixture()
         self.assertIn("health", self.image_job(MODE="unhealthy", error=True))
-        self.image_job("rollback", tag="0.40.21")
+        self.image_job("rollback", tag=OLLAMA_TAG)
         self.assert_recovered()
 
     def test_image_missing_container(self):
         self.image_fixture()
         self.assertIn("recreation", self.image_job(MODE="start-failed", error=True))
-        self.image_job("rollback", tag="0.40.21")
+        self.image_job("rollback", tag=OLLAMA_TAG)
         self.assert_recovered()
 
     def test_service_prerequisites(self):
