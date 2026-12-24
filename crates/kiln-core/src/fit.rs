@@ -75,20 +75,28 @@ pub fn dimensions(field: impl Fn(&str) -> u64) -> Value {
     json!({"kv":rate,"limit":field("context_length")})
 }
 
+pub const HEADER: usize = 2 << 20;
+
 pub fn gguf(file: &mut fs::File) -> Result<Value> {
-    let mut header = vec![];
-    file.take(2 << 20).read_to_end(&mut header)?;
-    ensure!(header.starts_with(b"GGUF"), "Expected a GGUF model file");
-    Ok(dimensions(|name| {
-        let key = format!(".{name}\x04\0\0\0");
-        header
-            .windows(key.len())
-            .position(|w| w == key.as_bytes())
-            .map(|i| i + key.len())
-            .and_then(|i| header.get(i..i + 4))
-            .map(|b| u32::from_le_bytes(b.try_into().unwrap()) as u64)
-            .unwrap_or(0)
-    }))
+    let mut data = vec![];
+    file.take(HEADER as u64).read_to_end(&mut data)?;
+    header(&data)
+}
+
+pub fn header(data: &[u8]) -> Result<Value> {
+    ensure!(data.starts_with(b"GGUF"), "Expected a GGUF model file");
+    let after = |name: &str, kind: &[u8]| {
+        let key = [b".", name.as_bytes(), kind].concat();
+        data.windows(key.len())
+            .position(|w| w == key)
+            .map(|i| &data[i + key.len()..])
+    };
+    let field = |name: &str| {
+        after(name, b"\x04\0\0\0")
+            .and_then(|b| b.first_chunk())
+            .map_or(0, |b| u32::from_le_bytes(*b) as u64)
+    };
+    Ok(dimensions(field))
 }
 
 pub fn estimate(item: &Value, context: u64, free: Value) -> Value {

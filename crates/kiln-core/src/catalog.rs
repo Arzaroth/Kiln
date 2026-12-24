@@ -34,17 +34,20 @@ pub const PUBLIC: Catalog<'static> = Catalog {
     registry: "https://registry.ollama.ai/v2/library",
 };
 
-async fn fetch(url: String) -> Result<String> {
-    let client = reqwest::Client::builder()
+async fn request(url: String) -> Result<reqwest::Response> {
+    reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
         .https_only(!cfg!(test))
-        .build()?;
-    let mut response = client
+        .build()?
         .get(url)
         .send()
         .await
         .and_then(|r| r.error_for_status())
-        .context("Catalog request failed. Check connectivity and public access to the variant.")?;
+        .context("Catalog request failed. Check connectivity and public access to the variant.")
+}
+
+async fn fetch(url: String) -> Result<String> {
+    let mut response = request(url).await?;
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await? {
         ensure!(
