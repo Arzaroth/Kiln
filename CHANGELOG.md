@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Replacing the Strata model works again. Strata refused to start a different model under its saved launch, so Kiln restored the previous one.
 - The memory estimate for models that use attention in only some layers, such as Mistral 5, no longer counts a cache for every layer. Kiln also reads the dimensions of Hugging Face GGUF files whose repository has no `config.json`.
 
 ## [1.8.2] - 2026-12-18
