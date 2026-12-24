@@ -60,7 +60,7 @@ pub async fn capacity(kind: &str, container: Option<&str>) -> Result<Value> {
 }
 
 pub fn dimensions(field: impl Fn(&str) -> u64) -> Value {
-    let heads = field("block_count") * field("attention.head_count_kv");
+    let heads = field("block_count").saturating_mul(field("attention.head_count_kv"));
     layered(field, heads)
 }
 
@@ -118,7 +118,11 @@ pub fn header(data: &[u8]) -> Result<Value> {
                 )
             })
     };
-    let heads = per_layer().unwrap_or(field("block_count") * field("attention.head_count_kv"));
+    let heads = match per_layer() {
+        Some(_) if field("attention.sliding_window") != 0 => 0,
+        Some(heads) => heads,
+        None => field("block_count") * field("attention.head_count_kv"),
+    };
     Ok(layered(field, heads))
 }
 
