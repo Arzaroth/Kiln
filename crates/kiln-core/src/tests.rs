@@ -3,6 +3,26 @@ use axum::{Router, http::Uri};
 use serde_json::json;
 use tokio::net::TcpListener;
 
+fn hybrid(element: u8) -> Vec<u8> {
+    let mut data = b"GGUF".to_vec();
+    for (field, value) in [
+        ("block_count", 4u32),
+        ("attention.key_length", 64),
+        ("attention.value_length", 32),
+        ("context_length", 65536),
+    ] {
+        data.extend(format!("hybrid.{field}\x04\0\0\0").bytes());
+        data.extend(value.to_le_bytes());
+    }
+    data.extend(b"hybrid.attention.head_count_kv\x09\0\0\0");
+    data.extend([element, 0, 0, 0]);
+    data.extend(4u64.to_le_bytes());
+    for heads in [0u32, 2, 0, 1] {
+        data.extend(heads.to_le_bytes());
+    }
+    data
+}
+
 async fn fixture(uri: Uri) -> String {
     match uri.path() {
         "/search" => r#"<a href="/library/demo"><a href="/library/demo"><a href="/library/demo-cloud">"#.into(),
@@ -21,6 +41,7 @@ async fn fixture(uri: Uri) -> String {
             "digest": format!("sha256:{}", "a".repeat(64)),
             "mediaType": "application/vnd.ollama.image.model", "size": 2147483648u64
         }]}).to_string(),
+        path if path == format!("/demo/blobs/sha256:{}", "a".repeat(64)) => String::from_utf8(hybrid(5)).unwrap(),
         _ => String::new()
     }
 }
@@ -49,6 +70,7 @@ async fn catalogs() {
     let item = catalog.remote("ollama", "demo", "4b").await.unwrap();
     assert_eq!(item["quant"], "Q4");
     assert_eq!(item["limit"], 16384);
+    assert_eq!(item["kv"], 576.);
     assert_eq!(item["size"], 2.);
     let item = catalog.remote("hf", "org/model", "x.gguf").await.unwrap();
     assert_eq!(item["model"], "hf.co/org/model:x.gguf");
@@ -134,4 +156,17 @@ fn gguf_uses_explicit_attention_widths_and_ignores_truncated_fields() {
         fit::gguf(&mut file).unwrap(),
         json!({"kv":98304.0,"limit":0})
     );
+}
+
+#[test]
+fn gguf_counts_cache_heads_per_layer() {
+    for element in [4, 5] {
+        assert_eq!(
+            fit::header(&hybrid(element)).unwrap(),
+            json!({"kv":576.0,"limit":65536})
+        );
+    }
+    let whole = hybrid(5);
+    assert_eq!(fit::header(&whole[..whole.len() - 1]).unwrap()["kv"], 0.);
+    assert!(fit::header(b"<html>").is_err());
 }
