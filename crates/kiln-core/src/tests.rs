@@ -1,5 +1,8 @@
 use crate::{catalog::Catalog, fit, reconfigure};
-use axum::{Router, http::Uri};
+use axum::{
+    Router,
+    http::{HeaderMap, Uri},
+};
 use serde_json::json;
 use tokio::net::TcpListener;
 
@@ -23,7 +26,7 @@ fn hybrid(element: u8) -> Vec<u8> {
     data
 }
 
-async fn fixture(uri: Uri) -> String {
+async fn fixture(uri: Uri, headers: HeaderMap) -> String {
     match uri.path() {
         "/search" => r#"<a href="/library/demo"><a href="/library/demo"><a href="/library/demo-cloud">"#.into(),
         "/library/demo/tags" => r#"<a href="/library/demo:4b"><a href="/library/demo:cloud">"#.into(),
@@ -41,7 +44,8 @@ async fn fixture(uri: Uri) -> String {
             "digest": format!("sha256:{}", "a".repeat(64)),
             "mediaType": "application/vnd.ollama.image.model", "size": 2147483648u64
         }]}).to_string(),
-        path if path == format!("/demo/blobs/sha256:{}", "a".repeat(64)) => String::from_utf8(hybrid(5)).unwrap(),
+        path if path == format!("/demo/blobs/sha256:{}", "a".repeat(64))
+            && headers.get("range").is_some_and(|r| r == "bytes=0-2097151") => String::from_utf8(hybrid(5)).unwrap(),
         _ => String::new()
     }
 }
@@ -180,4 +184,21 @@ fn gguf_counts_cache_heads_per_layer() {
     let whole = hybrid(5);
     assert_eq!(fit::header(&whole[..whole.len() - 1]).unwrap()["kv"], 0.);
     assert!(fit::header(b"<html>").is_err());
+}
+
+#[test]
+fn gguf_does_not_measure_per_layer_heads_with_a_sliding_window() {
+    let mut data = hybrid(5);
+    data.extend(b"hybrid.attention.sliding_window\x04\0\0\0");
+    let unused = [data.as_slice(), &0u32.to_le_bytes()].concat();
+    assert_eq!(fit::header(&unused).unwrap()["kv"], 576.);
+    data.extend(1024u32.to_le_bytes());
+    let item = fit::header(&data).unwrap();
+    assert_eq!(item, json!({"kv":0.0,"limit":65536}));
+}
+
+#[test]
+fn dimensions_survive_oversized_metadata() {
+    let item = fit::dimensions(|_| 1 << 32);
+    assert!(item["kv"].as_f64().unwrap() > 1e19);
 }
