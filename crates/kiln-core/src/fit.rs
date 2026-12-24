@@ -60,6 +60,11 @@ pub async fn capacity(kind: &str, container: Option<&str>) -> Result<Value> {
 }
 
 pub fn dimensions(field: impl Fn(&str) -> u64) -> Value {
+    let heads = field("block_count") * field("attention.head_count_kv");
+    layered(field, heads)
+}
+
+fn layered(field: impl Fn(&str) -> u64, cache_heads: u64) -> Value {
     let heads = field("attention.head_count");
     let dim = field("embedding_length").checked_div(heads).unwrap_or(0);
     let width = |key| {
@@ -68,10 +73,8 @@ pub fn dimensions(field: impl Fn(&str) -> u64) -> Value {
             n => n,
         }) as f64
     };
-    let rate = 2.
-        * field("block_count") as f64
-        * field("attention.head_count_kv") as f64
-        * (width("attention.key_length") + width("attention.value_length"));
+    let rate =
+        2. * cache_heads as f64 * (width("attention.key_length") + width("attention.value_length"));
     json!({"kv":rate,"limit":field("context_length")})
 }
 
@@ -96,7 +99,27 @@ pub fn header(data: &[u8]) -> Result<Value> {
             .and_then(|b| b.first_chunk())
             .map_or(0, |b| u32::from_le_bytes(*b) as u64)
     };
-    Ok(dimensions(field))
+    let per_layer = || {
+        [b"\x09\0\0\0\x04\0\0\0", b"\x09\0\0\0\x05\0\0\0"]
+            .iter()
+            .find_map(|kind| after("attention.head_count_kv", *kind))
+            .and_then(|b| {
+                let (count, rest) = b.split_first_chunk()?;
+                let size = usize::try_from(u64::from_le_bytes(*count))
+                    .ok()?
+                    .checked_mul(4)?;
+                Some(
+                    rest.get(..size)?
+                        .as_chunks()
+                        .0
+                        .iter()
+                        .map(|n| u32::from_le_bytes(*n) as u64)
+                        .sum(),
+                )
+            })
+    };
+    let heads = per_layer().unwrap_or(field("block_count") * field("attention.head_count_kv"));
+    Ok(layered(field, heads))
 }
 
 pub fn estimate(item: &Value, context: u64, free: Value) -> Value {

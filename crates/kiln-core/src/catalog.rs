@@ -1,5 +1,5 @@
 use crate::{
-    fit::{GIB, dimensions},
+    fit::{self, GIB, dimensions},
     runtime::local_name,
     stack,
 };
@@ -34,12 +34,16 @@ pub const PUBLIC: Catalog<'static> = Catalog {
     registry: "https://registry.ollama.ai/v2/library",
 };
 
-async fn request(url: String) -> Result<reqwest::Response> {
-    reqwest::Client::builder()
+async fn request(url: String, range: Option<usize>) -> Result<reqwest::Response> {
+    let mut request = reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
         .https_only(!cfg!(test))
         .build()?
-        .get(url)
+        .get(url);
+    if let Some(size) = range {
+        request = request.header(reqwest::header::RANGE, format!("bytes=0-{}", size - 1));
+    }
+    request
         .send()
         .await
         .and_then(|r| r.error_for_status())
@@ -47,7 +51,7 @@ async fn request(url: String) -> Result<reqwest::Response> {
 }
 
 async fn fetch(url: String) -> Result<String> {
-    let mut response = request(url).await?;
+    let mut response = request(url, None).await?;
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await? {
         ensure!(
@@ -57,6 +61,18 @@ async fn fetch(url: String) -> Result<String> {
         bytes.extend(chunk);
     }
     Ok(String::from_utf8(bytes)?)
+}
+
+async fn head(url: String) -> Result<Vec<u8>> {
+    let mut response = request(url, Some(fit::HEADER)).await?;
+    let mut bytes = Vec::new();
+    while bytes.len() < fit::HEADER
+        && let Some(chunk) = response.chunk().await?
+    {
+        bytes.extend(chunk);
+    }
+    bytes.truncate(fit::HEADER);
+    Ok(bytes)
 }
 
 async fn get(url: String) -> Result<Value> {
@@ -178,6 +194,13 @@ impl Catalog<'_> {
         result["quant"] = json!(fields.get("general.file_type"));
         Ok(result)
     }
+    async fn header(&self, base: &str, name: &str, digest: &str) -> Result<Value> {
+        ensure!(
+            Regex::new("^sha256:[0-9a-f]{64}$")?.is_match(digest),
+            "Missing digest"
+        );
+        fit::header(&head(format!("{base}/{name}/blobs/{digest}")).await?)
+    }
     pub async fn remote(&self, source: &str, name: &str, tag: &str) -> Result<Value> {
         ensure!(
             self.variants(source, name).await?.iter().any(|s| s == tag),
@@ -202,6 +225,14 @@ impl Catalog<'_> {
             .metadata(name, tag, digest, hub)
             .await
             .unwrap_or_else(|_| json!({}));
+        if item["kv"].as_f64().unwrap_or_default() == 0.
+            && let Ok(header) = self.header(&base, name, digest).await
+        {
+            item["kv"] = header["kv"].clone();
+            if item["limit"].as_u64().unwrap_or_default() == 0 {
+                item["limit"] = header["limit"].clone();
+            }
+        }
         let mut size = 0.;
         let mut files = vec![];
         for layer in layers {
