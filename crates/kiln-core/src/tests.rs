@@ -121,6 +121,17 @@ fn edits() {
             .unwrap()
             .contains("MODEL: \"Q4\" # keep")
     );
+    let first = reconfigure::select(text, "nemochonk", "Compact", 8192).unwrap();
+    assert!(first.contains("# keep\n      PRESET: \"kiln-nemochonk-compact\"\n      FAMILY:"));
+    let second = reconfigure::select(&first, "qwen", "UD-Q4.1", 8192).unwrap();
+    assert!(second.contains("PRESET: \"kiln-qwen-ud-q4-1\""));
+    assert_eq!(second.matches("PRESET").count(), 1);
+    let last = "services:\n  strata:\n    environment:\n      FAMILY: demo\n      CONTEXT: 8k\n      MODEL: old";
+    assert!(
+        reconfigure::select(last, "q", "Q4", 8192)
+            .unwrap()
+            .ends_with("MODEL: \"Q4\"\n      PRESET: \"kiln-q-q4\"\n")
+    );
     assert!(
         reconfigure::select(
             &text.replace("MODEL: old", "MODEL: &anchor old"),
