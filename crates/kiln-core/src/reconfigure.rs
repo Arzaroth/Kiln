@@ -4,6 +4,7 @@ use crate::{
     wire,
 };
 use anyhow::{Context, Result, bail, ensure};
+use regex::Regex;
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -23,11 +24,16 @@ pub fn select(text: &str, family: &str, variant: &str, context: u64) -> Result<S
             "Cannot replace a mounted Strata model"
         );
     }
+    let preset = Regex::new("[^a-z0-9_]+")?
+        .replace_all(&format!("kiln-{family}-{variant}").to_lowercase(), "-")
+        .into_owned();
     let values = [
         ("FAMILY", family.to_owned()),
         ("MODEL", variant.to_owned()),
         ("CONTEXT", context.to_string()),
+        ("PRESET", preset),
     ];
+    let named = settings.contains_key("PRESET");
     let mut parents: Vec<(usize, &str)> = vec![];
     let mut out = String::new();
     let mut count = 0;
@@ -60,6 +66,15 @@ pub fn select(text: &str, family: &str, variant: &str, context: u64) -> Result<S
                 out.push_str(&line[offset + scalar.len()..]);
                 settings.insert(key.into(), new);
                 count += 1;
+                if key == "MODEL" && !named {
+                    let (name, preset) = &values[3];
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    out.push_str(&format!("{}{name}: {}\n", &line[..indent], json!(preset)));
+                    settings.insert((*name).into(), json!(preset));
+                    count += 1;
+                }
                 continue;
             }
             parents.push((indent, key));
@@ -67,7 +82,7 @@ pub fn select(text: &str, family: &str, variant: &str, context: u64) -> Result<S
         out.push_str(line);
     }
     ensure!(
-        count == 3 && yaml(&out)? == before,
+        count == values.len() && yaml(&out)? == before,
         "Cannot safely change shared Compose settings"
     );
     Ok(out)
