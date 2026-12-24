@@ -40,10 +40,10 @@ async fn fixture(
         )
             .into_response(),
         "niko1221/strata" => body(&[
-            "0.2.28",
-            "0.2.28-cuda12",
-            "0.2.29-cuda13",
-            "0.2.30-cuda13-rc1",
+            "0.3.28",
+            "0.3.28-cuda12",
+            "0.3.29-cuda13",
+            "0.3.30-cuda13-rc1",
         ])
         .into_response(),
         "berriai/litellm" => (
@@ -106,7 +106,7 @@ async fn stable_tags_and_pagination() {
         _ = untrusted.accept() => panic!("Cross-origin pagination request"),
     };
     assert_eq!(offers["ollama"].versions, ["0.41.10", "0.41.2"]);
-    assert_eq!(offers["strata"].versions, ["0.2.29-cuda13"]);
+    assert_eq!(offers["strata"].versions, ["0.3.29-cuda13"]);
     assert_eq!(offers["open-webui"].versions, ["v0.14.0"]);
     assert_eq!(offers["litellm"].problem.as_deref(), Some("registryFailed"));
     assert!(!registry::newer("0.9.9", "1.0.0"));

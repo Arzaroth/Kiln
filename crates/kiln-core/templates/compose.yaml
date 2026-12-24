@@ -1,7 +1,7 @@
 name: kiln
 services:
   ollama:
-    image: ollama/ollama:0.40.21
+    image: ollama/ollama:0.40.25
     environment:
       OLLAMA_KEEP_ALIVE: 30s
       OLLAMA_NO_CLOUD: "1"
@@ -11,7 +11,7 @@ services:
       test: ["CMD", "ollama", "list"]
     restart: unless-stopped
   strata:
-    image: ghcr.io/niko1221/strata:0.2.27-cuda13
+    image: ghcr.io/niko1221/strata:0.2.41-cuda13
     profiles: [flash]
     environment:
       FAMILY: qwen
