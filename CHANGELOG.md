@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-25
+
 ### Added
 
 - Run Mistral 5 Nano through Strata or Ollama. New deployments use Strata 0.2.41 and Ollama 0.40.25. On an existing deployment, choose **Check images** and update the service before adding the model.
