@@ -32,9 +32,9 @@ Keep existing IDs. List records with `mise run decision index` without editing t
   Keep the 98% line coverage gate green.
   Use `mise run audit` for full history, dependency and documentation checks.
 - Use the shared `babysit-pr` skill and a topic branch for every change.
-  Open a PR on the GitHub mirror and make it ready for hosted OCR.
+  Open a PR on GitHub and make it ready for hosted OCR.
   Coordinate shared review slots. Never land a draft or push work directly
-  to master. Publish only the verified PR integration to the primary.
+  to master. Merge the verified PR on GitHub. Forgejo pulls a read-only copy.
 - Require the publisher's matching `OCR / review` report on the reviewed
   SHA. Inspect scope, exclusions and findings. Require current CI and
   `OCR / baseline` on the final head. Neither proves model review.
@@ -50,5 +50,4 @@ Keep existing IDs. List records with `mise run decision index` without editing t
   report both SHAs. A missing verdict never proves exhaustion.
   Only push to origin. Use [release](.claude/skills/release/SKILL.md) for releases.
 
-Preserve the Forgejo-first merge and tag flow. Check the GitHub mirror and
-run the native Omarchy suite on a disposable deployment before release.
+Verify the GitHub merge and tag, then run the native Omarchy suite on a disposable deployment before release.

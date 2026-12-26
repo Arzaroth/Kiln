@@ -6,7 +6,7 @@ Kiln manages existing model servers and native Omarchy recipes. See the [glossar
 
 - [x] Independent MIT plugin with its own installation path and IPC target.
 - [x] Mocked desktop and distribution checks, native shell tests and a 98% coverage gate.
-- [x] Forgejo source, GitHub mirror and tag-based packaging.
+- [x] GitHub source, Forgejo pull mirror and tag-based packaging.
 
 ## M1 - Model management
 

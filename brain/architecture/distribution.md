@@ -2,7 +2,7 @@
 
 ## Release layout
 
-Forgejo mirrors commits and tags to GitHub. For a version tag, CI runs the full test suite and builds separate Linux archives on x86_64 and aarch64. Publishing requires the tag, Cargo workspace version, manifest version and changelog heading to match. Each builder runs the CLI suite against its release binary and supplies the checksum of its own archive. The publisher verifies both archives against those checksums and includes one combined SHA256SUMS file.
+Forgejo pulls commits and tags from GitHub. For a version tag, CI runs the full test suite and builds separate Linux archives on x86_64 and aarch64. Publishing requires the tag, Cargo workspace version, manifest version and changelog heading to match. Each builder runs the CLI suite against its release binary and supplies the checksum of its own archive. The publisher verifies both archives against those checksums and includes one combined SHA256SUMS file.
 
 Each `kiln-vX.Y.Z-linux-ARCH.tar.gz` wraps its files in a directory with the same base name. It contains the executable, manifest, installers, README, licence and two builds of the same widget under `frontends/omarchy/`. New installs use `arzaroth.kiln`. The `arzaroth.local-models` build supports updaters that request the old path. Staging sets the manifest ID and QML module name before computing each UI digest. The IPC target follows the module name. Cargo embeds generic templates and the private-network helpers. Private configuration, workloads and weights stay outside the archive.
 

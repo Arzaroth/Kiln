@@ -358,4 +358,4 @@ involved reading Omarchy's Agents widget, Local Models service and native
 commands. The widget uses the shell's shared controls and delegates model
 operations for native recipes to Omarchy. Kiln ships its own UI, command adapter and tests.
 
-[MIT](LICENSE) · [Source](https://git.arzaroth.com/Arzaroth/Kiln) · [GitHub mirror](https://github.com/Arzaroth/Kiln)
+[MIT](LICENSE) · [Source](https://github.com/Arzaroth/Kiln) · [Forgejo mirror](https://git.arzaroth.com/Arzaroth/Kiln)
