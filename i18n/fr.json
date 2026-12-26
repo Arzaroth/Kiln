@@ -110,6 +110,7 @@
   "services": "Services",
   "loaded": "Chargé",
   "idle": "Au repos",
+  "downloaded": "Téléchargé",
   "healthy": "Opérationnel",
   "disk": "%1 Gio sur disque",
   "opencode": "OpenCode",

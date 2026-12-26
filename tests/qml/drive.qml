@@ -724,6 +724,77 @@ Item {
             query("status").finish({models:{}})
             break
         case 12:
+            const downloads = query("downloads")
+            const adder = find(panel, o => "prompting" in o)
+            const catalog = find(adder, o => o.objectName === "catalog")
+            const installer = find(adder, o => o.objectName === "transfer")
+            const prompt = find(adder, o => "confirmText" in o)
+            const strataStack = model => ({services: {strata: {id: "d".repeat(12), running: true, health: "healthy"}},
+                models: [{id: "strata/" + model, runtime: "strata", model: model, kind: "strata", loaded: false,
+                    context: 131072, actions: ["load"]}]})
+            const saved = ["now", "kept"].map(model => ({id: "strata/" + model, model: model, family: model, variant: "Q4",
+                size: 1, contexts: [8192, 131072, 262144]}))
+            const plan = {token: "one", model: "kept", cache: 1, need: 6, disk: 0, heuristic: false,
+                free: {disk: 20, ram: 8, gpu: 10}, verdict: "memoryLow", alias: ""}
+            const sentTo = process => JSON.parse(process.command[process.command.length - 1])
+            if (downloads.running) downloads.finish([])
+            engine.refresh()
+            query("stack").finish(strataStack("now"))
+            check(downloads.running && downloads.command.join(" ").includes("kiln catalog installed"), "look up downloads")
+            downloads.finish(saved)
+            check(panel.ids.join(" ") === "strata/now strata/kept", "list downloaded model once")
+            query("stack").running = true
+            query("stack").finish(strataStack("now"))
+            check(!downloads.running, "no repeated lookup while the panel stays open")
+            click("replace")
+            check(panel.adding && catalog.running && !prompt.opened && sentTo(catalog).context === 131072
+                && sentTo(catalog).name === "kept" && sentTo(catalog).variant === "Q4", "review with the current context")
+            catalog.finish(plan)
+            check(prompt.opened && prompt.selectedIndex === 0 && prompt.message.includes("kept · 128K")
+                && prompt.message.includes("replaceWarning"), "ask before replacing")
+            prompt.canceled()
+            check(!installer.running && adder.page === "review", "cancel keeps the review")
+            find(adder, o => o.objectName === "larger").clicked()
+            check(!adder.review && sentTo(catalog).context === 262144, "review a larger context")
+            catalog.finish(Object.assign({}, plan, {token: "two"}))
+            check(!prompt.opened && !find(adder, o => o.objectName === "larger").enabled, "largest supported context")
+            find(adder, o => o.clicked && o.visible && o.text === "replace").clicked()
+            prompt.confirmed()
+            check(installer.running && sentTo(installer).token === "two" && sentTo(installer).context === 262144
+                && !sentTo(installer).webui, "replace with the reviewed plan")
+            installer.finish("")
+            adder.back()
+            check(!panel.adding, "return to models")
+            query("stack").finish(strataStack("kept"))
+            downloads.finish(saved)
+            check(panel.ids.join(" ") === "strata/kept strata/now", "previous model stays one step away")
+            panel.selection = "strata/now"
+            panel.activateRequested(0)
+            catalog.finish(Object.assign({}, plan, {verdict: "diskLow"}))
+            check(!prompt.opened, "no prompt without disk space")
+            find(adder, o => o.objectName === "smaller").clicked()
+            catalog.finish("gone", 1)
+            check(adder.failure && !adder.review, "failed review cannot be applied")
+            adder.back()
+            check(!panel.adding, "leave a failed review")
+            panel.textKey("+")
+            check(!adder.direct && adder.contextSize === 8192, "search keeps its own context")
+            catalog.finish(["strata"])
+            adder.back()
+            engine.refresh()
+            query("stack").finish(strataStack("now"))
+            downloads.finish("offline", 1)
+            check(engine.problem.includes("Kiln") && panel.ids.length === 1, "report a failed lookup")
+            engine.refresh()
+            query("stack").finish({services: {}, models: [
+                {id:"ollama/hot", runtime:"ollama", model:"hot", kind:"ollama", loaded:true, actions:["unload"]},
+                {id:"ollama/cold", runtime:"ollama", model:"cold", kind:"ollama", loaded:false, actions:["load"]}
+            ]})
+            check(!downloads.running, "no lookup without Strata")
+            for (const kind of ["list", "status"])
+                if (query(kind).running) query(kind).finish(kind === "list" ? [] : {models:{}})
+            break
+        case 13:
             const preference = find(engine, o => String(o.path).endsWith("/kiln/harness"))
             preference.contents = "invalid"
             check(engine.harness === "opencode", "unknown preference falls back to OpenCode")

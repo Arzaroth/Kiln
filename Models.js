@@ -38,6 +38,7 @@ function parse(kind, text) {
     }
     if (kind === "services") return parseServices(data)
     if (kind === "stack") return parseStack(data)
+    if (kind === "downloads") return parseDownloads(data)
     if (kind === "images") return parseImages(data)
     if (kind === "release") return parseRelease(data)
     if (kind === "list") {
@@ -352,6 +353,29 @@ function parseStack(data) {
     return { models: models, services: services, images: parseImages(data.images), errors: errors, fallback: fallback, update: parseRelease(data.update) }
 }
 
+function parseDownloads(data) {
+    if (!Array.isArray(data) || data.length > 512) return null
+    const part = v => typeof v === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.+-]{0,99}$/.test(v)
+    return data.filter(m => object(m) && part(m.model) && part(m.family) && part(m.variant)
+        && m.id === "strata/" + m.model && Array.isArray(m.contexts) && m.contexts.length
+        && m.contexts.every(n => Number.isInteger(n) && n > 0))
+        .map(m => ({id: m.id, model: m.model, name: clean(m.label) || m.model, family: m.family,
+            variant: m.variant, size: amount(m.size), contexts: m.contexts.slice().sort((a, b) => a - b)}))
+}
+
+function withDownloads(models, downloads) {
+    const index = models.findIndex(row => row.runtime === "strata")
+    if (index < 0) return models
+    const limit = models[index].context || 0
+    const rows = downloads.filter(m => !models.some(row => row.id === m.id)).map(m => ({
+        id: m.id, external: true, runtime: "strata", name: m.name, state: "downloaded",
+        family: m.family, variant: m.variant, contexts: m.contexts,
+        context: m.contexts.filter(n => n <= limit).pop() || m.contexts[0],
+        size: m.size === null ? null : m.size * 1073741824, memory: null, actions: ["replace"]
+    }))
+    return models.slice(0, index + 1).concat(rows, models.slice(index + 1))
+}
+
 function modelMemory(stack, status, measurements, recipes = []) {
     const totals = {ram: null, vram: null, partial: !stack || !status || !!stack.errors}
     const readings = new Map()
@@ -381,7 +405,7 @@ function modelMemory(stack, status, measurements, recipes = []) {
 }
 
 function managedCommand(row, action, cli, harness) {
-    if (!row || !row.actions.includes(action)) return []
+    if (!row || !row.actions.includes(action) || action === "replace") return []
     if (row.service) {
         if (action === "images") return []
         if (action === "webui") return [cli, "webui"]

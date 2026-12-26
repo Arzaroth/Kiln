@@ -19,6 +19,8 @@ Item {
     property bool saveFailed: false
     property var stack: null
     property var images: null
+    property var downloads: []
+    property string downloadsFor: ""
     readonly property var services: stack ? Models.imageRows(stack.services, images) : []
     readonly property bool imageChecking: imageCheck.running
     property double imageAttempt: 0
@@ -41,14 +43,14 @@ Item {
     readonly property bool loading: deployment.running || listing.running || snapshot.running || (sharing && survey.running)
     readonly property bool sampling: deployment.running || snapshot.running || usage.running || listing.running
     readonly property var modelMemory: Models.modelMemory(stack, status, memory, recipes)
-    readonly property string problem: failure || (servicesPage && imageProblem) || (sharing ? survey.problem
+    readonly property string problem: failure || (servicesPage && imageProblem) || (modelsPage && downloaded.problem) || (sharing ? survey.problem
         : deployment.problem || (servicesPage || modelsPage ? "" : snapshot.problem || listing.problem || usage.problem))
     readonly property string pin: agent.text.trim() === "local" && status
         ? (selected.text.trim().includes("/") || status.models[selected.text.trim()]
             ? selected.text.trim() : status.last || "") : ""
     readonly property var rows: {
         if (servicesPage) return services
-        if (modelsPage) return stack.models
+        if (modelsPage) return Models.withDownloads(stack.models, downloads)
         return Models.inventory(recipes, status, network, memory, free, pin, sharing)
     }
 
@@ -125,7 +127,7 @@ Item {
         }
         onExited: function(code, exitStatus) {
             const data = code === 0 && !exitStatus ? Models.parse(kind, output.text) : null
-            problem = data || (kind === "stack" && code === 127) ? "" : (["stack", "release", "images"].includes(kind) ? "Kiln" : "omarchy models " + kind) + " · " + (Models.clean(errors.text, 240) || (code ? "exit " + code : "invalid JSON"))
+            problem = data || (kind === "stack" && code === 127) ? "" : (["stack", "release", "images", "downloads"].includes(kind) ? "Kiln" : "omarchy models " + kind) + " · " + (Models.clean(errors.text, 240) || (code ? "exit " + code : "invalid JSON"))
             received(data)
             if (again) {
                 again = false
@@ -170,9 +172,27 @@ Item {
         onReceived: function(value) {
             root.stack = value
             if (!imageCheck.running && value) root.images = value.images
+            root.findDownloads()
             if (root.opened && root.images && root.images.daily && root.images.due && root.services.length
                 && Date.now() - root.imageAttempt > 3600000) root.checkImages()
         }
+    }
+
+    Query {
+        id: downloaded
+        kind: "downloads"
+        command: ["timeout", "45", root.cli, "catalog", "installed", "--data", '{"runtime":"strata"}']
+        onReceived: value => root.downloads = value || []
+    }
+
+    function findDownloads() {
+        if (!opened || !stack) return
+        const service = stack.services.find(s => s.service === "strata")
+        const model = stack.models.find(m => m.runtime === "strata")
+        const key = service && model ? service.identity + "/" + model.id : ""
+        if (!key || key === downloadsFor) return
+        downloadsFor = key
+        downloaded.read()
     }
 
     Query {
@@ -229,6 +249,7 @@ Item {
     }
 
     function refresh() {
+        downloadsFor = ""
         deployment.read()
         ram.reload()
         agent.reread()

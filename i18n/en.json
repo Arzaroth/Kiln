@@ -110,6 +110,7 @@
   "services": "Services",
   "loaded": "Loaded",
   "idle": "Idle",
+  "downloaded": "Downloaded",
   "healthy": "Healthy",
   "disk": "%1 GiB on disk",
   "opencode": "OpenCode",

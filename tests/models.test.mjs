@@ -199,6 +199,30 @@ test("Strata memory controls require the matching state and CLI action", () => {
     assert.deepEqual(Array.from(models.managedCommand(idle, "remove", "/kiln")), [])
 })
 
+test("downloaded Strata models follow the configured one and only open a review", () => {
+    const stack = context => parse("stack", {services: {}, models: [
+        {id: "ollama/a", runtime: "ollama", model: "a", kind: "ollama", loaded: false},
+        {id: "strata/q", runtime: "strata", model: "q", kind: "strata", loaded: false, context}]}).models
+    const kept = {id: "strata/kept", model: "kept", family: "demo", variant: "Q4", size: 2, contexts: [262144, 8192, 32768]}
+    const downloads = parse("downloads", [kept, {...kept, id: "strata/q", model: "q"}, null, {...kept, id: "strata/other"},
+        {...kept, variant: "--x"}, {...kept, contexts: []}, {...kept, contexts: ["8k"]}])
+    assert.deepEqual(Array.from(downloads, m => m.id), ["strata/kept", "strata/q"])
+    assert.equal(parse("downloads", {}), null)
+    const rows = models.withDownloads(stack(131072), downloads)
+    assert.deepEqual(Array.from(rows, r => r.id), ["strata/q", "strata/kept", "ollama/a"])
+    const row = rows[1]
+    assert.equal(row.state, "downloaded")
+    assert.equal(row.context, 32768)
+    assert.equal(row.size, 2147483648)
+    assert.deepEqual(Array.from(row.actions), ["replace"])
+    for (const action of ["replace", "load", "remove", "launch"])
+        assert.deepEqual(Array.from(models.managedCommand(row, action, "/kiln", "pi")), [])
+    assert.equal(models.withDownloads(stack(262144), downloads)[1].context, 262144)
+    assert.equal(models.withDownloads(stack(null), downloads)[1].context, 8192)
+    const ollama = stack(8192).filter(r => r.runtime === "ollama")
+    assert.equal(models.withDownloads(ollama, downloads).length, 1)
+})
+
 test("managed Pi and native OpenCode sessions use the Omarchy agent class", () => {
     const prefix = ["omarchy-launch-terminal", "--app-id=org.omarchy.agent", "-e", "/kiln"]
     const pi = {id: "strata/q", external: true, actions: ["launch"]}

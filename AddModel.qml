@@ -28,6 +28,9 @@ Item {
     property var progress: null
     property bool canceling: false
     property bool confirming: false
+    property var contexts: []
+    property bool prompting: false
+    readonly property bool direct: contexts.length > 0
     readonly property bool local: source === "gguf" || source === "file"
     readonly property bool strata: runtime === "strata"
     readonly property bool busy: lookup.running || install.running
@@ -44,8 +47,25 @@ Item {
                 query: local ? "" : field.text.trim(), path: local ? field.text.trim() : ""}
     }
     function start() {
+        if (direct) contextSize = 8192
+        contexts = []
         reset()
         query("engines")
+    }
+    function load(row) {
+        choose("strata", "ollama")
+        name = row.family
+        variant = row.variant
+        contexts = row.contexts
+        contextSize = row.context
+        page = "review"
+        prompting = true
+        query("preview")
+    }
+    function resize(size) {
+        contextSize = size
+        review = null
+        query("preview")
     }
     function choose(engine, catalog) {
         runtime = engine
@@ -65,7 +85,7 @@ Item {
     }
     function back() {
         if (busy) return
-        if (page === "search" || page === "done") leave()
+        if (direct || page === "search" || page === "done") leave()
         else if (page === "review" && !local) {
             page = "variants"
             failure = ""
@@ -96,6 +116,8 @@ Item {
         } else if (operation === "preview") {
             review = data
             page = "review"
+            confirming = prompting && backend.opened && review.verdict !== "diskLow"
+            prompting = false
         } else {
             page = operation === "search" ? "results" : "variants"
             results = data
@@ -210,7 +232,7 @@ Item {
                 font.pixelSize: Style.font.heading
                 font.bold: true
                 horizontalAlignment: Text.AlignRight
-                text: root.t("addModel")
+                text: root.t(root.direct ? "replace" : "addModel")
             }
         }
         ColumnLayout {
@@ -332,6 +354,29 @@ Item {
             visible: root.page === "review"
             Layout.fillWidth: true
             spacing: Style.space(10)
+            RowLayout {
+                visible: root.direct
+                enabled: !root.busy
+                readonly property int step: root.contexts.indexOf(root.contextSize)
+                Label { text: root.t("contextSetting") }
+                Action {
+                    objectName: "smaller"
+                    text: "−"
+                    enabled: parent.step > 0
+                    onClicked: root.resize(root.contexts[parent.step - 1])
+                }
+                Label {
+                    Layout.fillWidth: false
+                    text: root.contextSize / 1024 + "K"
+                    font.bold: true
+                }
+                Action {
+                    objectName: "larger"
+                    text: "+"
+                    enabled: parent.step < root.contexts.length - 1
+                    onClicked: root.resize(root.contexts[parent.step + 1])
+                }
+            }
             Label {
                 color: root.review && ["diskLow", "memoryLow", "contextHigh"].includes(root.review.verdict) ? Commons.Color.urgent : root.accent
                 text: root.review ? root.t(root.review.verdict) : ""
@@ -406,7 +451,9 @@ Item {
         anchors.fill: parent
         opened: root.confirming
         selectedIndex: 0
-        message: !root.review ? "" : root.review.model + "\n" + root.t(root.strata ? "replaceWarning" : "tagWarning")
+        message: !root.review ? "" : root.review.model
+                 + (root.strata ? " · " + root.contextSize / 1024 + "K\n" + root.t("memoryNeed") + "  " + root.gib(root.review.need) : "")
+                 + "\n" + root.t(root.strata ? "replaceWarning" : "tagWarning")
                  + (root.webui ? "\n" + root.t("routeWarning") : "")
         cancelText: root.t("cancel")
         confirmText: root.t(root.strata ? "replace" : "install")
