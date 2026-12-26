@@ -356,7 +356,7 @@ Item {
         opened: !!root.confirmation
         message: root.message()
         cancelText: root.t("cancel")
-        confirmText: root.t("deploy")
+        confirmText: root.t("deployShort")
         onOpenedChanged: {
             selectedIndex = 0
             if (opened) forceActiveFocus()

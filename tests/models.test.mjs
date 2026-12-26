@@ -115,6 +115,22 @@ test("catalogs match and command output only reaches plain text", () => {
         assert.match(line, /(?:labels|strings)\.t\("[a-z]+"\)/)
 })
 
+test("confirmation labels fit the fixed dialog buttons", () => {
+    const keys = ["cancel", "upgrade"]
+    for (const file of ["AddModel.qml", "AddService.qml", "ImageUpdates.qml"]) {
+        const line = read(file).split("\n").find(text => text.includes("confirmText:"))
+        const names = line.slice(line.indexOf("root.t(")).match(/"\w+"/g)
+        assert.ok(names, file)
+        keys.push(...names.map(name => name.slice(1, -1)))
+    }
+    const confirmed = read("Engine.qml").match(/if \((\[[^\]]+\])\.includes\(action\)\) \{\s*confirmation =/)
+    keys.push(...JSON.parse(confirmed[1]))
+    for (const language of ["en", "fr"]) {
+        const catalog = JSON.parse(read(`i18n/${language}.json`))
+        for (const key of keys) assert.ok(catalog[key].length <= 13, `${language} ${key}: ${catalog[key]}`)
+    }
+})
+
 const unsupported = {
     id: "inkling-2-mini-gufo", kind: "text", name: "Inkling 2 Mini", runtime: "gufo",
     available: false, reason: "runtime gufo can't run on nvidia-rtx4080-super"

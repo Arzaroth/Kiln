@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The confirmation buttons for replacing a Strata model and deploying a service no longer overflow.
+- The model installation page no longer leaves a large empty area, and a moving bar shows activity while Strata loads the model.
+
 ## [1.10.0] - 2026-12-26
 
 ### Added

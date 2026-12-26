@@ -29,7 +29,7 @@ The context selector is a planning input for Ollama. It sets the deployment cont
 
 ## Progress and recovery
 
-Ollama reports per-layer progress. Import shows hashing and upload progress. Strata reports deployment stages while its container handles downloads and loading. Closing the panel keeps the job running in the shell. Cancel interrupts transfers. Once model creation begins, let it finish. During Compose recreation Kiln waits for the command to finish before rolling back a cancellation. Cached or completed layers can remain. Retry rebuilds the preview and asks again.
+Ollama reports per-layer progress. Import shows hashing and upload progress. Strata reports deployment stages while its container handles downloads and loading. A moving bar shows activity until a stage reports a percentage. Closing the panel keeps the job running in the shell. Cancel interrupts transfers. Once model creation begins, let it finish. During Compose recreation Kiln waits for the command to finish before rolling back a cancellation. Cached or completed layers can remain. Retry rebuilds the preview and asks again.
 
 OpenCode and Pi can use the installed model from Models after refresh. **Add to Open WebUI via LiteLLM** is optional for Compose runtimes. The preview shows the new shared alias. This step adds a dedicated route to the local backend, recreates LiteLLM and checks its model listing. Refresh WebUI after the change. Existing aliases and fallback rules stay in place. If routing fails after the model installed, the model remains available directly.
 
