@@ -759,9 +759,18 @@ Item {
             catalog.finish(Object.assign({}, plan, {token: "two"}))
             check(!prompt.opened && !find(adder, o => o.objectName === "larger").enabled, "largest supported context")
             find(adder, o => o.clicked && o.visible && o.text === "replace").clicked()
+            const reviewHeight = adder.implicitHeight
+            check(prompt.confirmText === "replaceShort", "short confirmation label")
             prompt.confirmed()
             check(installer.running && sentTo(installer).token === "two" && sentTo(installer).context === 262144
                 && !sentTo(installer).webui, "replace with the reviewed plan")
+            const track = find(adder, o => o.objectName === "track")
+            check(track.visible && track.moving && adder.implicitHeight < reviewHeight, "show activity without a percentage")
+            widget.close()
+            check(!track.moving, "no animation in a closed panel")
+            widget.toggle()
+            adder.progress = {stage: "pulling", completed: 4, total: 10}
+            check(!track.moving && track.children[0].x === 0, "show the reported percentage")
             installer.finish("")
             adder.back()
             check(!panel.adding, "return to models")
