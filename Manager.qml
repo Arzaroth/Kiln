@@ -60,6 +60,7 @@ PanelKeyCatcher {
     }
     onActivateRequested: {
         if (actions[cursor] === "images") openImages(current)
+        else if (actions[cursor] === "replace") openDownload(current)
         else if (current && actions[cursor]) backend.request(current.id, actions[cursor])
     }
     onDeleteRequested: if (current) backend.request(current.id, "remove")
@@ -103,6 +104,14 @@ PanelKeyCatcher {
         add.forceActiveFocus()
     }
 
+    function openDownload(row) {
+        if (!row || backend.pending) return
+        selection = row.id
+        adding = true
+        add.load(row)
+        add.forceActiveFocus()
+    }
+
     function reload() {
         backend.failure = ""
         backend.checked = false
@@ -113,7 +122,7 @@ PanelKeyCatcher {
         return Commons.I18n.formatNumber(value, decimals || 0)
     }
 
-    readonly property var rowIcons: ({launch: "", load: "", unload: "", remove: "󰆴"})
+    readonly property var rowIcons: ({launch: "", load: "", replace: "", unload: "", remove: "󰆴"})
     function inlineAction(action) {
         return action === "images" || !!root.rowIcons[action]
     }
@@ -445,10 +454,11 @@ PanelKeyCatcher {
                                 : modelData === "launch" ? root.labels.t("launch").arg(root.labels.t(root.backend.harness))
                                 : root.labels.t(modelData)
                             foreground: modelData === "remove" ? Commons.Color.urgent
-                                : latest || modelData === "launch" || modelData === "load" ? root.accent : root.ink
+                                : latest || ["launch", "load", "replace"].includes(modelData) ? root.accent : root.ink
                             onClicked: {
                                 root.selection = tile.row.id
                                 if (imageAction) root.openImages(tile.row)
+                                else if (modelData === "replace") root.openDownload(tile.row)
                                 else root.backend.request(tile.row.id, modelData)
                             }
                         }

@@ -73,4 +73,5 @@ class Helpers(unittest.TestCase):
         catalog.contexts_for.return_value = [4096]
         with patch.dict(sys.modules, {"strata_cli.launch.catalog": module}), redirect_stdout(io.StringIO()) as out:
             runpy.run_path(str(HELPERS / "strata.py"))
-        self.assertEqual(json.loads(out.getvalue())[0]["model"], "demo-q")
+        row = json.loads(out.getvalue())[0]
+        self.assertEqual((row["model"], row["installed"]), ("demo-q", False))

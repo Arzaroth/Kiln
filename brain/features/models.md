@@ -6,6 +6,12 @@ If there are no installed or available local text rows, the inventory falls back
 
 Setup and updates detach through Omarchy. Download progress needs a byte total. A trash icon on removable local rows opens a confirmation for that model. This also works during installation and after a failed download. Tailnet rows have no removal action. Confirming removal of the default displays an extra warning. Run opens the [selected harness](runtimes.md#clients) on a running recipe. Set default selects the local agent and persists the model using Omarchy's default selector.
 
+## Downloaded Strata models
+
+Strata serves one model at a time. The other variants on disk follow the configured one as **Downloaded** rows. Their play button opens the [replacement review](add-model.md) with the context already set to the largest supported value up to the current one. The confirmation opens once the estimate arrives, with Cancel selected. The review has buttons for the other supported contexts.
+
+`kiln catalog installed --data '{"runtime":"strata"}'` supplies these rows. The lookup loads Strata's own catalog and takes about two seconds, so the open panel runs it once and repeats it only when the service or its model changes or on a refresh. Kiln never loads such a row through the Strata API, which only knows the configured model.
+
 ## Sources
 
 [Rows and actions](../../Models.js), [command dispatch](../../Engine.qml), [panel controls](../../Manager.qml), [unit tests](../../tests/models.test.mjs)

@@ -15,10 +15,14 @@ fn cli() -> Command {
         .subcommand(
             Command::new("catalog")
                 .about("Find, preview or install a model")
-                .arg(
-                    arg!(<operation>)
-                        .value_parser(["engines", "search", "variants", "preview", "install"]),
-                )
+                .arg(arg!(<operation>).value_parser([
+                    "engines",
+                    "search",
+                    "variants",
+                    "installed",
+                    "preview",
+                    "install",
+                ]))
                 .arg(arg!(--data <JSON>).default_value("{}")),
         )
         .subcommand(

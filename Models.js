@@ -12,6 +12,10 @@ function recipeId(id) {
     return typeof id === "string" && id.length <= 128 && /^[a-z0-9]+([.-][a-z0-9]+)*$/.test(id)
 }
 
+function modelName(name) {
+    return typeof name === "string" && !name.includes("..") && /^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,199}$/.test(name)
+}
+
 function hostName(host) {
     return typeof host === "string" && host.length <= 253 && host.split(".").every(function(part) {
         return /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(part)
@@ -38,6 +42,7 @@ function parse(kind, text) {
     }
     if (kind === "services") return parseServices(data)
     if (kind === "stack") return parseStack(data)
+    if (kind === "downloads") return parseDownloads(data)
     if (kind === "images") return parseImages(data)
     if (kind === "release") return parseRelease(data)
     if (kind === "list") {
@@ -321,8 +326,7 @@ function parseStack(data) {
     }
     const seen = new Set()
     for (const m of data.models) {
-        if (!object(m) || typeof m.model !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,199}$/.test(m.model)
-            || m.model.includes("..") || typeof m.runtime !== "string" || !/^[a-z][a-z0-9-]{0,30}$/.test(m.runtime) || ["service", "omarchy"].includes(m.runtime)
+        if (!object(m) || !modelName(m.model) || typeof m.runtime !== "string" || !/^[a-z][a-z0-9-]{0,30}$/.test(m.runtime) || ["service", "omarchy"].includes(m.runtime)
             || m.id !== m.runtime + "/" + m.model || seen.has(m.id)) continue
         seen.add(m.id)
         const actions = ["launch"]
@@ -350,6 +354,29 @@ function parseStack(data) {
     const fallback = Array.isArray(data.routes) ? data.routes.filter(r => object(r) && Array.isArray(r.fallbacks)
         && r.fallbacks.length).map(r => clean(r.name, 48)).join(", ").slice(0, 160) : ""
     return { models: models, services: services, images: parseImages(data.images), errors: errors, fallback: fallback, update: parseRelease(data.update) }
+}
+
+function parseDownloads(data) {
+    if (!Array.isArray(data) || data.length > 512) return null
+    const part = v => typeof v === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,110}$/.test(v)
+    return data.filter(m => object(m) && modelName(m.model) && part(m.family) && part(m.variant)
+        && m.id === "strata/" + m.model && Array.isArray(m.contexts) && m.contexts.length
+        && m.contexts.every(n => Number.isInteger(n) && n > 0))
+        .map(m => ({id: m.id, model: m.model, name: clean(m.label) || m.model, family: m.family,
+            variant: m.variant, size: amount(m.size), contexts: m.contexts.slice().sort((a, b) => a - b)}))
+}
+
+function withDownloads(models, downloads) {
+    const index = models.findIndex(row => row.runtime === "strata")
+    if (index < 0) return models
+    const limit = models[index].context || 0
+    const rows = downloads.filter(m => !models.some(row => row.id === m.id)).map(m => ({
+        id: m.id, external: true, runtime: "strata", name: m.name, state: "downloaded",
+        family: m.family, variant: m.variant, contexts: m.contexts,
+        context: m.contexts.filter(n => n <= limit).pop() || m.contexts[0],
+        size: m.size === null ? null : m.size * 1073741824, memory: null, actions: ["replace"]
+    }))
+    return models.slice(0, index + 1).concat(rows, models.slice(index + 1))
 }
 
 function modelMemory(stack, status, measurements, recipes = []) {
@@ -381,7 +408,7 @@ function modelMemory(stack, status, measurements, recipes = []) {
 }
 
 function managedCommand(row, action, cli, harness) {
-    if (!row || !row.actions.includes(action)) return []
+    if (!row || !row.actions.includes(action) || action === "replace") return []
     if (row.service) {
         if (action === "images") return []
         if (action === "webui") return [cli, "webui"]

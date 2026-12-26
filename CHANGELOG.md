@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Models** lists every downloaded Strata model. Press play on one to review and confirm the replacement without searching for it again. It keeps the current context when the model supports it, and the review can change it.
+- `kiln catalog installed` lists the downloaded Strata variants and their supported contexts.
+
 ## [1.9.0] - 2026-12-25
 
 ### Added

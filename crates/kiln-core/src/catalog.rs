@@ -246,6 +246,16 @@ impl Catalog<'_> {
     }
 }
 
+pub fn contexts(row: &Value) -> Vec<u64> {
+    row["contexts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_u64)
+        .filter(|n| (2048..=262144).contains(n) && n.is_power_of_two())
+        .collect()
+}
+
 pub async fn strata(container: &str) -> Result<Vec<Value>> {
     let raw = stack::output(
         Command::new("docker").args([
