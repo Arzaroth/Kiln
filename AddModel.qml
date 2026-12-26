@@ -37,7 +37,8 @@ Item {
     readonly property color ink: Commons.Color.popups.text
     readonly property color accent: Commons.Color.accent
     readonly property real fraction: progress && progress.total > 0 ? Math.min(1, progress.completed / progress.total) : 0
-    implicitHeight: list.visible ? Style.space(480) : Math.max(Style.space(270), layout.implicitHeight)
+    implicitHeight: list.visible ? Style.space(480) : ["progress", "done", "failed"].includes(page) ? layout.implicitHeight
+        : Math.max(Style.space(270), layout.implicitHeight)
 
     function t(key) { return labels.t(key) }
     function gib(n) { return Number.isFinite(n) ? Commons.I18n.formatNumber(n, 1) + " GiB" : "?" }
@@ -420,11 +421,28 @@ Item {
                 + (root.fraction && install.running ? " · " + Math.floor(root.fraction * 100) + "%" : "")
         }
         Rectangle {
-            visible: root.page === "progress" && root.fraction > 0
+            id: track
+            objectName: "track"
+            property real sweep: 0
+            readonly property bool moving: root.backend.opened && visible && root.fraction === 0
+            visible: root.page === "progress"
             Layout.fillWidth: true
             implicitHeight: Style.space(5)
             color: Util.alpha(root.ink, 0.16)
-            Rectangle { width: parent.width * root.fraction; height: parent.height; color: root.accent }
+            clip: true
+            Rectangle {
+                x: root.fraction > 0 ? 0 : (parent.width + width) * track.sweep - width
+                width: parent.width * (root.fraction > 0 ? root.fraction : 0.3)
+                height: parent.height
+                color: root.accent
+            }
+            NumberAnimation on sweep {
+                running: track.moving
+                from: 0
+                to: 1
+                duration: 1600
+                loops: Animation.Infinite
+            }
         }
         Label { visible: !!root.failure; text: root.failure; color: Commons.Color.urgent; maximumLineCount: 4; elide: Text.ElideRight }
         Item { Layout.fillHeight: true; visible: !list.visible }
@@ -456,7 +474,7 @@ Item {
                  + "\n" + root.t(root.strata ? "replaceWarning" : "tagWarning")
                  + (root.webui ? "\n" + root.t("routeWarning") : "")
         cancelText: root.t("cancel")
-        confirmText: root.t(root.strata ? "replace" : "install")
+        confirmText: root.t(root.strata ? "replaceShort" : "install")
         onOpenedChanged: {
             selectedIndex = 0
             if (opened) forceActiveFocus()
