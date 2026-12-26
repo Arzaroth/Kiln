@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-26
+
 ### Fixed
 
 - The confirmation buttons for replacing a Strata model and deploying a service no longer overflow.
