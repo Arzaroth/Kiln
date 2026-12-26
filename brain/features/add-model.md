@@ -16,6 +16,8 @@ Public searches send your query to the selected provider. Selecting a variant fe
 
 Mistral 5 Nano appears as `nemochonk` in Strata 0.2.35 or later and as `mistral-5-nano` in the Ollama library. Its architecture needs Ollama 0.40.25. Update an older service through [Check images](images.md) first. Strata's Compact variant needs about 40 GiB of combined RAM and VRAM and Ollama's Q4_K_M about 55 GiB. Ollama tags built for MLX have no weights that Kiln can install.
 
+A Strata variant that is already on disk also appears under [Models](models.md#downloaded-strata-models), where one button opens its review.
+
 ## Reading the estimate
 
 The context selector is a planning input for Ollama. It sets the deployment context for Strata. The review shows the model ID, estimated working memory, cache, storage and currently available memory. Hardware fit does not guarantee architecture support, working tools, acceptable speed or successful generation.

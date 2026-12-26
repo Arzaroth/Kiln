@@ -133,7 +133,9 @@ still finish. Models without a load control can load on the first request.
   load or unload that model. Use the trash icon to remove an Ollama tag.
   Hover for the action name. With the keyboard, select the row, use Left
   or Right to highlight the icon and press Enter. Compose selects the
-  Strata model and retains its files.
+  Strata model and retains its files. Other Strata models already on disk
+  appear as **Downloaded**. Press play on one to replace the current model
+  after a confirmation.
   Disk sizes can include layers shared by multiple tags.
 - **Services** shows service versions, health, start and stop controls, the
   WebUI launcher and any aliases with configured LiteLLM fallbacks.
