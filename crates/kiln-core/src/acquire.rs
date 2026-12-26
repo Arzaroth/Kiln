@@ -160,6 +160,32 @@ impl Selection {
         Ok(result)
     }
 
+    async fn installed(&self) -> Result<Vec<Value>> {
+        let spec = self.endpoint().await?;
+        ensure!(
+            spec.kind == "strata",
+            "Only Strata lists downloaded variants"
+        );
+        let labels = runtime::profiles()?;
+        Ok(catalog::strata(spec.service.as_deref().unwrap())
+            .await?
+            .into_iter()
+            .filter(|row| row["installed"] == true)
+            .map(|row| {
+                let id = format!("{}/{}", self.runtime, row["model"].as_str().unwrap());
+                json!({
+                    "id": id,
+                    "model": row["model"],
+                    "label": labels[&id]["label"],
+                    "family": row["family"],
+                    "variant": row["variant"],
+                    "size": row["size"],
+                    "contexts": catalog::contexts(&row)
+                })
+            })
+            .collect())
+    }
+
     async fn local(&self, spec: &Endpoint) -> Result<(Value, Input)> {
         let path = self.file()?;
         ensure!(
@@ -227,14 +253,10 @@ impl Selection {
                 .into_iter()
                 .find(|r| r["family"] == self.family() && r["variant"] == self.variant)
                 .context("Strata no longer offers this variant")?;
-            let contexts = item["contexts"]
-                .as_array()
-                .context("Missing supported contexts")?;
-            if !contexts.contains(&json!(self.context)) {
+            let contexts = catalog::contexts(&item);
+            if !contexts.contains(&self.context) {
                 let choices = contexts
                     .iter()
-                    .filter_map(Value::as_u64)
-                    .filter(|n| *n <= 262144 && n.is_power_of_two())
                     .map(|n| format!("{}K", n / 1024))
                     .collect::<Vec<_>>();
                 bail!("Choose a supported Strata context: {}", choices.join(", "))
@@ -377,6 +399,7 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
     let selection: Selection = serde_json::from_str(data).context("Invalid catalog request")?;
     match operation {
         "install" => selection.install().await?,
+        "installed" => println!("{}", serde_json::to_string(&selection.installed().await?)?),
         "preview" => println!("{}", selection.plan().await?.summary),
         _ => println!(
             "{}",
