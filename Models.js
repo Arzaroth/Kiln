@@ -12,6 +12,10 @@ function recipeId(id) {
     return typeof id === "string" && id.length <= 128 && /^[a-z0-9]+([.-][a-z0-9]+)*$/.test(id)
 }
 
+function modelName(name) {
+    return typeof name === "string" && !name.includes("..") && /^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,199}$/.test(name)
+}
+
 function hostName(host) {
     return typeof host === "string" && host.length <= 253 && host.split(".").every(function(part) {
         return /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(part)
@@ -322,8 +326,7 @@ function parseStack(data) {
     }
     const seen = new Set()
     for (const m of data.models) {
-        if (!object(m) || typeof m.model !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,199}$/.test(m.model)
-            || m.model.includes("..") || typeof m.runtime !== "string" || !/^[a-z][a-z0-9-]{0,30}$/.test(m.runtime) || ["service", "omarchy"].includes(m.runtime)
+        if (!object(m) || !modelName(m.model) || typeof m.runtime !== "string" || !/^[a-z][a-z0-9-]{0,30}$/.test(m.runtime) || ["service", "omarchy"].includes(m.runtime)
             || m.id !== m.runtime + "/" + m.model || seen.has(m.id)) continue
         seen.add(m.id)
         const actions = ["launch"]
@@ -355,8 +358,8 @@ function parseStack(data) {
 
 function parseDownloads(data) {
     if (!Array.isArray(data) || data.length > 512) return null
-    const part = v => typeof v === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.+-]{0,99}$/.test(v)
-    return data.filter(m => object(m) && part(m.model) && part(m.family) && part(m.variant)
+    const part = v => typeof v === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,110}$/.test(v)
+    return data.filter(m => object(m) && modelName(m.model) && part(m.family) && part(m.variant)
         && m.id === "strata/" + m.model && Array.isArray(m.contexts) && m.contexts.length
         && m.contexts.every(n => Number.isInteger(n) && n > 0))
         .map(m => ({id: m.id, model: m.model, name: clean(m.label) || m.model, family: m.family,

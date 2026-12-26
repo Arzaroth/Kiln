@@ -208,6 +208,9 @@ test("downloaded Strata models follow the configured one and only open a review"
         {...kept, variant: "--x"}, {...kept, contexts: []}, {...kept, contexts: ["8k"]}])
     assert.deepEqual(Array.from(downloads, m => m.id), ["strata/kept", "strata/q"])
     assert.equal(parse("downloads", {}), null)
+    const named = model => parse("downloads", [{...kept, id: "strata/" + model, model}]).length
+    for (const model of ["demo:q4", "org/demo:q4", "x".repeat(200)]) assert.equal(named(model), 1, model)
+    for (const model of ["a..b", "--x", "a b", "x".repeat(201)]) assert.equal(named(model), 0, model)
     const rows = models.withDownloads(stack(131072), downloads)
     assert.deepEqual(Array.from(rows, r => r.id), ["strata/q", "strata/kept", "ollama/a"])
     const row = rows[1]
