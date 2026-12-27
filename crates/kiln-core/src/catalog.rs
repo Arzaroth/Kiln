@@ -246,13 +246,17 @@ impl Catalog<'_> {
     }
 }
 
+pub fn supported_context(n: u64) -> bool {
+    (2048..=1_048_576).contains(&n) && n.is_power_of_two()
+}
+
 pub fn contexts(row: &Value) -> Vec<u64> {
     row["contexts"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(Value::as_u64)
-        .filter(|n| (2048..=262144).contains(n) && n.is_power_of_two())
+        .filter(|n| supported_context(*n))
         .collect()
 }
 

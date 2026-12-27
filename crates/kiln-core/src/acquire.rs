@@ -240,7 +240,7 @@ impl Selection {
     async fn plan(&self) -> Result<Plan> {
         let spec = self.endpoint().await?;
         ensure!(
-            (2048..=262144).contains(&self.context) && self.context.is_power_of_two(),
+            catalog::supported_context(self.context),
             "Unsupported context length"
         );
         let dir = config()?.join("stack");

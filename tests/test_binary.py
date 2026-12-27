@@ -557,7 +557,7 @@ class Kiln(unittest.TestCase):
         (self.root / "profiles.json").write_text(json.dumps({"strata/kept-q": {"label": "Mine"}}))
         kept, = self.catalog("installed", STRATA)
         self.assertEqual([kept[k] for k in ("id", "label", "family", "variant", "contexts")],
-                         ["strata/kept-q", "Mine", "kept", "Q4", [8192, 262144]])
+                         ["strata/kept-q", "Mine", "kept", "Q4", [8192, 262144, 524288]])
         self.assertIn("Only Strata", self.catalog("installed", LOCAL, error=True))
         for change in (dict(context=123), dict(variant="x"), dict(context=2048), dict(runtime="bad")):
             self.catalog("preview", dict(STRATA, **change), error=True)
