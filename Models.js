@@ -285,6 +285,7 @@ function parseServices(data) {
         || !(data.problem === null || typeof data.problem === "string")) return null
     const settings = data.settings
     if (settings !== null && (!object(settings) || typeof settings.nvidia !== "boolean"
+        || (settings.qwen4 !== undefined && typeof settings.qwen4 !== "boolean")
         || !Number.isInteger(settings.port) || !["8k", "32k", "128k"].includes(settings.context))) return null
     const states = ["available", "healthy", "running", "starting", "unhealthy",
                     "stopped", "startRouter", "needsNvidia", "missingRouter", "undefinedService"]

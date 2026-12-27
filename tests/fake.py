@@ -184,7 +184,7 @@ elif cmd == "docker":
             services = {k: {"image": "test/" + k, "environment": {"TOKEN": "private"}}
                         for k in ids if mode != "subset" or k == "ollama"}
             if "strata" in services:
-                services["strata"]["environment"]["CONTEXT"] = re.search(r"CONTEXT: (\w+)", source)[1]
+                services["strata"]["environment"].update(re.findall(r"^      (CONTEXT|FAMILY|MODEL|PRESET): (\S+)", source, re.M))
                 port = re.search(r"127.0.0.1:(\d+):8080", source)[1]
                 services["open-webui"]["ports"] = [{"published": port}]
             if source.count("nvidia.com/gpu=all") == 2:
