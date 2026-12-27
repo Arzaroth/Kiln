@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Image updates and rollbacks now show the original and selected versions together in a compact panel. A moving bar shows when the job is running.
+
 ## [1.10.1] - 2026-12-26
 
 ### Fixed

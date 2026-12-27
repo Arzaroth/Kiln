@@ -420,29 +420,10 @@ Item {
                 : root.canceling ? "canceling" : root.progress ? root.progress.stage : "checking")
                 + (root.fraction && install.running ? " · " + Math.floor(root.fraction * 100) + "%" : "")
         }
-        Rectangle {
-            id: track
-            objectName: "track"
-            property real sweep: 0
-            readonly property bool moving: root.backend.opened && visible && root.fraction === 0
+        ProgressTrack {
+            opened: root.backend.opened
+            fraction: root.fraction
             visible: root.page === "progress"
-            Layout.fillWidth: true
-            implicitHeight: Style.space(5)
-            color: Util.alpha(root.ink, 0.16)
-            clip: true
-            Rectangle {
-                x: root.fraction > 0 ? 0 : (parent.width + width) * track.sweep - width
-                width: parent.width * (root.fraction > 0 ? root.fraction : 0.3)
-                height: parent.height
-                color: root.accent
-            }
-            NumberAnimation on sweep {
-                running: track.moving
-                from: 0
-                to: 1
-                duration: 1600
-                loops: Animation.Infinite
-            }
         }
         Label { visible: !!root.failure; text: root.failure; color: Commons.Color.urgent; maximumLineCount: 4; elide: Text.ElideRight }
         Item { Layout.fillHeight: true; visible: !list.visible }

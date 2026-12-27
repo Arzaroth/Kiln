@@ -12,7 +12,7 @@
 
 **Why** The confirmation dialog in the Omarchy shell draws every button 88 units wide and lets longer text spill out. In French the replacement label covered Cancel. The progress page kept the minimum height that the dialog needs on the review page, and a Strata replacement can load for more than a minute without a percentage, so the page looked stuck.
 
-**Where** `AddModel.qml` `AddService.qml` `i18n/en.json` `i18n/fr.json`
+**Where** `AddModel.qml` `ProgressTrack.qml` `AddService.qml` `i18n/en.json` `i18n/fr.json`
 
 **Tests** `tests/models.test.mjs` checks the length of every confirmation label in both catalogs. `tests/qml/drive.qml` covers the short label, the page height, the moving bar and the reported percentage.
 
