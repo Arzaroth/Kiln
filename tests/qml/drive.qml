@@ -581,13 +581,29 @@ Item {
             imageQuery.finish(cache)
             check(!imageView.failure, "clear stale confirmation error on retry")
             imageView.review(false)
+            const confirmHeight = imageView.implicitHeight
             decision.confirmed()
             check(imageJob.command.slice(1).join(" ") === "images update ollama 0.41.1 --token " + offer.token + " --apply",
                 "checked image command")
+            const imageTrack = find(imageView, o => o.objectName === "track")
+            check(imageTrack.moving && find(imageView, o => o.visible && o.text === "checking"),
+                "show activity before the first image event")
+            imageJob.stdout.read('{"service":"ollama","stage":"pullImage"}')
+            check(imageView.implicitHeight < confirmHeight && find(imageView, o => o.visible && o.text === "pullImage"),
+                "shrink the pull view to its contents")
+            imageClick("hideService")
+            check(!imageTrack.moving && imageJob.running, "hide pauses animation without stopping the pull")
+            offer.versions = ["0.42.0"]
+            widget.toggle()
+            finishInventory()
+            check(imageTrack.moving && imageView.tag === "0.42.0"
+                && find(imageView, o => o.visible && o.text === "0.40.21 → 0.41.1"),
+                "keep the confirmed tags when offers change during a pull")
             imageJob.stdout.read("bad")
             imageJob.stdout.read('{"service":"ollama","stage":"healthCheck"}')
             check(imageView.stage === "healthCheck" && !imageView.canUpdate, "lock controls during update")
             imageJob.finish("container failed", 1)
+            check(!imageTrack.visible && !imageTrack.moving, "stop image activity after failure")
             cache.offers = {}
             cache.rollbacks.ollama = {token:"c".repeat(64), image:"ollama/ollama:0.41.1", previous:installed.image}
             inventory.services = {}
@@ -607,6 +623,8 @@ Item {
             decision.confirmed()
             check(imageJob.command.join(" ") === engine.cli + " images rollback ollama 0.40.21 --token "
                 + cache.rollbacks.ollama.token + " --apply", "exact rollback arguments")
+            check(imageTrack.moving && find(imageView, o => o.visible && o.text === "0.41.1 → 0.40.21"),
+                "show the saved rollback target")
             imageJob.stdout.read('{"service":"ollama","stage":"healthy"}')
             imageJob.finish("rollback failed", 1)
             finishInventory()
@@ -619,6 +637,7 @@ Item {
             cache.rollbacks = {}
             finishInventory()
             check(!engine.pending && imageView.stage === "healthy", "rollback complete")
+            check(!imageTrack.visible && !imageTrack.moving, "stop image activity after success")
             find(imageView, b => b.clicked && b.tooltipText === "checkImages").clicked()
             imageQuery.finish(cache)
             check(!imageView.stage, "clear terminal progress on recheck")
@@ -702,6 +721,7 @@ Item {
                 && !batchView.canBatch, "independent progress")
             check(find(batchView, o => o.text && o.text.includes("Strata") && o.text.endsWith("pullImage")),
                 "live stage shown on correct service")
+            check(find(batchView, o => o.objectName === "track" && o.moving), "show activity for the batch")
             batchJob.finish("strata failed", 1)
             check(batchView.failure === "strata failed" && !engine.pending, "report partial failure")
             check(find(batchView, o => o.text && o.text.includes("Strata") && o.text.endsWith("failed")),
