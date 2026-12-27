@@ -4,6 +4,8 @@
     "crates/kiln-core/src/stack.rs"
   ],
   "brain/features/images.md": [
+    "ImageUpdates.qml",
+    "ProgressTrack.qml",
     "crates/kiln-core/src/services/images.rs"
   ],
   "brain/features/models.md": [
