@@ -283,7 +283,9 @@ elif cmd == "docker":
         row = dict(family="demo", variant="Q2", title="Coding", contexts=[8192], model="demo-q",
                    size=5, disk=6, weights=5, kv=1234, installed=False)
         emit([row, dict(row, family="kept", title="Kept", variant="Q4", model="kept-q", disk=0, installed=True,
-                        contexts=[1024, 8192, 204800, 262144, 524288])])
+                        contexts=[1024, 8192, 204800, 262144, 524288]),
+              dict(row, family="qwen4-35b-a3b", title="Qwen4 35B", variant="Compact",
+                   model="qwen4-35b-a3b-compact", contexts=[8192, 524288, 1048576])])
     elif "sh" in args:
         assert sys.stdin.read().startswith("FROM demo")
         if mode == "env":

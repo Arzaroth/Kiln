@@ -187,6 +187,27 @@ class Kiln(unittest.TestCase):
         self.assertEqual(source.count("nvidia.com/gpu=all"), 2)
         self.assertEqual(self.calls.read_text().count("--no-recreate"), 4)
 
+    def test_strata_first_model(self):
+        plan = self.services()
+        self.deploy(plan, "ollama", nvidia=True, qwen4=True, error=True)
+        self.deploy(plan, "strata", context="128k", qwen4=True)
+        self.assertTrue(self.services()["settings"]["qwen4"])
+        source = (self.stack / "compose.yaml").read_text()
+        self.assertIn("FAMILY: qwen4-35b-a3b", source)
+        self.assertIn("MODEL: Compact", source)
+        self.assertIn("PRESET: kiln-qwen4-35b-a3b-compact", source)
+        self.assertIn("openai/qwen4-35b-a3b-compact", (self.stack / "litellm.yaml").read_text())
+        self.deploy(self.services(), "ollama", nvidia=False)
+        self.assertTrue(self.services()["settings"]["qwen4"])
+
+    def test_strata_after_init(self):
+        self.cli("init")
+        route = self.stack / "litellm.yaml"
+        original = route.read_bytes()
+        self.deploy(self.services(), "strata", context="32k", qwen4=True)
+        self.assertEqual(route.read_bytes(), original)
+        self.assertTrue(self.services()["settings"]["qwen4"])
+
     def image_fixture(self, extra=""):
         self.cli("init")
         self.env.update(CATALOG="1", IMAGE_TEST="1")
@@ -554,6 +575,12 @@ class Kiln(unittest.TestCase):
             self.catalog(op, dict(LOCAL, source="hf", name="../", query="?"), error=True)
         self.assertEqual(self.catalog("search", dict(STRATA, query="coding")), ["demo · Coding"])
         self.assertEqual(self.catalog("variants", STRATA), ["Q2"])
+        qwen = dict(STRATA, name="qwen4-35b-a3b", variant="Compact", context=1048576)
+        self.assertEqual(self.catalog("search", dict(qwen, query="Qwen4")), ["qwen4-35b-a3b · Qwen4 35B"])
+        self.assertEqual(self.catalog("variants", qwen), ["Compact"])
+        self.assertEqual(self.catalog("preview", qwen)["model"], "qwen4-35b-a3b-compact")
+        for n in (32768, 2097152):
+            self.catalog("preview", dict(qwen, context=n), error=True)
         (self.root / "profiles.json").write_text(json.dumps({"strata/kept-q": {"label": "Mine"}}))
         kept, = self.catalog("installed", STRATA)
         self.assertEqual([kept[k] for k in ("id", "label", "family", "variant", "contexts")],
@@ -680,6 +707,61 @@ class Kiln(unittest.TestCase):
         data["token"] = plan["token"]
         self.assertIn("Model installed", self.catalog("install", data, error=True, MODE="unhealthy"))
         self.assertIn("complete", self.catalog("install", data))
+
+    def test_engine_endpoints(self):
+        self.root.mkdir(parents=True)
+        path = self.root / "endpoints.json"
+        posts = []
+        model = dict(id="qwen4", context_length=1048576, status={"value": "unloaded"})
+        rows = [model, dict(id="other", status="loaded", meta={"n_ctx": 131072}),
+                dict(id="legacy"), dict(id="adapter", parent="qwen4", status="unloaded"),
+                dict(id="alias", alias_of="qwen4"), dict(id="photo", architecture={"output_modalities": ["image"]}),
+                dict(id="missing", status={"value": "failed"}), dict(id="../bad")]
+
+        class Runtime(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def reply(self, body):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+
+            def do_GET(self):
+                self.reply({"data": rows} if self.path == "/v1/models" else {})
+
+            def do_POST(self):
+                data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                posts.append((self.path, data, self.headers.get("Authorization")))
+                self.reply(dict(model="qwen4", loaded=self.path == "/v1/load"))
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Runtime) as server:
+            Thread(target=server.serve_forever, args=(.05,), daemon=True).start()
+            try:
+                for kind in ("basalt", "basalt-ada", "basalt-ampere", "basalt-rtx40", "strata"):
+                    spec = dict(kind=kind, port=server.server_port, key_env="KILN_KEY", context=8192)
+                    path.write_text(json.dumps({"local": spec}))
+                    self.assertEqual(self.catalog("engines", {}), [])
+                    items = json.loads(self.cli("list", "--json"))["models"]
+                    self.assertEqual([i["model"] for i in items], ["qwen4", "other", "legacy", "adapter"])
+                    self.assertEqual([i["context"] for i in items[:3]], [1048576, 131072, 8192])
+                    self.assertEqual([i["actions"][2:] for i in items], [["load"], ["unload"], [], []])
+                    self.cli("load", "local/qwen4")
+                    self.assertEqual(posts.pop(), ("/v1/load", {"model": "qwen4"}, "Bearer secret"))
+                for action in ("remove", "pull", "unload"):
+                    self.cli(action, "local/qwen4", *(["--yes"] if action == "remove" else []), error=True)
+                self.catalog("preview", dict(STRATA, runtime="local"), error=True)
+                self.cli("load", "local/adapter", error=True)
+                model["status"]["value"] = "loaded"
+                self.cli("load", "local/qwen4", error=True)
+                self.assertFalse(posts)
+                self.cli("unload", "local/qwen4")
+                self.assertEqual(posts.pop(), ("/v1/unload", {"model": "qwen4"}, "Bearer secret"))
+                self.assertIn("confirm", self.cli("unload", "local/other", error=True))
+                for client in ("opencode", "pi"):
+                    self.cli(client, "local/qwen4", MODE="key")
+            finally:
+                server.shutdown()
 
     def test_loopback(self):
         seen = []

@@ -303,6 +303,10 @@ Item {
             lookup.finish(["ollama", "strata"])
             press("ollama  ›")
             check(add.strata, "runtime picker")
+            add.contextSize = 524288
+            press("+")
+            check(add.contextSize === 1048576, "Qwen4 context")
+            add.contextSize = 8192
             press("strata  ›")
             press("Hugging Face")
             press("+")
@@ -418,8 +422,10 @@ Item {
             modal.canceled()
             check(!deploy.running && !modal.opened, "decline deployment")
             setup.select(1)
+            click("Qwen4 35B")
             click("32k")
             setup.review()
+            check(modal.message.includes("Qwen4 35B") && JSON.parse(setup.confirmation).qwen4, "review Qwen4 Compact")
             check(modal.message.includes("32k") && modal.message.includes("strataDownload"), "Strata download warning")
             modal.canceled()
             setup.select(3)

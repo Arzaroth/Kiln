@@ -206,6 +206,10 @@ test("Strata memory controls require the matching state and CLI action", () => {
     const model = {id: "strata/q", runtime: "strata", model: "q", kind: "strata", loaded: false}
     const row = extra => parse("stack", {models: [{...model, ...extra}], services: {}}).models[0]
     const actions = ["load", "unload", "remove"]
+    for (const kind of ["basalt", "basalt-rtx40", "basalt-ada", "basalt-ampere", "strata", "openai"]) {
+        const local = row({id: "local/q", runtime: "local", kind, actions})
+        assert.deepEqual(Array.from(local.actions), kind === "openai" ? ["launch"] : ["launch", "load"])
+    }
     const idle = row({actions})
     assert.deepEqual(Array.from(idle.actions), ["launch", "load"])
     assert.deepEqual(Array.from(row({actions, loaded: true}).actions), ["launch", "unload"])
