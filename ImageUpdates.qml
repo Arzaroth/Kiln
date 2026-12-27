@@ -19,6 +19,7 @@ Item {
     property string selectedTag: ""
     readonly property int index: Math.max(0, versions.indexOf(selectedTag))
     property string stage: ""
+    property string versionChange: ""
     property string failure: ""
     readonly property var row: backend.services.find(s => s.service === service) || null
     readonly property var offer: row && row.imageOffer
@@ -32,7 +33,8 @@ Item {
     readonly property bool canBatch: backend.opened && !busy && !backend.imageProblem && updates.length > 0
     property var batch: []
     property var stages: ({})
-    implicitHeight: Math.max(Style.space(batch.length && confirmation ? 480 : 340), layout.implicitHeight)
+    implicitHeight: confirmation ? Math.max(Style.space(batch.length ? 480 : 340), layout.implicitHeight)
+        : layout.implicitHeight
 
     function t(key) { return labels.t(key) }
     function start(name) {
@@ -81,6 +83,7 @@ Item {
         backend.pending = "image"
         backend.failure = ""
         backend.target = plan.batch ? t("updateAll") : row.name
+        versionChange = plan.batch ? "" : row.image.split(":").pop() + " → " + plan.tag
         stage = ""
         failure = ""
         job.command = plan.batch
@@ -162,7 +165,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
             }
             Action {
-                visible: !root.batch.length
+                visible: !root.batch.length && !job.running
                 iconText: "󰑐"
                 iconSpinning: root.backend.imageChecking
                 enabled: !root.busy
@@ -186,8 +189,8 @@ Item {
             }
         }
         Label {
-            visible: !!root.row
-            text: root.row ? root.row.image : ""
+            visible: !!text
+            text: job.running ? root.versionChange : root.row ? root.row.image : ""
         }
         Label {
             visible: !!text
@@ -197,12 +200,17 @@ Item {
                 if (root.backend.imageChecking) return root.t("checkingImages")
                 if (root.stage) return root.t(root.stage)
                 if (root.batch.length) return ""
+                if (job.running) return root.t("checking")
                 if (!root.row) return root.t("imageChanged")
                 if (!root.offer) return root.t("checkAgain")
                 if (root.offer.problem) return root.t(root.offer.problem === "registryFailed" ? "registryFailed" : "unsupportedImage")
                 if (!root.tag) return root.t("imageCurrent")
                 return root.row.state === "stopped" ? root.t("startFirst") : root.t("selectVersion")
             }
+        }
+        ProgressTrack {
+            opened: root.backend.opened
+            visible: job.running
         }
         ListView {
             id: list
