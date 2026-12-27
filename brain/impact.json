@@ -1,7 +1,12 @@
 {
   "brain/architecture/deployment.md": [
+    "AddService.qml",
     "crates/kiln-core/src/services.rs",
     "crates/kiln-core/src/stack.rs"
+  ],
+  "brain/features/add-model.md": [
+    "AddModel.qml",
+    "crates/kiln-core/src/acquire.rs"
   ],
   "brain/features/images.md": [
     "ImageUpdates.qml",

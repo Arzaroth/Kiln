@@ -12,6 +12,10 @@ Open Kiln and choose **+ Add model** or press **+**. The runtime button cycles t
 
 Public searches send your query to the selected provider. Selecting a variant fetches public metadata and sometimes the start of the weight file, which the provider can serve from its storage host. Local imports and browsing Strata use no public catalog requests from Kiln. Install requires a separate confirmation with Cancel selected first. A tag can replace an existing model of the same name.
 
+### Qwen4 35B
+
+Select **Qwen4 35B** when [adding Strata](../architecture/deployment.md#service-catalog) to start with Compact. For a running Compose service search for `qwen4` and choose a variant offered by the container. The picker goes up to 1,048,576 tokens. Strata must list the selected context for that exact build. Reduce it if the estimated cache leaves too little room for weights. With Ollama the context only changes the estimate.
+
 ### Mistral 5
 
 Mistral 5 Nano appears as `nemochonk` in Strata 0.2.35 or later and as `mistral-5-nano` in the Ollama library. Its architecture needs Ollama 0.40.25. Update an older service through [Check images](images.md) first. Strata's Compact variant needs about 40 GiB of combined RAM and VRAM and Ollama's Q4_K_M about 55 GiB. Ollama tags built for MLX have no weights that Kiln can install.

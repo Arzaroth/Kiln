@@ -62,9 +62,15 @@ OpenCode runs standalone with a temporary [custom provider](https://opencode.ai/
 
 The adopted Compose stack uses its LiteLLM container as the Python execution environment on the private network. The helper connects directly to Ollama or Strata using the internal service names. Requests bypass the alias router. Keep LiteLLM running for that network access. Strata credentials must be available as STRATA_API_KEY there. Open WebUI continues to use its configured router.
 
-The [Rust HTTP transport](../../crates/kiln-core/src/wire.rs) connects to loopback directly with redirects and proxies disabled. Loopback sources use endpoints.json as shown in the [README](../../README.md#connect-runtimes). Supported kinds are ollama, lmstudio, llama.cpp and openai. An optional key_env names an environment variable. Use a port serving /v1/models and /v1/chat/completions for compatible servers. Only Ollama uses the additional management API. The operator owns endpoint trust and any upstream routing. Conventional remote Ollama tags are filtered.
+The [Rust HTTP transport](../../crates/kiln-core/src/wire.rs) connects to loopback directly with redirects and proxies disabled. Loopback sources use endpoints.json as shown in the [README](../../README.md#connect-runtimes). Supported kinds include ollama, lmstudio, llama.cpp, openai and the engines below. An optional key_env names an environment variable. Use a port serving /v1/models and /v1/chat/completions for compatible servers. Only Ollama offers tag management. The operator owns endpoint trust and any upstream routing. Conventional remote Ollama tags are filtered.
 
 For native recipes use `kiln opencode omarchy/RECIPE` or `kiln pi omarchy/RECIPE`. Omarchy supplies the provider overlay and retains ownership of setup and pairing.
+
+## Standalone Strata and Basalt
+
+Use the API port of a server bound to loopback. Keep the Compose name `strata` reserved and choose a separate name such as `standalone` for kind `strata`. For upstream [Basalt](https://github.com/jesdga95/basalt/blob/main/docs/configuration/models.md) use kind `basalt`. [Basalt-RTX40](https://github.com/FahadAlAlawi/Basalt-RTX40) and [Basalt-Ada](https://github.com/KurrynDev13/Basalt-Ada) use `basalt-rtx40` and `basalt-ada`. These forks target Ada GPUs. [Basalt-Ampere](https://github.com/dunkman/Basalt-Ampere) uses `basalt-ampere`. Kiln leaves the server executable, GPU settings, model packs and speculative decoding to the operator.
+
+Kiln reads `/v1/models` on demand. A positive reported context takes priority over endpoint and profile defaults. Starting, loading and failed entries, [Strata aliases](https://github.com/Niko1221/Strata/blob/main/docs/DETAILS.md) and image-only outputs are omitted. Rows with unknown residency or a parent model can launch a client without changing residency explicitly. For other rows, `kiln load ada/qwen4` or `kiln unload ada/qwen4` checks the current action and sends the exact ID to the matching control endpoint. The response must confirm the ID and state. Loading a model can displace another according to the server's own policy. Compose switching, gaming mode, image checks and model installation do not manage these servers.
 
 ## Sources
 

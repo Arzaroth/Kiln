@@ -129,7 +129,7 @@ still finish. Models without a load control can load on the first request.
 
 - **Models** shows installed Ollama models, the Strata model and configured
   loopback endpoints. OpenCode and Pi use Omarchy's agent window class.
-  Use the play or eject icon at the right of an Ollama or Strata row to
+  Use the play or eject icon at the right of an Ollama, Basalt or Strata row to
   load or unload that model. Use the trash icon to remove an Ollama tag.
   Hover for the action name. With the keyboard, select the row, use Left
   or Right to highlight the icon and press Enter. Compose selects the
@@ -154,6 +154,9 @@ The estimate uses the selected weights, context cache and available hardware.
 An asterisk marks a rough cache estimate. No extra package is required.
 The Strata picker uses its own supported model list. Replacing a Strata model
 recreates that service. Adding a shared WebUI route also restarts LiteLLM.
+For a new Strata service, select **Qwen4 35B** in **+ Add service** to
+start with Compact. For a running service, search for `qwen4` in
+**+ Add model** to see available variants and review a replacement.
 See [Add a model](brain/features/add-model.md) for calculation details, limits,
 cancel and retry behavior, deployment recovery and CLI examples.
 
@@ -224,11 +227,18 @@ without Compose by creating `~/.config/kiln/endpoints.json`.
 {
   "studio": {"kind": "lmstudio", "port": 1234},
   "cpp": {"kind": "llama.cpp", "port": 8081, "context": 8192},
-  "local": {"kind": "ollama", "port": 11434}
+  "local": {"kind": "ollama", "port": 11434},
+  "ada": {"kind": "basalt-rtx40", "port": 8090, "key_env": "BASALT_API_KEY"},
+  "standalone": {"kind": "strata", "port": 8091, "key_env": "STRATA_API_KEY"}
 }
 ```
 
-Use only trusted endpoints. A local port can itself proxy remote models.
+Keep only entries for servers you run. Use the API port and a unique
+runtime name. Kiln reserves `strata` for Compose. For Basalt use
+`basalt`, `basalt-rtx40`, `basalt-ada` or `basalt-ampere` as the kind. Start the server
+and configure its packs separately. Use `kiln list` for the exact ID,
+then run, for example, `kiln opencode ada/qwen4` if the server advertises
+`qwen4`. Use only trusted endpoints. A local port can itself proxy remote models.
 The [runtime guide](brain/features/runtimes.md) covers custom models,
 GPU sharing, clients and limitations.
 
