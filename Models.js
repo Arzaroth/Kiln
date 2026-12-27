@@ -333,7 +333,7 @@ function parseStack(data) {
         const supported = Array.isArray(m.actions) ? m.actions : []
         const memoryAction = m.loaded ? "unload" : "load"
         if (typeof m.loaded === "boolean" && supported.includes(memoryAction)
-            && (m.kind === "ollama" || (m.kind === "strata" && m.runtime === "strata")))
+            && ["ollama", "strata", "basalt", "basalt-rtx40", "basalt-ada", "basalt-ampere"].includes(m.kind))
             actions.push(memoryAction)
         if (m.kind === "ollama" && supported.includes("remove")) actions.push("remove")
         models.push({
