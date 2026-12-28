@@ -32,6 +32,7 @@ mod reconfigure;
 pub mod runtime;
 pub mod services;
 pub mod stack;
+pub mod studio;
 pub mod wire;
 
 #[cfg(test)]

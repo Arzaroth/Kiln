@@ -1,0 +1,472 @@
+use crate::{
+    config, private_dir,
+    runtime::{self, Endpoint},
+    stack::{self, output},
+    wire,
+};
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    fs,
+    os::unix::fs::DirBuilderExt,
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
+use tokio::process::Command;
+
+mod bench;
+mod front;
+
+type Asset = (String, u64, String);
+static ASSETS: LazyLock<BTreeMap<String, Asset>> =
+    LazyLock::new(|| serde_json::from_str(include_str!("studio/assets.json")).unwrap());
+const NAME: &str = "kiln-basalt";
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(default, deny_unknown_fields)]
+struct Request {
+    action: String,
+    engine: String,
+    model: String,
+    client: String,
+    port: u16,
+    context: u64,
+    kv: String,
+    reserve: u32,
+    ram: u32,
+    profile: String,
+    token: String,
+}
+fn root() -> Result<PathBuf> {
+    Ok(config()?.join("studio"))
+}
+fn read(name: &str) -> Result<Value> {
+    let file = root()?.join(name);
+    Ok(if file.exists() {
+        serde_json::from_slice(&fs::read(file)?)?
+    } else {
+        Value::Null
+    })
+}
+fn save(name: &str, data: &Value) -> Result<()> {
+    stack::write(&root()?.join(name), serde_json::to_vec(data)?)
+}
+pub(crate) fn key() -> Result<String> {
+    Ok(fs::read_to_string(root()?.join("key"))?)
+}
+fn endpoint(engine: &str, port: u16) -> Endpoint {
+    Endpoint {
+        kind: engine.trim_end_matches("-sm80").into(),
+        port,
+        key_env: None,
+        managed: true,
+        context: None,
+        service: None,
+        container: None,
+    }
+}
+pub(crate) fn managed() -> Result<Option<Endpoint>> {
+    let state = read("active")?;
+    if state.is_null() {
+        return Ok(None);
+    }
+    let r: Request = serde_json::from_value(state["request"].clone())?;
+    Ok(Some(endpoint(&r.engine, r.port)))
+}
+
+fn asset(name: &str, engine: bool) -> Result<&'static Asset> {
+    ASSETS
+        .get(name)
+        .filter(|_| name.starts_with("basalt") == engine)
+        .context("Unknown engine or pack")
+}
+fn location(name: &str, engine: bool) -> Result<PathBuf> {
+    let hash = &asset(name, engine)?.2;
+    Ok(root()?.join(if engine {
+        format!("{name}-{}", &hash[..12])
+    } else {
+        format!("{name}.basalt")
+    }))
+}
+
+async fn gpu() -> Value {
+    let raw = output(
+        Command::new("nvidia-smi").args([
+            "--query-gpu=name,compute_cap,uuid,memory.total,memory.free",
+            "--format=csv,noheader,nounits",
+            "-i",
+            "0",
+        ]),
+        &[],
+        5,
+    )
+    .await
+    .unwrap_or_default();
+    let v: Vec<_> = raw.trim().split(',').map(str::trim).collect();
+    if let [name, cap, id, total, free] = v.as_slice() {
+        let engines: &[&str] = match *cap {
+            "12.0" => &["basalt"],
+            "8.9" => &["basalt-rtx40", "basalt-ada"],
+            "8.0" => &["basalt-ampere-sm80"],
+            "8.6" => &["basalt-ampere"],
+            _ => &[],
+        };
+        return json!({"name":name,"id":id,"engines":engines,"total":total.parse::<u32>().ok(),"free":free.parse::<u32>().ok()});
+    }
+    json!({"engines":[]})
+}
+
+async fn status() -> Result<Value> {
+    let card = gpu().await;
+    let mut packs = vec![];
+    let mut installed = vec![];
+    for (name, (_, size, _)) in ASSETS.iter() {
+        let engine = name.starts_with("basalt");
+        let path = location(name, engine)?;
+        if engine {
+            if path.join("ready").is_file() && path.join("bin/basalt").is_file() {
+                installed.push(name)
+            }
+        } else {
+            packs.push(json!({"name":name,"size":size,"installed":path.metadata().is_ok_and(|m| m.len()==*size)}))
+        }
+    }
+    packs.sort_by_key(|item| item["size"].as_u64());
+    let mut links = read("frontends")?;
+    if let Some(items) = links.as_object_mut() {
+        for item in items.values_mut() {
+            *item = json!({"port":item["port"],"model":item["model"]});
+        }
+    }
+    let history = read("history")?;
+    Ok(
+        json!({"gpu":card,"packs":packs,"installed":installed,"active":read("active")?["request"],
+        "profiles":read("profiles")?,"history":history,"frontends":links}),
+    )
+}
+
+async fn fetch(name: &str, engine: bool) -> Result<()> {
+    let (url, size, hash) = asset(name, engine)?;
+    let dest = location(name, engine)?;
+    if dest.exists() {
+        return Ok(());
+    }
+    let work = tempfile::tempdir_in(root()?)?;
+    let file = work.path().join("download");
+    wire::progress("download", 0, *size);
+    output(
+        Command::new("curl")
+            .args([
+                "-q",
+                "--fail",
+                "--silent",
+                "--location",
+                "--proto",
+                "=https",
+                "--retry",
+                "2",
+                "--output",
+            ])
+            .arg(&file)
+            .arg(url),
+        &[],
+        43200,
+    )
+    .await?;
+    ensure!(file.metadata()?.len() == *size, "Incomplete download");
+    let digest = output(Command::new("sha256sum").arg(&file), &[], 1800).await?;
+    ensure!(
+        digest.split_whitespace().next() == Some(hash),
+        "Download checksum mismatch"
+    );
+    wire::progress("download", *size, *size);
+    if engine {
+        let unpack = work.path().join("unpack");
+        fs::create_dir(&unpack)?;
+        output(
+            Command::new("tar")
+                .args(["--no-same-owner", "-xzf"])
+                .arg(file)
+                .arg("-C")
+                .arg(&unpack),
+            &[],
+            180,
+        )
+        .await?;
+        let source = std::iter::once(unpack.clone())
+            .chain(fs::read_dir(&unpack)?.flatten().map(|e| e.path()))
+            .find(|p| p.join("bin/basalt").is_file() && p.join("pyproject.toml").is_file())
+            .context("Unsupported release layout")?;
+        fs::rename(source, &dest)?;
+    } else {
+        fs::rename(file, dest)?;
+    }
+    Ok(())
+}
+
+async fn install(r: &Request) -> Result<()> {
+    fetch(&r.engine, true).await?;
+    let dir = location(&r.engine, true)?;
+    wire::progress("verify", 0, 0);
+    output(
+        Command::new("uv")
+            .current_dir(&dir)
+            .env_remove("UV_PROJECT_ENVIRONMENT")
+            .args(["sync", "--frozen"]),
+        &[],
+        1800,
+    )
+    .await
+    .context("Check uv and Python dependencies")?;
+    output(
+        Command::new("./bin/basalt").current_dir(&dir).arg("doctor"),
+        &[],
+        120,
+    )
+    .await
+    .context("Basalt doctor failed. Check CUDA 13, cuBLAS and the NVIDIA driver")?;
+    stack::write(&dir.join("ready"), "ok")?;
+    fetch(&r.model, false).await
+}
+
+fn unit(active: &Value) -> Result<String> {
+    let id = active["id"]
+        .as_str()
+        .filter(|s| s.len() == 32 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+        .context("Missing unit identity")?;
+    Ok(format!("kiln-basalt-{id}.service"))
+}
+async fn stop_unit(name: &str) -> Result<()> {
+    let state = output(
+        Command::new("systemctl").args(["--user", "show", "--property=LoadState", "--value", name]),
+        &[],
+        10,
+    )
+    .await?;
+    if state.trim() != "not-found" {
+        output(
+            Command::new("systemctl").args(["--user", "stop", name]),
+            &[],
+            180,
+        )
+        .await?;
+    }
+    Ok(())
+}
+async fn stop() -> Result<()> {
+    stop_unit(&unit(&read("active")?)?).await?;
+    fs::remove_file(root()?.join("active"))?;
+    Ok(())
+}
+
+fn arguments(r: &Request) -> Result<Vec<String>> {
+    Ok(vec![
+        "serve".into(),
+        location(&r.model, false)?.to_string_lossy().into_owned(),
+        "--host".into(),
+        "127.0.0.1".into(),
+        "--port".into(),
+        r.port.to_string(),
+        "--gpu".into(),
+        "0".into(),
+        "--alias".into(),
+        r.model.clone(),
+        "--kv".into(),
+        r.kv.clone(),
+        "--max-context".into(),
+        r.context.to_string(),
+        "--vram-reserve-mib".into(),
+        r.reserve.to_string(),
+        "--ram-reserve-mib".into(),
+        r.ram.to_string(),
+        "--expert-cache".into(),
+        "auto".into(),
+        "--api-key-file".into(),
+        root()?.join("key").to_string_lossy().into_owned(),
+    ])
+}
+
+async fn start(r: &Request) -> Result<()> {
+    let dir = location(&r.engine, true)?;
+    let active = json!({"id":&stack::secret()?[..32],"request":r});
+    let name = unit(&active)?;
+    stack::write(&root()?.join("key"), stack::secret()?)?;
+    save("active", &active)?;
+    let result = output(
+        Command::new("systemd-run")
+            .args([
+                "--user",
+                "--collect",
+                "--service-type=exec",
+                "--unit",
+                &name,
+                "--property=StandardOutput=null",
+                "--property=StandardError=null",
+                "--working-directory",
+            ])
+            .arg(&dir)
+            .arg(dir.join("bin/basalt"))
+            .args(arguments(r)?),
+        &[],
+        30,
+    )
+    .await;
+    if let Err(e) = result {
+        fs::remove_file(root()?.join("active"))?;
+        return Err(e);
+    }
+    Ok(())
+}
+
+impl Request {
+    fn validate(&self) -> Result<()> {
+        let limit = if self.model.starts_with("Qwen4") {
+            1048576
+        } else {
+            262144
+        };
+        ensure!(
+            self.context.is_power_of_two()
+                && (8192..=limit).contains(&self.context)
+                && matches!(self.kv.as_str(), "int8" | "fp16" | "k8v4")
+                && (512..=8192).contains(&self.reserve)
+                && (2048..=32768).contains(&self.ram)
+                && self.port >= 1024
+                && matches!(
+                    self.profile.as_str(),
+                    "speed" | "balanced" | "quality" | "long" | "custom"
+                ),
+            "Invalid tuning profile"
+        );
+        Ok(())
+    }
+
+    async fn plan(&self) -> Result<Value> {
+        let active = read("active")?;
+        if self.action == "stop" {
+            unit(&active)?;
+            ensure!(
+                !read("frontends")?
+                    .as_object()
+                    .is_some_and(|links| links.values().any(|link| link["active"] == active["id"])),
+                "Disconnect the Basalt frontend first"
+            );
+            return Ok(active);
+        }
+        if self.action == "benchmark" {
+            let (endpoint, _) = runtime::target(&self.model, "opencode").await?;
+            return Ok(json!({"endpoint":endpoint,"active":active,"gpu":gpu().await["id"]}));
+        }
+        if !matches!(self.action.as_str(), "install" | "start" | "optimize") {
+            return front::plan(self).await;
+        }
+        let card = gpu().await;
+        ensure!(
+            cfg!(target_arch = "x86_64")
+                && card["engines"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|e| e == &self.engine),
+            "Choose a compatible NVIDIA engine"
+        );
+        let dir = location(&self.engine, true)?;
+        let pack = location(&self.model, false)?;
+        let ready = dir.join("ready").is_file() && dir.join("bin/basalt").is_file();
+        let size = asset(&self.model, false)?.1;
+        let present = pack.metadata().is_ok_and(|m| m.len() == size);
+        let download = if dir.exists() {
+            0
+        } else {
+            asset(&self.engine, true)?.1
+        } + if present { 0 } else { size };
+        ensure!(!pack.exists() || present, "Pack size changed");
+        ensure!(active.is_null(), "Stop the managed engine first");
+        if self.action == "install" {
+            let home = config()?.parent().unwrap().parent().unwrap().to_owned();
+            let free = output(
+                Command::new("df")
+                    .arg("-Pk")
+                    .arg(if root()?.exists() { root()? } else { home }),
+                &[],
+                10,
+            )
+            .await?;
+            let kib: u64 = free
+                .lines()
+                .last()
+                .and_then(|line| line.split_whitespace().nth(3))
+                .context("Check free disk space")?
+                .parse()?;
+            ensure!(
+                kib >= download.div_ceil(1024) + 2 * 1024 * 1024,
+                "Not enough disk space. Allow at least 2 GiB beyond the download."
+            );
+        } else {
+            self.validate()?;
+            ensure!(ready && present, "Install this engine and pack first");
+            ensure!(
+                !runtime::endpoints(&Default::default())?.contains_key(NAME),
+                "Reserved endpoint name in use"
+            );
+            std::net::TcpListener::bind(("127.0.0.1", self.port)).context("Engine port in use")?;
+        }
+        Ok(
+            json!({"gpu":card["id"],"ready":ready,"download":download,"build":asset(&self.engine,true)?.0,"digest":asset(&self.model,false)?.2}),
+        )
+    }
+}
+
+pub async fn run(operation: &str, data: &str) -> Result<()> {
+    if operation == "status" {
+        println!("{}", status().await?);
+        return Ok(());
+    }
+    if operation == "relay" {
+        return front::relay(data).await;
+    }
+    let mut r: Request = serde_json::from_str(data)?;
+    let token = std::mem::take(&mut r.token);
+    let _lock = if operation == "apply" {
+        Some(stack::install_lock()?)
+    } else {
+        None
+    };
+    let plan = r.plan().await?;
+    let expected = format!("{:x}", Sha256::digest(serde_json::to_vec(&(&r, &plan))?));
+    if operation == "preview" {
+        println!(
+            "{}",
+            json!({"token":expected,"download":plan["download"],"build":plan["build"]})
+        );
+        return Ok(());
+    }
+    ensure!(token == expected, "Selection changed. Review again.");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(private_dir()?.join("studio"))?;
+    match r.action.as_str() {
+        "install" => install(&r).await?,
+        "stop" => stop().await?,
+        "start" | "optimize" => {
+            if r.action == "optimize" {
+                r = bench::optimize(&r).await?;
+            }
+            let mut profiles = read("profiles")?;
+            profiles[format!("{}/{}/{}", plan["gpu"].as_str().unwrap(), r.engine, r.model)] =
+                json!(r);
+            save("profiles", &profiles)?;
+            if r.action == "start" {
+                start(&r).await?
+            }
+        }
+        "benchmark" => bench::run(&r, &plan).await?,
+        _ => front::apply(&r, &plan).await?,
+    }
+    println!("{}", json!({"stage":"done"}));
+    Ok(())
+}

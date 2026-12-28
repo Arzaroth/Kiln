@@ -54,6 +54,12 @@ fn cli() -> Command {
                 )
                 .arg(arg!(--apply)),
         )
+        .subcommand(
+            Command::new("studio")
+                .about("Choose a local engine, tune a profile or connect a frontend")
+                .arg(arg!(<operation>).value_parser(["status", "preview", "apply", "relay"]))
+                .arg(arg!(--data <JSON>).default_value("{}")),
+        )
         .subcommand(Command::new("init").about("Prepare private Compose files"))
         .subcommand(
             Command::new("adopt")
@@ -113,6 +119,7 @@ async fn execute(action: &str, args: &ArgMatches) -> Result<i32> {
     };
     let get = |key: &str| optional(key).unwrap();
     match action {
+        "studio" => kiln_core::studio::run(get("operation"), get("data")).await?,
         "catalog" => kiln_core::acquire::run(get("operation"), get("data")).await?,
         "images" => {
             let name = optional("service").unwrap_or_default();
