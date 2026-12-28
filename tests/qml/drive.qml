@@ -854,8 +854,125 @@ Item {
             hot.clicked()
             check(!job.running && !widget.opened && Util.launch.slice(-2).join(" ") === "pi ollama/hot",
                 "resident model opens immediately with the saved harness")
+            widget.toggle()
+            panel.textKey("l")
+            check(panel.studioOpen && panel.blocked, "launcher in panel")
+            break
+        case 14: {
+            const studio = find(panel, o => "modelId" in o && "tuning" in o)
+            const studioJob = find(studio, o => "generation" in o)
+            const pack = "Qwen4-35B-A3B-NVFP4"
+            const data = {gpu:{name:"RTX 4080",id:"gpu",total:16000,free:4000,engines:["basalt-rtx40","basalt-ada"]},
+                packs:[{name:pack,size:34384266513,installed:false}],installed:[],history:[]}
+            const local = {runtime:"local",id:"local/demo",kind:"strata",model:"demo",loaded:true,console:9000,context:8192}
+            function finish(value, code = 0) {
+                studioJob.stdout.read(JSON.stringify(value))
+                studioJob.finish("", code)
+            }
+            function choose(key) {
+                const index = studio.page ? studio.choices.findIndex(o => o.id === key) : studio.actions.indexOf(key)
+                check(index >= 0, "missing launcher choice " + key + " in " + studio.page)
+                studio.activate(index)
+            }
+            function review(key, accept = false) {
+                choose(key)
+                check(studioJob.running && studioJob.mode === "preview", "preview " + key)
+                finish({token:"preview",download:42,build:"test/archive"})
+                check(studio.summary().length && studio.choices[0].id === "cancel", "review target and cancel first")
+                choose(accept ? "apply" : "cancel")
+            }
+            query("stack").finish({services:{},models:[local]})
+            finish(data)
+            check(studio.row.console === 9000 && studio.client === "pi", "explicit client and console port")
+            studio.moveRequested(0,1)
+            studio.tabRequested(-1)
+            studio.activateRequested(0)
+            choose("+basalt-rtx40")
+            choose("model")
+            choose(pack)
+            choose("tune")
+            for (const setting of ["speed","quality","long","context","kv","ram","reserve","port"]) choose(setting)
+            check(studio.tuning.profile === "custom" && studio.tuning.context === 8192, "wrap custom context")
+            studio.closeRequested()
+            review("install",true)
+            studioJob.stdout.read('{"stage":"download","completed":0,"total":10}')
+            check(engine.pending === "studio" && studio.note.includes("10"), "progress")
+            finish({stage:"done"})
+            data.installed = ["basalt-rtx40"]
+            data.packs[0].installed = true
+            finish(data)
+            review("start",true)
+            finish({stage:"done"})
+            finish(Object.assign({},data,{active:{engine:"basalt-rtx40",model:pack}}))
+            check(studio.source === "kiln-basalt" && !studio.canRun && studio.modelId.endsWith(pack), "retain managed target during startup")
+            review("stop",true)
+            finish({stage:"done"})
+            finish(data)
+            check(studio.managed && studio.ready, "tuning restored on stop")
+            review("optimize", true)
+            finish({stage:"done"})
+            data.history = [{id:"local/demo",settings:studio.tuning,rate:24,ttft:0.23,input:240,tokens:128}]
+            finish(data)
+            check(studio.page === "history" && studio.choices[0].detail === "24.0 tok/s", "measured history")
+            break
+        }
+        case 15: {
+            const view = find(panel, o => "tuning" in o && "modelId" in o)
+            const proc = find(view, o => "generation" in o)
+            const done = (value, code = 0) => {
+                proc.stdout.read(JSON.stringify(value))
+                proc.finish("", code)
+            }
+            view.back()
+            view.selectEngine("local","local/demo")
+            const select = key => {
+                if (view.page) view.activate(view.choices.findIndex(o => o.id === key))
+                else view.activate(view.actions.indexOf(key))
+            }
+            for (const choice of ["console","custom","librechat","lobehub","webui","anythingllm"]) {
+                select("frontend")
+                select(choice)
+                select(view.primary)
+                if (choice === "console") {
+                    check(Util.launch[1] === "http://127.0.0.1:9000", "console stays local")
+                    continue
+                }
+                done({token:"test"})
+                check(view.summary().length > 0, "frontend review")
+                view.back()
+            }
+            view.snapshot = {frontends:{anythingllm:{model:"local/demo",port:8081}},active:{engine:"basalt",model:"pack"}}
+            select("open")
+            check(Util.launch[1].endsWith(":8081"), "linked frontend")
+            for (const action of ["disconnect","stop","benchmark"]) {
+                select(action)
+                done({token:"test"})
+                check(view.summary().length > 0, "confirm " + action)
+                view.back()
+            }
+            view.textKey("r")
+            proc.stdout.read("bad")
+            proc.finish("",1)
+            check(view.problem.length, "status failure")
+            select("benchmark")
+            done({token:"test"})
+            select("apply")
+            done({},1)
+            check(view.problem.length && proc.mode === "status", "recheck after failure")
+            done({})
+            select("benchmark")
+            view.back()
+            done({token:"stale"})
+            check(!view.reviewed && !panel.studioOpen, "stale preview discarded")
+            panel.openStudio()
+            done({})
+            view.go("frontend")
+            select("opencode")
+            select("open")
+            check(Util.launch.slice(-2).join(" ") === "opencode local/demo" && !widget.opened, "one-shot client")
             console.log("KILN_PASS")
             Qt.quit()
+        }
         }
     }
 }
