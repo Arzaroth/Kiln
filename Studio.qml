@@ -108,9 +108,9 @@ PanelKeyCatcher {
     }
     function preset(profile, restore = false) {
         const saved = (snapshot.profiles || {})[[card.id, engine, modelId].join("/")]
-        const long = modelId.startsWith("Qwen4") ? 1048576 : 262144
+        const contextLimit = modelId.startsWith("Qwen4") ? 1048576 : 262144
         const p = {balanced:[65536,"int8",1536,8192], speed:[16384,"int8",768,4096],
-            quality:[32768,"fp16",2048,8192], long:[long,"k8v4",1024,8192]}[profile]
+            quality:[32768,"fp16",2048,8192], "long":[contextLimit,"k8v4",1024,8192]}[profile]
         tuning = restore && saved ? saved : {profile:profile, context:p[0], kv:p[1], reserve:p[2], ram:p[3], port:18091}
     }
     function menu(key) {
