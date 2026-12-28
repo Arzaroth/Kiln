@@ -158,23 +158,24 @@ pub(super) async fn apply(r: &Request, plan: &Value) -> Result<()> {
     let fingerprint = format!("{:x}", Sha256::digest(&secret));
     let name = format!("kiln-{client}-{}", &fingerprint[..16]);
     let key = stack::secret()?;
-    let doc = compose(client, &dir, plan, &secret, &key)?;
-    let mut cmd = daemon.docker.command();
-    cmd.current_dir(&dir).args([
-        "compose",
-        "--project-name",
-        &name,
-        "--env-file",
-        "/dev/null",
-        "-f",
-        "-",
-    ]);
+    let doc = serde_json::to_vec(&compose(client, &dir, plan, &secret, &key)?)?;
+    let command = || {
+        let mut cmd = daemon.docker.command();
+        cmd.current_dir(&dir).args([
+            "compose",
+            "--project-name",
+            &name,
+            "--env-file",
+            "/dev/null",
+            "-f",
+            "-",
+        ]);
+        cmd
+    };
     let unit = format!("{name}-link.service");
     if r.action == "disconnect" {
         ensure!(plan["project"] == name, "Frontend identity changed");
-        output(cmd.arg("down"), &serde_json::to_vec(&doc)?, 180).await?;
-        stop_unit(&unit).await?;
-        fs::remove_file(dir.join("session"))?;
+        cleanup(Some(command()), &doc, &unit, &dir).await?;
         current.as_object_mut().unwrap().remove(client);
     } else {
         let (endpoint, _) = runtime::target(&r.model, "opencode").await?;
@@ -205,29 +206,61 @@ pub(super) async fn apply(r: &Request, plan: &Value) -> Result<()> {
             );
             start.arg(format!("--setenv={var}"));
         }
-        stack::write(
-            &dir.join("session"),
-            serde_json::to_vec(&json!({"plan":plan,"key":key}))?,
-        )?;
         current[client] = plan.clone();
         current[client]["project"] = json!(name);
+        current[client]["pending"] = json!(true);
         save("frontends", &current)?;
-        output(
-            start
-                .arg(std::env::current_exe()?)
-                .args(["studio", "relay", "--data", client]),
-            &[],
-            30,
-        )
-        .await?;
-        output(
-            cmd.args(["up", "-d", "--wait", "--wait-timeout", "120"]),
-            &serde_json::to_vec(&doc)?,
-            3600,
-        )
-        .await?;
+        let mut attempted = false;
+        let result = async {
+            stack::write(
+                &dir.join("session"),
+                serde_json::to_vec(&json!({"plan":plan,"key":key}))?,
+            )?;
+            output(
+                start
+                    .arg(std::env::current_exe()?)
+                    .args(["studio", "relay", "--data", client]),
+                &[],
+                30,
+            )
+            .await?;
+            attempted = true;
+            output(
+                command().args(["up", "-d", "--wait", "--wait-timeout", "120"]),
+                &doc,
+                3600,
+            )
+            .await?;
+            current[client]["pending"] = json!(false);
+            save("frontends", &current)
+        }
+        .await;
+        if let Err(error) = result {
+            cleanup(attempted.then(command), &doc, &unit, &dir)
+                .await
+                .context("Setup failed and cleanup is incomplete. Disconnect to retry cleanup.")?;
+            current.as_object_mut().unwrap().remove(client);
+            save("frontends", &current)?;
+            return Err(error);
+        }
+        return Ok(());
     }
     save("frontends", &current)
+}
+
+async fn cleanup(command: Option<Command>, doc: &[u8], unit: &str, dir: &Path) -> Result<()> {
+    let down = if let Some(mut cmd) = command {
+        output(cmd.arg("down"), doc, 180).await.map(|_| ())
+    } else {
+        Ok(())
+    };
+    stop_unit(unit).await?;
+    if let Err(error) = fs::remove_file(dir.join("session"))
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(error.into());
+    }
+    down
 }
 
 pub(super) async fn relay(client: &str) -> Result<()> {

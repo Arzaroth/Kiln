@@ -153,7 +153,7 @@ async fn status() -> Result<Value> {
     let mut links = read("frontends")?;
     if let Some(items) = links.as_object_mut() {
         for item in items.values_mut() {
-            *item = json!({"port":item["port"],"model":item["model"]});
+            *item = json!({"port":item["port"],"model":item["model"],"pending":item["pending"]});
         }
     }
     let history = read("history")?;

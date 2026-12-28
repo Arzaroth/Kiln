@@ -48,7 +48,7 @@ PanelKeyCatcher {
     readonly property var pack: packs.find(m => m.name === modelId) || null
     readonly property bool ready: !!pack && pack.installed && (snapshot.installed || []).includes(engine)
     readonly property bool shared: source === "ollama" || source === "strata"
-    readonly property bool linked: !!link && link.model === modelId
+    readonly property bool linked: !!link && !link.pending && link.model === modelId
     readonly property bool busy: process.running || !!backend.pending
     readonly property string prompt: reviewed ? reviewed.action : ""
     readonly property var routes: ["engine", "model", "frontend"]
@@ -605,7 +605,7 @@ PanelKeyCatcher {
             visible: !!text
             color: root.problem ? Commons.Color.urgent : root.quiet
             text: root.problem || (!root.page && root.active && root.source === "kiln-basalt" && !root.row && !root.busy ? root.tr("starting") : root.note) || (root.busy ? root.labels.t("loading")
-                : root.page ? "" : root.link && root.link.model && !root.linked ? root.tr("inUse") + " · " + root.link.model
+                : root.page ? "" : root.link && root.link.pending ? root.tr("cleanup") : root.link && root.link.model && !root.linked ? root.tr("inUse") + " · " + root.link.model
                 : root.managed && root.active ? root.tr("stopFirst") : "")
         }
     }

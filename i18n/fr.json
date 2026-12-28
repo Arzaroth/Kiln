@@ -245,6 +245,7 @@
   "studio.console": "Console du moteur",
   "studio.bookmark": "Enregistrer l’adresse locale",
   "studio.connect": "Configurer l’interface",
+  "studio.cleanup": "Configuration incomplète. Déconnectez cette interface pour terminer le nettoyage.",
   "studio.disconnect": "Déconnecter",
   "studio.benchmark": "Mesurer les performances",
   "studio.optimize": "Comparer les caches KV",
