@@ -17,13 +17,13 @@ use tokio::{net::TcpListener, process::Command};
 use tokio_util::io::ReaderStream;
 
 #[derive(Clone)]
-struct Session {
-    bearer: String,
-    model: Value,
-    endpoint: Endpoint,
+pub(crate) struct Session {
+    pub(crate) bearer: String,
+    pub(crate) model: Value,
+    pub(crate) endpoint: Endpoint,
 }
 
-async fn complete(
+pub(crate) async fn complete(
     State(session): State<Session>,
     headers: HeaderMap,
     body: Bytes,

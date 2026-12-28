@@ -4,6 +4,10 @@
 
 ### Added
 
+- Open Launcher with L to choose the engine, model and client in the bar. The footer shows the services that choice needs.
+- Install a GPU-specific Basalt release, pick a Qwen pack and compare cache formats using local measurements.
+- Launch a standalone console or local shortcut. Connect a dedicated Open WebUI, LibreChat, LobeHub or AnythingLLM instance to a single runtime model.
+
 - Choose Qwen4 35B Compact when deploying Strata. The model picker now accepts contexts up to 1,048,576 tokens, subject to the selected Strata variant's limits.
 - Connect standalone Strata, Basalt, Basalt-RTX40, Basalt-Ada and Basalt-Ampere servers on loopback. Models shows the reported context and offers load and unload when the engine reports residency.
 

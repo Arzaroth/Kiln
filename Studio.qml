@@ -1,0 +1,612 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import Quickshell.Io
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+import "Models.js" as Models
+
+PanelKeyCatcher {
+    id: root
+    required property Engine backend
+    required property Commons.Translations labels
+    signal leave()
+    signal setup(bool services)
+    implicitHeight: Style.space(page ? Math.min(640, 205 + choices.length * (page === "history" ? 72 : 42) + (reviewed ? 132 : 0))
+        : 230 + 61 * 3 + (actions.length - 3) * 40)
+    readonly property color ink: Commons.Color.popups.text
+    readonly property color accent: Commons.Color.accent
+    readonly property color quiet: Util.alpha(ink, 0.76)
+    readonly property var names: ({"basalt":"Basalt", "basalt-ada":"Basalt Ada", "basalt-rtx40":"Basalt RTX40",
+        "basalt-ampere":"Basalt Ampere", "basalt-ampere-sm80":"Basalt SM80", strata:"Strata", ollama:"Ollama",
+        opencode:"OpenCode", pi:"Pi", webui:"Open WebUI", librechat:"LibreChat", lobehub:"LobeHub", anythingllm:"AnythingLLM"})
+    readonly property var ports: ({webui:18080, librechat:13080, lobehub:13210, anythingllm:13001, custom:3000})
+    property var snapshot: ({})
+    property string source: ""
+    property string modelId: ""
+    property string client: ""
+    property string page: ""
+    property string problem: ""
+    property string note: ""
+    property int cursor: 0
+    property int epoch: 0
+    property var reviewed: null
+    property var tuning: ({})
+    readonly property var models: backend.stack ? backend.stack.models : []
+    readonly property var card: snapshot.gpu || {}
+    readonly property var builds: card.engines || []
+    readonly property var packs: snapshot.packs || []
+    readonly property var history: snapshot.history || []
+    readonly property var links: snapshot.frontends || {}
+    readonly property var link: links[client] || null
+    readonly property var active: snapshot.active || null
+    readonly property bool managed: source.startsWith("+")
+    readonly property string engine: managed ? source.slice(1) : source
+    readonly property var row: models.find(m => m.id === modelId && m.runtime === source) || null
+    readonly property var pack: packs.find(m => m.name === modelId) || null
+    readonly property bool ready: !!pack && pack.installed && (snapshot.installed || []).includes(engine)
+    readonly property bool shared: source === "ollama" || source === "strata"
+    readonly property bool linked: !!link && !link.pending && link.model === modelId
+    readonly property bool busy: process.running || !!backend.pending
+    readonly property string prompt: reviewed ? reviewed.action : ""
+    readonly property var routes: ["engine", "model", "frontend"]
+    readonly property var choices: menu(page)
+    readonly property string primary: managed ? (ready ? "start" : "install")
+        : client === "custom" ? (link && link.port === Number(port.text) ? "open" : "bookmark")
+        : ports[client] ? (linked ? "open" : "connect") : "open"
+    readonly property bool canRun: managed ? !!pack && !active : client === "custom" || (!!row && (!link || linked))
+    readonly property var gateway: backend.services.find(s => s.service === "litellm")
+    readonly property bool needsRouter: shared || (!source && backend.services.some(s => ["ollama","strata"].includes(s.service)))
+    readonly property bool offline: needsRouter && (!gateway || ["stopped","failed"].includes(gateway.state))
+    readonly property string dependency: {
+        const base = needsRouter ? "LiteLLM · " + (gateway ? labels.t(gateway.state) : tr("missing"))
+            : managed || source === "kiln-basalt" ? "CUDA 13 · systemd" : tr("direct")
+        return !managed && ports[client] && client !== "custom" ? base + " · Docker" + extra(client) : base
+    }
+    readonly property string selectedKey: ({engine:source,model:modelId,frontend:client,tune:tuning.profile})[page] || ""
+    blocked: port.activeFocus
+    onMoveRequested: (dx, dy) => move(dy || dx)
+    onTabRequested: direction => move(direction)
+    onActivateRequested: activate(cursor)
+    onCloseRequested: back()
+    onTextKey: key => { if (key === "r" && !busy && !reviewed) refresh() }
+    onVisibleChanged: if (!visible) { epoch++; reviewed = null }
+
+    function tr(key) { return labels.t("studio." + key) }
+    function name(key) { return names[key] || key }
+    function clientName(key) { return names[key] || tr(key) }
+    function size(bytes) { return (bytes / 1073741824).toFixed(2) + " GiB" }
+    function context(value) { return value / 1024 + "k" }
+    function describe(t) { return context(t.context) + " · " + t.kv + " · " + t.reserve + " + " + t.ram + " MiB" }
+    function extra(key) {
+        return key === "librechat" ? " + MongoDB" : key === "lobehub" ? " + PostgreSQL + Redis" : ""
+    }
+    function open(id) {
+        page = ""
+        reviewed = null
+        source = ""
+        modelId = id
+        client = backend.preferredHarness
+        cursor = 0
+        note = ""
+        forceActiveFocus()
+        if (!busy) refresh()
+    }
+    function refresh() {
+        backend.refresh()
+        run("status", {})
+    }
+    function selectEngine(key, id) {
+        source = key
+        const options = menu("model")
+        modelId = options.some(o => o.id === id) ? id : options.length ? options[0].id
+            : key === "kiln-basalt" && active ? key + "/" + active.model : ""
+        if (client === "console" && (!row || !row.console)) client = backend.preferredHarness
+        if (managed) preset("balanced", true)
+    }
+    function preset(profile, restore = false) {
+        const saved = (snapshot.profiles || {})[[card.id, engine, modelId].join("/")]
+        const contextLimit = modelId.startsWith("Qwen4") ? 1048576 : 262144
+        const p = {balanced:[65536,"int8",1536,8192], speed:[16384,"int8",768,4096],
+            quality:[32768,"fp16",2048,8192], "long":[contextLimit,"k8v4",1024,8192]}[profile]
+        tuning = restore && saved ? saved : {profile:profile, context:p[0], kv:p[1], reserve:p[2], ram:p[3], port:18091}
+    }
+    function menu(key) {
+        const option = (id, title, detail = "") => ({id:id, title:title, detail:detail})
+        if (key === "engine") {
+            const ids = [...new Set(models.map(m => m.runtime))]
+            return ids.map(id => option(id, name(id), id === "kiln-basalt" && active ? name(active.engine) : name(models.find(m => m.runtime === id).kind)))
+                .concat(builds.map((b, i) => option("+" + b, name(b), i ? tr("configure") : labels.t("recommended"))),
+                        [option("services", "+ " + labels.t("addService"), "Ollama · Strata")])
+        }
+        if (key === "model") {
+            return managed ? packs.map(p => option(p.name, p.name, p.installed ? tr("local") : size(p.size)))
+                : models.filter(m => m.runtime === source).map(m => option(m.id, m.name, m.context ? context(m.context) : labels.t(m.state)))
+        }
+        if (key === "frontend") {
+            const ids = ["opencode", "pi"]
+            if (row && row.console) ids.push("console")
+            return ids.concat(Object.keys(ports)).map(id => option(id, clientName(id),
+                links[id] ? "127.0.0.1:" + links[id].port : id === "custom" ? tr("external") : ports[id] ? "Docker" : tr("direct")))
+        }
+        if (key === "history") {
+            return history.map(h => option(h.id, h.id, h.rate.toFixed(1) + " tok/s"))
+        }
+        if (key === "tune") {
+            return ["balanced","speed","quality","long"].map(id => option(id, tr(id), ""))
+            .concat(["context","kv","reserve","ram","port"].map(id => option(id, tr(id), id === "context" ? context(tuning.context)
+                : String(tuning[id]) + (["reserve","ram"].includes(id) ? " MiB" : ""))))
+        }
+        if (key === "review") return [option("cancel",labels.t("cancel")), option("apply", tr(prompt))]
+        return []
+    }
+    function go(key) {
+        page = key
+        note = ""
+        problem = ""
+        cursor = Math.max(0, choices.findIndex(o => o.id === selectedKey))
+        forceActiveFocus()
+    }
+    function back() {
+        if (page) {
+            reviewed = null
+            go("")
+        } else leave()
+    }
+    function move(step) {
+        const n = page ? choices.length : actions.length
+        if (n) cursor = (cursor + n + step) % n
+    }
+    function change(key) {
+        const options = {context:[8192,16384,32768,65536,131072,262144].concat(modelId.startsWith("Qwen4") ? [524288,1048576] : []),
+            kv:["int8","k8v4","fp16"], reserve:[512,768,1024,1536,2048,4096,8192], ram:[2048,4096,8192,16384,32768],
+            port:[18091,18092,18093,18094]}[key]
+        if (!options) return preset(key)
+        const next = Object.assign({}, tuning, {profile:"custom"})
+        next[key] = options[(options.indexOf(tuning[key]) + 1) % options.length]
+        tuning = next
+    }
+    readonly property var actions: {
+        const items = ["engine","model", managed ? "tune" : "frontend", primary]
+        if (managed && ready && !active) items.push("optimize","install")
+        if (row) items.push("benchmark")
+        items.push("history")
+        if (link && client !== "custom") items.push("disconnect")
+        if (active) items.push("stop")
+        return items
+    }
+    function activate(index) {
+        if (busy) return
+        if (!page) {
+            const key = actions[index]
+            if (!key || (key === primary && !canRun)) return
+            if (routes.includes(key) || key === "history" || key === "tune") return go(key)
+            if (key === "open") {
+                if (!link && client !== "console") return backend.launch(modelId, client)
+                const value = client === "console" ? row.console : link.port
+                if (Number.isInteger(value) && value > 0 && value <= 65535)
+                    Util.execArgv(["xdg-open","http://127.0.0.1:" + value])
+                return
+            }
+            const request = Object.assign({}, managed ? tuning : {}, {action:key, engine:engine, model:modelId})
+            if (["connect","disconnect","bookmark"].includes(key)) {
+                request.client = client
+                request.port = Number(port.text)
+            }
+            run("preview", request)
+            return
+        }
+        const item = choices[index]
+        if (!item) return
+        if (page === "tune") return change(item.id)
+        if (page === "review") {
+            const request = reviewed
+            reviewed = null
+            if (item.id === "apply") run("apply", request)
+        } else if (page === "engine") {
+            if (item.id === "services") return setup(true)
+            selectEngine(item.id, "")
+        } else if (page === "model") selectEngine(source, item.id)
+        else if (page === "frontend") {
+            client = item.id
+            port.text = String(link ? link.port : ports[client] || "")
+        }
+        go("")
+    }
+    function run(mode, request) {
+        problem = ""
+        note = ""
+        process.request = request
+        process.generation = epoch
+        process.mode = mode
+        process.response = null
+        process.command = [backend.cli,"studio",mode,"--data",JSON.stringify(request)]
+        if (mode === "apply") {
+            backend.target = tr(request.action)
+            backend.pending = "studio"
+        }
+        process.running = true
+    }
+    Process {
+        id: process
+        property int generation
+        property var request
+        property var response
+        property string mode
+        stdout: SplitParser {
+            onRead: line => {
+                try {
+                    const value = JSON.parse(line)
+                    process.response = value
+                    if (value.stage && value.stage !== "done")
+                        root.note = value.stage + (value.total ? "  " + value.completed + " / " + value.total : "")
+                } catch (_) { process.response = null }
+            }
+        }
+        stderr: StdioCollector { id: errors; waitForEnd: true }
+        onExited: function(code, status) {
+            const applied = mode === "apply"
+            if (applied) {
+                root.backend.pending = ""
+                root.backend.target = ""
+            }
+            if (!root.visible || generation !== root.epoch) {
+                if (root.visible) root.refresh()
+                return
+            }
+            if (code || status || !response) {
+                root.problem = Models.clean(errors.text, 220) || root.labels.t("retry")
+                root.note = ""
+                if (applied) {
+                    const message = root.problem
+                    root.refresh()
+                    root.problem = message
+                }
+            } else if (mode === "status") {
+                root.snapshot = response
+                const item = root.models.find(m => m.id === root.modelId) || root.models[0]
+                const fallback = item ? item.runtime : root.active ? "kiln-basalt" : root.builds.length ? "+" + root.builds[0] : ""
+                root.selectEngine(root.source || fallback, root.modelId)
+            } else if (mode === "preview" && response.token) {
+                root.reviewed = Object.assign({}, request, {token:response.token})
+                root.go("review")
+            } else if (applied) {
+                if (request.action === "start") {
+                    root.source = "kiln-basalt"
+                    root.modelId = root.source + "/" + request.model
+                } else if (request.action === "stop" && root.active && root.source === "kiln-basalt") {
+                    root.source = "+" + root.active.engine
+                    root.modelId = root.active.model
+                }
+                if (["benchmark","optimize"].includes(request.action)) root.go("history")
+                root.refresh()
+                root.note = root.tr("done")
+            }
+        }
+    }
+
+    function summary() {
+        if (prompt === "stop") return name(active.engine) + " · " + active.model
+        if (prompt === "disconnect") return clientName(client) + " · " + link.model
+        if (prompt === "bookmark") return "http://127.0.0.1:" + reviewed.port
+        if (prompt === "connect") return clientName(client) + extra(client) + " · 127.0.0.1:" + reviewed.port + "\n" + modelId
+        if (prompt === "benchmark") return modelId
+        const plan = process.response
+        return name(engine) + " · " + modelId + "\n" + (prompt === "install"
+            ? (plan.replace ? tr("damaged") + "\n" : "") + size(plan.download) + " + uv\n" + plan.build.split("/").pop() : describe(tuning) + " · 127.0.0.1:" + tuning.port)
+    }
+    function routeTitle(key) {
+        if (key === "engine") return source === "kiln-basalt" && active ? name(active.engine) : engine ? name(engine) : tr("choose")
+        if (key === "model") return managed ? modelId : row ? row.name : source === "kiln-basalt" && active ? active.model : tr("choose")
+        if (key === "install" && ready) return tr("verify")
+        if (key === "tune") return tr(tuning.profile)
+        if (key === "frontend") return clientName(client)
+        return tr(key)
+    }
+    function detail(key) {
+        if (key === "engine") return managed ? tr("configure") : source === "kiln-basalt" ? tr("local") : row && row.kind !== engine ? name(row.kind) : ""
+        if (key === "model") return managed && pack ? (ready ? tr("local") : size(pack.size)) : row && row.context ? context(row.context) : ""
+        if (key === "tune") return context(tuning.context) + " · " + tuning.kv
+        if (key === "frontend") return client === "console" && row ? ":" + row.console : link ? ":" + link.port : ""
+        if (key === "stop" && active) return active.model
+        if (key === "disconnect") return clientName(client)
+        if (key === "history") return history.length ? history[0].rate.toFixed(1) + " tok/s" : ""
+        return ""
+    }
+    component Caption: Text {
+        color: root.ink
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+    }
+    component Small: Caption {
+        color: root.quiet
+        font.pixelSize: Style.font.bodySmall
+    }
+    component Tool: Button {
+        foreground: root.ink
+        verticalPadding: Style.space(5)
+        horizontalPadding: Style.space(7)
+        opacity: enabled ? 1 : 0.5
+    }
+    component Socket: Rectangle {
+        required property bool filled
+        width: Style.space(12)
+        height: width
+        radius: width / 2
+        border.color: root.accent
+        border.width: Style.space(2)
+        color: filled ? root.accent : "transparent"
+    }
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: Style.space(10)
+        RowLayout {
+            spacing: Style.space(10)
+            Tool {
+                iconText: ""
+                tooltipText: root.labels.t("back")
+                onClicked: root.back()
+            }
+            Caption {
+                Layout.fillWidth: true
+                font.pixelSize: Style.font.heading
+                font.bold: true
+                text: root.page ? root.tr(root.page) : root.labels.t("studio")
+            }
+            Tool {
+                visible: !root.page
+                text: "+ " + root.labels.t("addModel")
+                enabled: !root.busy
+                onClicked: root.setup(false)
+            }
+            Tool {
+                visible: !root.page
+                iconText: "󰑐"
+                tooltipText: root.labels.t("refresh")
+                iconSpinning: root.busy || root.backend.loading
+                enabled: !root.busy
+                onClicked: root.refresh()
+            }
+        }
+        ColumnLayout {
+            visible: !!root.card.total
+            spacing: Style.space(7)
+            RowLayout {
+                Small { Layout.fillWidth: true; text: root.card.name || "" }
+                Small { text: Number.isFinite(root.card.free) ? root.labels.t("freeVram").arg((root.card.free / 1024).toFixed(1)) : "" }
+            }
+            Row {
+                id: meter
+                Layout.fillWidth: true
+                spacing: Style.space(2)
+                Repeater {
+                    model: 40
+                    Rectangle {
+                        required property int index
+                        height: Style.space(5)
+                        width: (meter.width - 39 * meter.spacing) / 40
+                        color: root.card.total && index < Math.round(40 * root.card.free / root.card.total) ? root.accent : Util.alpha(root.ink, 0.18)
+                    }
+                }
+            }
+        }
+        RowLayout {
+            visible: !!root.page && !root.reviewed
+            spacing: Style.space(6)
+            Repeater {
+                model: 3
+                RowLayout {
+                    id: path
+                    required property int index
+                    readonly property string field: root.actions[index]
+                    readonly property bool editing: root.page === field
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: index === 1 ? 180 : 120
+                    spacing: Style.space(6)
+                    Socket { filled: path.editing }
+                    Small {
+                        Layout.fillWidth: true
+                        text: root.routeTitle(path.field)
+                        font.bold: path.editing
+                        color: path.editing ? root.accent : root.ink
+                        elide: Text.ElideMiddle
+                    }
+                    Rectangle {
+                        visible: path.index < 2
+                        implicitWidth: Style.space(13)
+                        implicitHeight: 1
+                        color: root.accent
+                    }
+                }
+            }
+        }
+        Caption {
+            visible: !!root.reviewed
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            font.bold: true
+            maximumLineCount: 6
+            text: root.reviewed ? root.summary() : ""
+        }
+        Small {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            maximumLineCount: 5
+            text: root.reviewed ? root.tr("review." + root.prompt)
+                : root.page === "tune" ? root.describe(root.tuning) : root.page === "history" ? root.tr(root.history.length ? "measured" : "noRuns")
+                : root.page === "engine" && !root.builds.length ? root.tr("noGpu")
+                : root.page === "model" && !root.choices.length ? root.labels.t("noEngines") : ""
+            visible: !!text
+        }
+        ListView {
+            id: list
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: root.page ? root.choices.length : root.actions.length
+            currentIndex: root.cursor
+            highlightMoveDuration: 110
+            highlightResizeDuration: 110
+            onCountChanged: positionViewAtBeginning()
+            delegate: Rectangle {
+                id: tile
+                required property int index
+                readonly property bool chosen: index === root.cursor
+                readonly property bool route: !root.page && index < 3
+                readonly property bool measurement: root.page === "history"
+                readonly property var record: measurement && root.history[index] || null
+                readonly property var option: root.page && root.choices[index] || null
+                readonly property string key: option ? option.id : root.actions[index] || ""
+                readonly property bool primary: (!root.page && index === 3) || key === "apply"
+                readonly property bool allowed: !root.busy && (root.page !== "" || index !== 3 || root.canRun)
+                width: list.width
+                height: Style.space(measurement ? 72 : route ? 61 : primary ? 48 : 40)
+                color: Util.alpha(root.accent, (chosen || hover.hovered ? 0.11 : 0) + (primary ? 0.12 : 0))
+                opacity: allowed ? 1 : 0.48
+                border.width: chosen ? 1 : 0
+                border.color: root.accent
+                HoverHandler { id: hover; cursorShape: tile.allowed ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                TapHandler { enabled: tile.allowed; onTapped: root.activate(tile.index) }
+                Item {
+                    visible: tile.route
+                    width: Style.space(32)
+                    height: parent.height
+                    x: Style.space(4)
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: tile.index === 0 ? parent.height / 2 : 0
+                        height: tile.index === 1 ? parent.height : parent.height / 2
+                        width: Style.space(2)
+                        color: Util.alpha(root.accent, 0.6)
+                    }
+                    Socket { anchors.centerIn: parent; filled: tile.chosen }
+                }
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: Style.space(tile.route ? 43 : 12)
+                    anchors.rightMargin: Style.space(12)
+                    spacing: Style.space(10)
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: Style.space(3)
+                        Small { visible: tile.route; text: tile.route ? root.tr(tile.key) : "" }
+                        Caption {
+                            Layout.fillWidth: true
+                            font.bold: tile.primary || tile.route || tile.chosen
+                            color: tile.primary ? root.accent : root.ink
+                            text: tile.option ? tile.option.title : root.routeTitle(tile.key)
+                            elide: Text.ElideMiddle
+                        }
+                        Small {
+                            Layout.fillWidth: true
+                            visible: !!tile.record
+                            text: {
+                                const h = tile.record
+                                if (!h) return ""
+                                const s = h.settings
+                                return [root.name(s.engine),s.kv,s.context ? root.context(s.context) : "",Math.round(h.ttft * 1000) + " ms",
+                                    h.input + " → " + h.tokens].filter(Boolean).join(" · ")
+                            }
+                        }
+                    }
+                    Small {
+                        visible: !!text
+                        Layout.maximumWidth: list.width * 0.4
+                        color: tile.record ? root.accent : root.quiet
+                        text: tile.option ? tile.option.detail : root.detail(tile.key)
+                    }
+                    Socket { visible: !!tile.option && tile.key === root.selectedKey; filled: true }
+                    Item {
+                        visible: tile.route || tile.primary
+                        implicitWidth: Style.space(18)
+                        implicitHeight: implicitWidth
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: tile.primary
+                            width: Style.space(16)
+                            height: Style.space(2)
+                            color: root.accent
+                        }
+                        Repeater {
+                            model: 2
+                            Rectangle {
+                                required property int index
+                                width: Style.space(9)
+                                height: Style.space(2)
+                                x: Style.space(7)
+                                y: Style.space(8)
+                                transformOrigin: Item.Right
+                                rotation: index ? -45 : 45
+                                color: root.accent
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    visible: !!tile.record
+                    anchors.bottom: parent.bottom
+                    height: Style.space(3)
+                    width: tile.record ? parent.width * tile.record.rate / Math.max(...root.history.map(h => h.rate)) : 0
+                    color: root.accent
+                }
+            }
+        }
+        RowLayout {
+            visible: !root.page && !root.managed && !!root.ports[root.client] && (!root.link || root.client === "custom")
+            Small { text: root.tr("port") + "   127.0.0.1:" }
+            TextInput {
+                id: port
+                Layout.preferredWidth: Style.space(72)
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
+                color: root.accent
+                enabled: !root.busy
+                validator: IntValidator { bottom: 1024; top: 65535 }
+                maximumLength: 5
+                selectByMouse: true
+                onAccepted: root.forceActiveFocus()
+                Keys.onEscapePressed: root.forceActiveFocus()
+            }
+            Small { Layout.fillWidth: true; text: root.client === "custom" ? root.tr("external") : "Docker" + root.extra(root.client) }
+        }
+        Rectangle { Layout.fillWidth: true; height: 1; color: Util.alpha(root.ink, 0.2) }
+        RowLayout {
+            visible: !root.page
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Style.space(3)
+                Small { text: root.tr("requires") }
+                Caption {
+                    Layout.fillWidth: true
+                    font.bold: true
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    text: root.dependency
+                    color: root.offline ? Commons.Color.urgent : root.ink
+                }
+            }
+            Tool {
+                text: root.labels.t("services")
+                bordered: true
+                foreground: root.accent
+                enabled: !root.busy
+                onClicked: root.setup(true)
+            }
+        }
+        Small {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            maximumLineCount: 4
+            visible: !!text
+            color: root.problem ? Commons.Color.urgent : root.quiet
+            text: root.problem || (!root.page && root.active && root.source === "kiln-basalt" && !root.row && !root.busy ? root.tr("starting") : root.note) || (root.busy ? root.labels.t("loading")
+                : root.page ? "" : root.link && root.link.pending ? root.tr("cleanup") : root.link && root.link.model && !root.linked ? root.tr("inUse") + " · " + root.link.model
+                : root.managed && root.active ? root.tr("stopFirst") : "")
+        }
+    }
+}

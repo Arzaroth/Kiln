@@ -1,0 +1,306 @@
+use super::*;
+use crate::{
+    clients::{Session, complete},
+    services::local_daemon,
+};
+use axum::{
+    Router,
+    body::Body,
+    extract::DefaultBodyLimit,
+    http::{HeaderMap, StatusCode},
+    routing::{get, post},
+};
+use tokio::net::UnixListener;
+
+fn check(client: &str) -> Result<()> {
+    ensure!(
+        matches!(client, "webui" | "librechat" | "lobehub" | "anythingllm"),
+        "Unknown frontend"
+    );
+    Ok(())
+}
+
+pub(super) async fn plan(r: &Request) -> Result<Value> {
+    let state = read("frontends")?[&r.client].clone();
+    if r.action == "bookmark" {
+        ensure!(
+            r.client == "custom" && r.port >= 1024,
+            "Use a loopback port above 1023"
+        );
+        return Ok(state);
+    }
+    check(&r.client)?;
+    let daemon = local_daemon().await?;
+    if r.action == "disconnect" {
+        ensure!(
+            state["daemon"] == daemon.id,
+            "Frontend missing or Docker daemon changed"
+        );
+        return Ok(state);
+    }
+    ensure!(
+        r.action == "connect" && state.is_null() && r.port >= 1024,
+        "Stop the current frontend before reconnecting"
+    );
+    std::net::TcpListener::bind(("127.0.0.1", r.port)).context("Frontend port in use")?;
+    let (endpoint, item) = runtime::target(&r.model, "opencode").await?;
+    ensure!(
+        endpoint.container.is_none()
+            || stack::Docker::default().services().await? == daemon.docker.services().await?,
+        "Docker target changed"
+    );
+    Ok(
+        json!({"model":r.model,"port":r.port,"daemon":daemon.id,"endpoint":endpoint,"active":endpoint.managed.as_ref().map(|instance| &instance.id),"context":item["context"]}),
+    )
+}
+
+fn compose(client: &str, dir: &Path, state: &Value, secret: &str, key: &str) -> Result<Value> {
+    let port = state["port"].as_u64().context("Missing port")?;
+    let url = format!("http://127.0.0.1:{port}");
+    let base = "http://link:8000/v1";
+    let mut doc = json!({"services":{"link":{"image":"alpine/socat:1.8.1.3@sha256:c20bdf9720e300a0bf4995b28f795e45ff76ad1ad154a659e8e5f4e8e91e9ef6",
+        "volumes":["./socket:/run/kiln:ro"],"command":["TCP-LISTEN:8000,fork,reuseaddr","UNIX-CONNECT:/run/kiln/api"]}},
+        "volumes":{"data":{}}});
+    let services = &mut doc["services"];
+    let (image, internal, env, mounts) = match client {
+        "webui" => (
+            "ghcr.io/open-webui/open-webui:v0.13.5@sha256:e0dc5a8bf5c71cadf339d1e7b9408b357da75fb2854f82cad57a1609fadf2a22",
+            8080,
+            json!({
+                "ENABLE_OLLAMA_API":"false","ENABLE_PERSISTENT_CONFIG":"false","OPENAI_API_BASE_URL":base,
+                "OPENAI_API_KEY":key,"WEBUI_SECRET_KEY":secret,"DEFAULT_MODELS":"selected","WEBUI_AUTH":"true"
+            }),
+            json!(["data:/app/backend/data"]),
+        ),
+        "anythingllm" => (
+            "mintplexlabs/anythingllm:1.21.0@sha256:7e2815041a52827b60144367091d8d1277548e8ecfb5accd88b1b81f70f26f86",
+            3001,
+            json!({
+                "STORAGE_DIR":"/app/server/storage","LLM_PROVIDER":"generic-openai","GENERIC_OPEN_AI_BASE_PATH":base,
+                "GENERIC_OPEN_AI_MODEL_PREF":"selected","GENERIC_OPEN_AI_API_KEY":key,"GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT":state["context"].as_u64().unwrap_or(4096).to_string(),
+                "DISABLE_TELEMETRY":"true","JWT_SECRET":secret
+            }),
+            json!(["data:/app/server/storage"]),
+        ),
+        "librechat" => {
+            services["mongo"] = json!({"image":"mongo:8.0.20@sha256:098862b1339f031900ca66cf8fef799e616d6324fa41b9a263f2ec899552c1ef","volumes":["data:/data/db"]});
+            stack::write(
+                &dir.join("librechat.yaml"),
+                serde_json::to_vec(&json!({"version":"1.3.20","cache":false,
+                "endpoints":{"custom":[{"name":"Kiln","apiKey":"${KILN_TOKEN}","baseURL":base,"models":{"default":["selected"],"fetch":false}}]}}))?,
+            )?;
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(
+                dir.join("librechat.yaml"),
+                fs::Permissions::from_mode(0o644),
+            )?;
+            (
+                "registry.librechat.ai/librechat-ai/librechat-dev:latest@sha256:4189d0351de619fd969d57df2f7484462d6c1ce1ec7bc5706579942bfed26b9b",
+                3080,
+                json!({
+                    "HOST":"0.0.0.0","PORT":"3080","DOMAIN_CLIENT":url,"DOMAIN_SERVER":url,"MONGO_URI":"mongodb://mongo:27017/LibreChat","KILN_TOKEN":key,
+                    "JWT_SECRET":secret,"JWT_REFRESH_SECRET":format!("{:x}",Sha256::digest(secret)),"CREDS_KEY":secret,"CREDS_IV":&secret[..32],
+                    "ENDPOINTS":"custom","SEARCH":"false"
+                }),
+                json!(["./librechat.yaml:/app/librechat.yaml:ro"]),
+            )
+        }
+        _ => {
+            services["postgres"] = json!({"image":"paradedb/paradedb:latest-pg17@sha256:eb163aa2c6e738f9b0b4a2f96dff2d21133bfe857684222bc4e54a3df7f05255","environment":{"POSTGRES_PASSWORD":secret,"POSTGRES_DB":"lobe"},"volumes":["data:/var/lib/postgresql/data"]});
+            services["redis"] = json!({"image":"redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"});
+            (
+                "lobehub/lobehub:2.3.12@sha256:46dc722608f5f69380b9a06db5aea16edc3bca1be308b12ae8e68b04d8043745",
+                3210,
+                json!({
+                    "APP_URL":url,"INTERNAL_APP_URL":"http://localhost:3210","AUTH_SECRET":secret,"KEY_VAULTS_SECRET":&secret[..32],
+                    "DATABASE_URL":format!("postgresql://postgres:{secret}@postgres:5432/lobe"),"REDIS_URL":"redis://redis:6379",
+                    "OPENAI_API_KEY":key,"OPENAI_PROXY_URL":base,"OPENAI_MODEL_LIST":"-all,+selected"
+                }),
+                json!([]),
+            )
+        }
+    };
+    let deps = services
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect::<Vec<_>>();
+    services["chat"] = json!({"image":image,"ports":[format!("127.0.0.1:{port}:{internal}")],"environment":env,"depends_on":deps,"volumes":mounts,"restart":"on-failure:5"});
+    Ok(doc)
+}
+
+fn folder(client: &str) -> Result<PathBuf> {
+    check(client)?;
+    Ok(root()?.join(client))
+}
+
+pub(super) async fn apply(r: &Request, plan: &Value) -> Result<()> {
+    let mut current = read("frontends")?;
+    let client = &r.client;
+    if r.action == "bookmark" {
+        current[client] = json!({"port":r.port});
+        return save("frontends", &current);
+    }
+    let dir = folder(client)?;
+    let daemon = local_daemon().await?;
+    ensure!(plan["daemon"] == daemon.id, "Docker daemon changed");
+    fs::create_dir_all(dir.join("socket"))?;
+    if !dir.join("secret").exists() {
+        ensure!(r.action == "connect", "Missing frontend identity");
+        stack::write(&dir.join("secret"), stack::secret()?)?
+    }
+    let secret = fs::read_to_string(dir.join("secret"))?;
+    ensure!(
+        secret.len() == 64 && secret.bytes().all(|c| c.is_ascii_hexdigit()),
+        "Invalid frontend secret"
+    );
+    let fingerprint = format!("{:x}", Sha256::digest(&secret));
+    let name = format!("kiln-{client}-{}", &fingerprint[..16]);
+    let key = stack::secret()?;
+    let doc = serde_json::to_vec(&compose(client, &dir, plan, &secret, &key)?)?;
+    let command = || {
+        let mut cmd = daemon.docker.command();
+        cmd.current_dir(&dir).args([
+            "compose",
+            "--project-name",
+            &name,
+            "--env-file",
+            "/dev/null",
+            "-f",
+            "-",
+        ]);
+        cmd
+    };
+    let unit = format!("{name}-link.service");
+    if r.action == "disconnect" {
+        ensure!(plan["project"] == name, "Frontend identity changed");
+        cleanup(Some(command()), &doc, &unit, &dir).await?;
+        current.as_object_mut().unwrap().remove(client);
+    } else {
+        let (endpoint, _) = runtime::target(&r.model, "opencode").await?;
+        ensure!(json!(endpoint) == plan["endpoint"], "Endpoint changed");
+        let mut start = Command::new("systemd-run");
+        start.args([
+            "--user",
+            "--collect",
+            "--service-type=exec",
+            "--unit",
+            &unit,
+            "--property=StandardOutput=null",
+            "--property=StandardError=null",
+        ]);
+        if endpoint.container.is_some() {
+            start
+                .arg(format!(
+                    "--setenv=DOCKER_HOST={}",
+                    daemon.docker.0.as_ref().unwrap()
+                ))
+                .arg("--property=UnsetEnvironment=DOCKER_CONTEXT");
+        }
+        if let Some(var) = endpoint.key_env {
+            ensure!(
+                var.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                    && std::env::var(&var).is_ok(),
+                "Missing provider key"
+            );
+            start.arg(format!("--setenv={var}"));
+        }
+        current[client] = plan.clone();
+        current[client]["project"] = json!(name);
+        current[client]["pending"] = json!(true);
+        save("frontends", &current)?;
+        let mut attempted = false;
+        let result = async {
+            stack::write(
+                &dir.join("session"),
+                serde_json::to_vec(&json!({"plan":plan,"key":key}))?,
+            )?;
+            output(
+                start
+                    .arg(std::env::current_exe()?)
+                    .args(["studio", "relay", "--data", client]),
+                &[],
+                30,
+            )
+            .await?;
+            attempted = true;
+            output(
+                command().args(["up", "-d", "--wait", "--wait-timeout", "120"]),
+                &doc,
+                3600,
+            )
+            .await?;
+            current[client]["pending"] = json!(false);
+            save("frontends", &current)
+        }
+        .await;
+        if let Err(error) = result {
+            cleanup(attempted.then(command), &doc, &unit, &dir)
+                .await
+                .context("Setup failed and cleanup is incomplete. Disconnect to retry cleanup.")?;
+            current.as_object_mut().unwrap().remove(client);
+            save("frontends", &current)?;
+            return Err(error);
+        }
+        return Ok(());
+    }
+    save("frontends", &current)
+}
+
+async fn cleanup(command: Option<Command>, doc: &[u8], unit: &str, dir: &Path) -> Result<()> {
+    let down = if let Some(mut cmd) = command {
+        output(cmd.arg("down"), doc, 180).await.map(|_| ())
+    } else {
+        Ok(())
+    };
+    stop_unit(unit).await?;
+    if let Err(error) = fs::remove_file(dir.join("session"))
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(error.into());
+    }
+    down
+}
+
+pub(super) async fn relay(client: &str) -> Result<()> {
+    let dir = folder(client)?;
+    let session: Value = serde_json::from_slice(&fs::read(dir.join("session"))?)?;
+    let plan = &session["plan"];
+    let id = plan["model"].as_str().context("Missing model")?;
+    let (endpoint, item) = runtime::target(id, "opencode").await?;
+    ensure!(json!(endpoint) == plan["endpoint"], "Target changed");
+    ensure!(
+        json!(endpoint.managed.as_ref().map(|instance| &instance.id)) == plan["active"],
+        "Basalt changed"
+    );
+    let bearer = format!(
+        "Bearer {}",
+        session["key"].as_str().context("Missing secret")?
+    );
+    let list = bearer.clone();
+    let app = Router::new()
+        .route("/v1/chat/completions", post(complete))
+        .route("/v1/models", get(move |headers: HeaderMap| async move {
+            if headers.get("authorization").map(|v| v.as_bytes()) != Some(list.as_bytes()) {
+                return Err(StatusCode::UNAUTHORIZED);
+            }
+            let models = json!({"object":"list","data":[{"id":"selected","object":"model","owned_by":"kiln"}]});
+            Ok(([("content-type","application/json")], Body::from(models.to_string())))
+        }))
+        .layer(DefaultBodyLimit::max(32 << 20))
+        .with_state(Session { model:item["model"].clone(), bearer, endpoint });
+    let path = dir.join("socket/api");
+    if path.exists() {
+        fs::remove_file(&path)?
+    }
+    let mut stop = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let socket = UnixListener::bind(&path)?;
+    axum::serve(socket, app)
+        .with_graceful_shutdown(async move {
+            stop.recv().await;
+        })
+        .await?;
+    fs::remove_file(path)?;
+    Ok(())
+}

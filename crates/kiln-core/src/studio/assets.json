@@ -1,0 +1,42 @@
+{
+  "Qwen3.8-FN-UD-IQ2_XS": [
+    "https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt/resolve/main/Qwen3.8-FN-UD-IQ2_XS.basalt",
+    79859347594,
+    "ae1b92ab1380088be37f2c0b9a436b4249fe93dce4a7978529d59da549bd8a8e"
+  ],
+  "Qwen4-35B-A3B-MXFP8": [
+    "https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/resolve/main/Qwen4-35B-A3B-MXFP8.basalt",
+    61871688510,
+    "70435cdeaa6df633b8244d4b0ae115926338e8c713f7007f22d8def74e6b73c6"
+  ],
+  "Qwen4-35B-A3B-NVFP4": [
+    "https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/resolve/main/Qwen4-35B-A3B-NVFP4.basalt",
+    34384266513,
+    "09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0"
+  ],
+  "basalt": [
+    "https://github.com/jesdga95/basalt/releases/download/v0.11.0/basalt-v0.11.0-linux-x64.tar.gz",
+    111094181,
+    "393250d0c20e77e64867fb1edc11b9703d5d31d4ea129343b500070515854fdc"
+  ],
+  "basalt-ada": [
+    "https://github.com/KurrynDev13/Basalt-Ada/releases/download/v0.11.0-ada.4/basalt-v0.11.0-ada.4-linux-x64.tar.gz",
+    94696358,
+    "0258247fa0a26674d17897e8fc4cff3ed19ba062d4b3d620472878fd556a3c6c"
+  ],
+  "basalt-ampere": [
+    "https://github.com/dunkman/Basalt-Ampere/releases/download/v0.11.0-ampere.4/basalt-v0.11.0-ampere.4-linux-x64.tar.gz",
+    96887057,
+    "1d232f98cd43b2c9fed28057922beae0be7683e584b8321138ebd83e8b3207d0"
+  ],
+  "basalt-ampere-sm80": [
+    "https://github.com/dunkman/Basalt-Ampere/releases/download/v0.11.0-ampere.4/basalt-v0.11.0-ampere.4-linux-x64-sm80.tar.gz",
+    98237326,
+    "69a66318589e6c99963c5fb4cc299215ce37716bf66f31cdea6f480b281ebde1"
+  ],
+  "basalt-rtx40": [
+    "https://github.com/FahadAlAlawi/Basalt-RTX40/releases/download/Basalt-RTX40-v0.3.19/basalt-rtx40-v0.3.19-linux-x64.tar.gz",
+    115444326,
+    "86a90ab028dfa959d0859ac990546058e3c034492ce213d53c1a23f1fe75db92"
+  ]
+}

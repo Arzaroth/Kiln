@@ -10,6 +10,12 @@ Setup and updates detach through Omarchy. Download progress needs a byte total. 
 
 [Loopback Strata and Basalt](runtimes.md#standalone-strata-and-basalt) rows use the endpoint name as their runtime. A known loaded or unloaded state and a matching CLI action enable the memory control. Adapter rows only launch sessions. These endpoints have no file removal or downloaded model picker.
 
+## Compact launcher
+
+Press L in the [panel](../../Manager.qml) to open the [launcher](../../Studio.qml). The available models come from the selected runtime. A compatible Basalt build also offers a setup path with a pack picker and tuning controls. Verify installed pack checks the file against the pinned digest and shows the replacement size for a mismatch. A verified download replaces the damaged file only after confirmation. The cursor moves independently of the applied selection. A local console shortcut needs a validated port. A saved custom port opens an external app whose own settings control its provider.
+
+OpenCode and Pi use the explicit row through [Engine](../../Engine.qml) and leave the saved preference alone. Native recipes and peers stay in their Omarchy views. The launcher shows [dependencies](../architecture/deployment.md#dedicated-chat-apps) separately. Escape leaves a picker, then returns to inventory. The [Qt driver](../../tests/qml/drive.qml) checks switching clients, review order, late replies, the Qwen4 long-context limit and progress. The [comparison fixture](../../.repo/scenario.py) loads the manager on launcher changes, so a QML parsing error also fails the comparison.
+
 ## Downloaded Strata models
 
 Strata serves one model at a time. The other variants on disk follow the configured one as **Downloaded** rows. Their play button opens the [replacement review](add-model.md) with the context already set to the largest supported value up to the current one. The confirmation opens once the estimate arrives, with Cancel selected. The review has buttons for the other supported contexts.

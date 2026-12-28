@@ -24,6 +24,8 @@ pub struct Endpoint {
     pub container: Option<String>,
     #[serde(skip_deserializing)]
     pub service: Option<String>,
+    #[serde(skip)]
+    pub managed: Option<crate::studio::Instance>,
 }
 
 impl Endpoint {
@@ -106,6 +108,7 @@ pub fn endpoints(current: &Services) -> Result<BTreeMap<String, Endpoint>> {
                     Endpoint {
                         kind: name.into(),
                         port: 0,
+                        managed: None,
                         key_env: None,
                         context: None,
                         container: Some(router.id.clone()),
@@ -114,6 +117,12 @@ pub fn endpoints(current: &Services) -> Result<BTreeMap<String, Endpoint>> {
                 );
             }
         }
+    }
+    if let Some(engine) = crate::studio::managed()? {
+        ensure!(
+            result.insert("kiln-basalt".into(), engine).is_none(),
+            "Endpoint name kiln-basalt already in use"
+        );
     }
     Ok(result)
 }
@@ -197,6 +206,9 @@ pub async fn discover(name: &str, spec: &Endpoint) -> Result<Vec<Value>> {
     for row in &mut rows {
         let id = format!("{name}/{}", row["model"].as_str().unwrap());
         let profile = &presets[&id];
+        if spec.engine_api() && spec.container.is_none() {
+            row["console"] = json!(spec.port);
+        }
         let mut actions = vec!["opencode", "pi"];
         if (spec.kind == "ollama" || spec.engine_api())
             && row["parent"].is_null()

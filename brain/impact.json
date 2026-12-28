@@ -2,7 +2,8 @@
   "brain/architecture/deployment.md": [
     "AddService.qml",
     "crates/kiln-core/src/services.rs",
-    "crates/kiln-core/src/stack.rs"
+    "crates/kiln-core/src/stack.rs",
+    "crates/kiln-core/src/studio/front.rs"
   ],
   "brain/features/add-model.md": [
     "AddModel.qml",
@@ -15,10 +16,14 @@
   ],
   "brain/features/models.md": [
     "Models.js",
-    "crates/kiln-core/src/catalog.rs"
+    "crates/kiln-core/src/catalog.rs",
+    "Studio.qml"
   ],
   "brain/features/runtimes.md": [
-    "crates/kiln-core/src/runtime.rs"
+    "crates/kiln-core/src/runtime.rs",
+    "crates/kiln-core/src/studio.rs",
+    "crates/kiln-core/src/studio/bench.rs",
+    "crates/kiln-core/src/studio/assets.json"
   ],
   "brain/architecture/distribution.md": [
     "crates/kiln/src/project.rs",

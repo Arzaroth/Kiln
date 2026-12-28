@@ -146,7 +146,9 @@ pub async fn request(endpoint: &Endpoint, path: &str, payload: Payload) -> Resul
             }
             .json(&data),
         };
-        if let Some(key) = endpoint
+        if let Some(instance) = &endpoint.managed {
+            req = req.bearer_auth(instance.key()?);
+        } else if let Some(key) = endpoint
             .key_env
             .as_ref()
             .and_then(|k| std::env::var(k).ok())

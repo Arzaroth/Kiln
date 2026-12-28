@@ -75,9 +75,9 @@ impl Settings {
 }
 
 #[derive(Default, Serialize)]
-struct Daemon {
-    docker: Docker,
-    id: String,
+pub(crate) struct Daemon {
+    pub(crate) docker: Docker,
+    pub(crate) id: String,
 }
 
 impl Docker {
@@ -92,7 +92,7 @@ impl Docker {
     }
 }
 
-async fn local_daemon() -> Result<Daemon> {
+pub(crate) async fn local_daemon() -> Result<Daemon> {
     let host = match (env::var("DOCKER_CONTEXT"), env::var("DOCKER_HOST")) {
         (Err(_), Ok(host)) if !host.is_empty() => host,
         _ => {
