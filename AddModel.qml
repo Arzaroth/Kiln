@@ -292,7 +292,7 @@ Item {
                 }
                 Action {
                     text: "+"
-                    enabled: root.contextSize < 262144
+                    enabled: root.contextSize < 1048576
                     onClicked: root.contextSize *= 2
                 }
             }

@@ -177,6 +177,7 @@
   "newTag": "New tag, e.g. my-model:latest",
   "findModel": "Search models, e.g. gemma",
   "contextSetting": "Strata context",
+  "keepRoutes": "Existing LiteLLM routes stay unchanged and may need updating.",
   "contextEstimate": "Context for estimate",
   "addRoute": "Add to Open WebUI via LiteLLM",
   "routeWarning": "Adds a shared route and restarts LiteLLM. Existing fallback rules still apply.",

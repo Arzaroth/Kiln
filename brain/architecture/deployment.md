@@ -23,11 +23,13 @@ Use the arrow keys to browse, Tab to focus controls and Enter to review. Cancel 
 | Service | Choices in the bundled template |
 | --- | --- |
 | Ollama | CPU by default or NVIDIA when Docker advertises `nvidia.com/gpu=all`. Download weights separately with **+ Add model**. |
-| Strata | NVIDIA CDI and an 8k, 32k or 128k context. Startup can download the configured Qwen model. |
+| Strata | NVIDIA CDI and an 8k, 32k or 128k context. Choose Qwen3.8 Flash Next IQ2_XS or Qwen4 35B Compact before startup downloads the model. |
 | LiteLLM | Private router with generated credentials. Kiln includes it in the review when a service needs it and it is missing. |
 | Open WebUI | Loopback port from 1024 through 65535, default 8080. Open it from Services after startup. |
 
 Kiln edits only recognized versions of its own template. It saves the previous file as `compose.yaml.kiln-backup` before changing it. For custom projects the catalog uses the existing definitions and disables configuration controls. Check the image, device access and port exposure in the project before confirming. Undeclared services require a Compose definition. Stopped containers must be started from Services.
+
+On a fresh deployment with Strata first, selecting Qwen4 creates the `qwen4-35b` LiteLLM route to `qwen4-35b-a3b-compact`. Adding Strata to an existing project keeps its routes. Check them before using WebUI. Direct OpenCode and Pi sessions use the discovered ID. The service request accepts `qwen4: true` only for template Strata. Omitting it keeps the template's current selection.
 
 The panel reports configuration, image fetch, container startup and health checks for each service. Choose **Hide** to close the panel while the job runs. The job waits up to three minutes for Docker health after startup, or thirty minutes for Strata. **Running** means the image supplies no health check. **Healthy** means Docker reports a passing check. Neither guarantees a successful model response.
 

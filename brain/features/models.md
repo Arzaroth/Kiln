@@ -6,6 +6,10 @@ If there are no installed or available local text rows, the inventory falls back
 
 Setup and updates detach through Omarchy. Download progress needs a byte total. A trash icon on removable local rows opens a confirmation for that model. This also works during installation and after a failed download. Tailnet rows have no removal action. Confirming removal of the default displays an extra warning. Run opens the [selected harness](runtimes.md#clients) on a running recipe. Set default selects the local agent and persists the model using Omarchy's default selector.
 
+## Standalone engines
+
+[Loopback Strata and Basalt](runtimes.md#standalone-strata-and-basalt) rows use the endpoint name as their runtime. A known loaded or unloaded state and a matching CLI action enable the memory control. Adapter rows only launch sessions. These endpoints have no file removal or downloaded model picker.
+
 ## Downloaded Strata models
 
 Strata serves one model at a time. The other variants on disk follow the configured one as **Downloaded** rows. Their play button opens the [replacement review](add-model.md) with the context already set to the largest supported value up to the current one. The confirmation opens once the estimate arrives, with Cancel selected. The review has buttons for the other supported contexts.

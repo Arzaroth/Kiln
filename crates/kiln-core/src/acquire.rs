@@ -4,7 +4,7 @@ use crate::{
     fit::{self, GIB},
     reconfigure::{self, Edit},
     runtime::{self, Endpoint},
-    stack::{self, GPU},
+    stack,
     wire::{self, progress},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -110,8 +110,8 @@ impl Selection {
     async fn endpoint(&self) -> Result<Endpoint> {
         runtime::endpoints(&stack::services().await?)?
             .remove(&self.runtime)
-            .filter(|e| GPU.contains(&e.kind.as_str()))
-            .context("Choose a running Ollama or Strata runtime")
+            .filter(Endpoint::has_catalog)
+            .context("Choose a running Ollama or Compose Strata runtime")
     }
     fn family(&self) -> &str {
         self.name.split(" · ").next().unwrap()
@@ -127,7 +127,7 @@ impl Selection {
         if op == "engines" {
             return Ok(runtime::endpoints(&stack::services().await?)?
                 .into_iter()
-                .filter(|(_, e)| GPU.contains(&e.kind.as_str()))
+                .filter(|(_, e)| e.has_catalog())
                 .map(|(k, _)| k)
                 .collect());
         }
@@ -240,7 +240,7 @@ impl Selection {
     async fn plan(&self) -> Result<Plan> {
         let spec = self.endpoint().await?;
         ensure!(
-            (2048..=262144).contains(&self.context) && self.context.is_power_of_two(),
+            catalog::supported_context(self.context),
             "Unsupported context length"
         );
         let dir = config()?.join("stack");

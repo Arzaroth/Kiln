@@ -17,6 +17,8 @@ Item {
     property int index: 0
     property bool nvidia: false
     property string context: "128k"
+    property bool qwen4: false
+    readonly property string strataModel: qwen4 ? "Qwen4 35B · Compact" : "Qwen3.8 Flash Next · IQ2_XS"
     property var confirmation: null
     property string failure: ""
     property var progress: null
@@ -53,13 +55,17 @@ Item {
         index = i
         nvidia = !!catalog.settings && catalog.settings.nvidia
         context = catalog.settings ? catalog.settings.context : "128k"
+        qwen4 = !!catalog.settings && !!catalog.settings.qwen4
         port.text = catalog.settings ? String(catalog.settings.port) : ""
     }
     function request() {
         const data = {service: row.id, token: catalog.token}
         if (editable) {
             if (row.id === "ollama") data.nvidia = nvidia
-            if (row.id === "strata") data.context = context
+            if (row.id === "strata") {
+                data.context = context
+                data.qwen4 = qwen4
+            }
             if (row.id === "open-webui") data.port = Number(port.text)
         }
         return JSON.stringify(data)
@@ -84,7 +90,10 @@ Item {
         if (!catalog.settings) lines.push(t("customStack"))
         else if (row.id === "ollama") lines.push(nvidia ? "NVIDIA CDI" : "CPU")
         else if (row.id === "open-webui") lines.push("http://127.0.0.1:" + port.text)
-        else if (row.id === "strata") lines.push(t("contextSetting") + " · " + context)
+        else if (row.id === "strata") {
+            lines.push(strataModel, t("contextSetting") + " · " + context)
+            if (!catalog.fresh && qwen4 !== !!catalog.settings.qwen4) lines.push(t("keepRoutes"))
+        }
         if (row.id === "strata") lines.push(t("strataDownload"))
         return lines.join("\n")
     }
@@ -249,6 +258,11 @@ Item {
                 visible: root.editable && root.row.id === "ollama" && !root.catalog.nvidia && !root.catalog.problem
                 color: root.muted
                 text: root.t("cpuOnly")
+            }
+            RowLayout {
+                visible: root.editable && root.row.id === "strata"
+                Action { text: "Qwen3.8 Flash Next"; selected: !root.qwen4; onClicked: root.qwen4 = false }
+                Action { text: "Qwen4 35B"; selected: root.qwen4; onClicked: root.qwen4 = true }
             }
             RowLayout {
                 visible: root.editable && root.row.id === "strata"

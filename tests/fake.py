@@ -184,7 +184,7 @@ elif cmd == "docker":
             services = {k: {"image": "test/" + k, "environment": {"TOKEN": "private"}}
                         for k in ids if mode != "subset" or k == "ollama"}
             if "strata" in services:
-                services["strata"]["environment"]["CONTEXT"] = re.search(r"CONTEXT: (\w+)", source)[1]
+                services["strata"]["environment"].update(re.findall(r"^      (CONTEXT|FAMILY|MODEL|PRESET): (\S+)", source, re.M))
                 port = re.search(r"127.0.0.1:(\d+):8080", source)[1]
                 services["open-webui"]["ports"] = [{"published": port}]
             if source.count("nvidia.com/gpu=all") == 2:
@@ -283,7 +283,9 @@ elif cmd == "docker":
         row = dict(family="demo", variant="Q2", title="Coding", contexts=[8192], model="demo-q",
                    size=5, disk=6, weights=5, kv=1234, installed=False)
         emit([row, dict(row, family="kept", title="Kept", variant="Q4", model="kept-q", disk=0, installed=True,
-                        contexts=[1024, 8192, 204800, 262144, 524288])])
+                        contexts=[1024, 8192, 204800, 262144, 524288]),
+              dict(row, family="qwen4-35b-a3b", title="Qwen4 35B", variant="Compact",
+                   model="qwen4-35b-a3b-compact", contexts=[8192, 524288, 1048576])])
     elif "sh" in args:
         assert sys.stdin.read().startswith("FROM demo")
         if mode == "env":

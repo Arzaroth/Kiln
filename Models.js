@@ -285,6 +285,7 @@ function parseServices(data) {
         || !(data.problem === null || typeof data.problem === "string")) return null
     const settings = data.settings
     if (settings !== null && (!object(settings) || typeof settings.nvidia !== "boolean"
+        || (settings.qwen4 !== undefined && typeof settings.qwen4 !== "boolean")
         || !Number.isInteger(settings.port) || !["8k", "32k", "128k"].includes(settings.context))) return null
     const states = ["available", "healthy", "running", "starting", "unhealthy",
                     "stopped", "startRouter", "needsNvidia", "missingRouter", "undefinedService"]
@@ -333,7 +334,7 @@ function parseStack(data) {
         const supported = Array.isArray(m.actions) ? m.actions : []
         const memoryAction = m.loaded ? "unload" : "load"
         if (typeof m.loaded === "boolean" && supported.includes(memoryAction)
-            && (m.kind === "ollama" || (m.kind === "strata" && m.runtime === "strata")))
+            && ["ollama", "strata", "basalt", "basalt-rtx40", "basalt-ada", "basalt-ampere"].includes(m.kind))
             actions.push(memoryAction)
         if (m.kind === "ollama" && supported.includes("remove")) actions.push("remove")
         models.push({

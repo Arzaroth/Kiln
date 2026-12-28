@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Choose Qwen4 35B Compact when deploying Strata. The model picker now accepts contexts up to 1,048,576 tokens, subject to the selected Strata variant's limits.
+- Connect standalone Strata, Basalt, Basalt-RTX40, Basalt-Ada and Basalt-Ampere servers on loopback. Models shows the reported context and offers load and unload when the engine reports residency.
+
 ### Fixed
 
 - Image updates and rollbacks now show the original and selected versions together in a compact panel. A moving bar shows when the job is running.

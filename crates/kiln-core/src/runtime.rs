@@ -26,6 +26,48 @@ pub struct Endpoint {
     pub service: Option<String>,
 }
 
+impl Endpoint {
+    fn engine_api(&self) -> bool {
+        matches!(
+            self.kind.as_str(),
+            "strata" | "basalt" | "basalt-rtx40" | "basalt-ada" | "basalt-ampere"
+        )
+    }
+
+    pub fn has_catalog(&self) -> bool {
+        self.kind == "ollama" || (self.kind == "strata" && self.service.is_some())
+    }
+
+    fn engine_model(&self, item: &Value) -> Option<Value> {
+        if !item["alias_of"].is_null()
+            || item["architecture"]["output_modalities"]
+                .as_array()
+                .is_some_and(|m| !m.iter().any(|v| v == "text"))
+        {
+            return None;
+        }
+        let status = &item["status"];
+        let loaded = match status["value"].as_str().or_else(|| status.as_str()) {
+            Some("loaded") => Some(true),
+            Some("unloaded") => Some(false),
+            Some("starting" | "loading" | "failed") => return None,
+            _ => None,
+        };
+        let context = [
+            &item["context_length"],
+            &item["max_model_len"],
+            &item["meta"]["n_ctx"],
+        ]
+        .into_iter()
+        .filter_map(Value::as_u64)
+        .find(|n| *n > 0)
+        .or(self.context);
+        Some(
+            json!({"model":item["id"], "loaded":loaded, "context":context, "parent":item["parent"]}),
+        )
+    }
+}
+
 pub fn profiles() -> Result<Value> {
     let p = config()?.join("profiles.json");
     Ok(if p.exists() {
@@ -47,10 +89,11 @@ pub fn endpoints(current: &Services) -> Result<BTreeMap<String, Endpoint>> {
         ensure!(
             name_pattern.is_match(name)
                 && !matches!(name.as_str(), "service" | "omarchy" | "ollama" | "strata")
-                && matches!(
-                    spec.kind.as_str(),
-                    "ollama" | "llama.cpp" | "lmstudio" | "openai"
-                )
+                && (spec.engine_api()
+                    || matches!(
+                        spec.kind.as_str(),
+                        "ollama" | "llama.cpp" | "lmstudio" | "openai"
+                    ))
                 && spec.port > 0,
             "Invalid endpoint in endpoints.json"
         );
@@ -88,7 +131,7 @@ pub fn local_name(model: &str) -> bool {
 pub async fn discover(name: &str, spec: &Endpoint) -> Result<Vec<Value>> {
     let mut rows = vec![];
     match spec.kind.as_str() {
-        "strata" => {
+        "strata" if spec.service.is_some() => {
             let raw = output(
                 Command::new("docker").args([
                     "exec",
@@ -141,7 +184,11 @@ pub async fn discover(name: &str, spec: &Endpoint) -> Result<Vec<Value>> {
         _ => {
             let data = query(spec, "/v1/models", None).await?;
             for item in data["data"].as_array().context("Missing model list")? {
-                rows.push(json!({"model":item["id"],"loaded":null,"context":spec.context}));
+                if spec.engine_api() {
+                    rows.extend(spec.engine_model(item));
+                } else {
+                    rows.push(json!({"model":item["id"],"loaded":null,"context":spec.context}));
+                }
             }
         }
     }
@@ -151,7 +198,8 @@ pub async fn discover(name: &str, spec: &Endpoint) -> Result<Vec<Value>> {
         let id = format!("{name}/{}", row["model"].as_str().unwrap());
         let profile = &presets[&id];
         let mut actions = vec!["opencode", "pi"];
-        if GPU.contains(&spec.kind.as_str())
+        if (spec.kind == "ollama" || spec.engine_api())
+            && row["parent"].is_null()
             && let Some(loaded) = row["loaded"].as_bool()
         {
             actions.push(if loaded { "unload" } else { "load" });
@@ -343,10 +391,10 @@ pub async fn manage(
 ) -> Result<()> {
     let (spec, item) = target(identity, action).await?;
     let model = item["model"].as_str().unwrap();
-    if spec.kind == "strata" {
+    if spec.engine_api() {
         ensure!(
             matches!(action, "load" | "unload"),
-            "Unsupported Strata operation"
+            "Unsupported engine operation"
         );
         let reply = query(
             &spec,
@@ -356,7 +404,7 @@ pub async fn manage(
         .await?;
         ensure!(
             reply["model"] == model && reply["loaded"] == (action == "load"),
-            "Strata did not confirm the requested model state"
+            "Engine did not confirm the requested model state"
         );
         return Ok(());
     }

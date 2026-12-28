@@ -13,6 +13,7 @@ struct Settings {
     #[serde(skip)]
     images: Vec<(String, String)>,
     nvidia: bool,
+    qwen4: bool,
     context: String,
     port: u16,
 }
@@ -34,6 +35,7 @@ impl Settings {
         let settings = Self {
             images,
             nvidia: services["ollama"]["devices"].is_array(),
+            qwen4: services["strata"]["environment"]["FAMILY"] == "qwen4-35b-a3b",
             context: services["strata"]["environment"]["CONTEXT"]
                 .as_str()?
                 .into(),
@@ -57,6 +59,10 @@ impl Settings {
             );
         for (original, actual) in &self.images {
             text = text.replace(original, actual);
+        }
+        if self.qwen4 {
+            text = text.replace("FAMILY: qwen\n      MODEL: IQ2_XS",
+                "FAMILY: qwen4-35b-a3b\n      MODEL: Compact\n      PRESET: kiln-qwen4-35b-a3b-compact");
         }
         if self.nvidia {
             text = text.replace(
@@ -282,12 +288,13 @@ struct Request {
     service: String,
     token: String,
     nvidia: Option<bool>,
+    qwen4: Option<bool>,
     context: Option<String>,
     port: Option<u16>,
 }
 
 impl Request {
-    fn configured_manifest(&self, mut manifest: Value) -> Result<Value> {
+    fn configured_manifest(&self, mut manifest: Value, source: &str) -> Result<Value> {
         let service = &mut manifest["services"][&self.service];
         match self.service.as_str() {
             "ollama" if self.nvidia == Some(true) => {
@@ -299,7 +306,19 @@ impl Request {
                     .context("Missing Ollama service")?
                     .remove("devices");
             }
-            "strata" => service["environment"]["CONTEXT"] = json!(self.context),
+            "strata" => {
+                let selected = &stack::yaml(source)?["services"]["strata"]["environment"];
+                let env = service["environment"]
+                    .as_object_mut()
+                    .context("Missing Strata environment")?;
+                for key in ["CONTEXT", "FAMILY", "MODEL", "PRESET"] {
+                    if selected[key].is_null() {
+                        env.remove(key);
+                    } else {
+                        env.insert(key.into(), selected[key].clone());
+                    }
+                }
+            }
             _ => {
                 let port = service
                     .pointer_mut("/ports/0/published")
@@ -312,6 +331,10 @@ impl Request {
 
     fn configure(&self, catalog: &Catalog) -> Result<String> {
         let mut settings = Settings::read(&catalog.source);
+        ensure!(
+            self.qwen4.is_none() || (self.service == "strata" && settings.is_some()),
+            "Model selection requires the Strata template"
+        );
         match (self.service.as_str(), &mut settings) {
             ("ollama", Some(s)) => {
                 s.nvidia = self.nvidia.context("Select CPU or NVIDIA")?;
@@ -327,6 +350,7 @@ impl Request {
                     "Invalid Strata context"
                 );
                 s.context = context.into();
+                s.qwen4 = self.qwen4.unwrap_or(s.qwen4);
             }
             ("open-webui", Some(s)) => {
                 s.port = self
@@ -473,7 +497,7 @@ pub async fn install(data: &str) -> Result<()> {
         ensure!(manifest["name"] == "kiln", "Compose project name changed");
         fingerprint(&manifest, &source, &inputs)?
     } else if source != catalog.source {
-        let expected = request.configured_manifest(catalog.manifest)?;
+        let expected = request.configured_manifest(catalog.manifest, &source)?;
         ensure!(
             inputs(&dir)? == catalog.inputs,
             "Compose configuration changed"

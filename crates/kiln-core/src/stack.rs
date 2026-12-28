@@ -222,10 +222,13 @@ pub(crate) fn initialize_with(compose: &str) -> Result<PathBuf> {
     let target = root.join("stack");
     ensure!(!target.exists(), "A Kiln deployment already exists");
     let temp = tempfile::tempdir_in(root)?;
-    for (name, data) in [
-        ("compose.yaml", compose),
-        ("litellm.yaml", include_str!("../templates/litellm.yaml")),
-    ] {
+    let mut routes = include_str!("../templates/litellm.yaml").to_owned();
+    if yaml(compose)?["services"]["strata"]["environment"]["FAMILY"] == "qwen4-35b-a3b" {
+        routes = routes
+            .replace("qwen3.8-flash-next-iq2_xs", "qwen4-35b-a3b-compact")
+            .replace("qwen3.8-flash", "qwen4-35b");
+    }
+    for (name, data) in [("compose.yaml", compose), ("litellm.yaml", &routes)] {
         write(&temp.path().join(name), data)?;
     }
     write(
