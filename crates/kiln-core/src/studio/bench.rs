@@ -19,14 +19,23 @@ async fn sample(endpoint: &Endpoint, model: &str) -> Result<Value> {
     let mut first = None;
     let mut usage = Value::Null;
     let mut last = start;
+    let mut done = false;
     while let Some(line) = lines.next_line().await? {
+        ensure!(
+            !line
+                .strip_prefix("event:")
+                .is_some_and(|s| s.trim() == "error"),
+            "Benchmark stream failed"
+        );
         let Some(data) = line.strip_prefix("data:") else {
             continue;
         };
         if data.trim() == "[DONE]" {
+            done = true;
             break;
         }
         let chunk: Value = serde_json::from_str(data)?;
+        ensure!(chunk["error"].is_null(), "Benchmark stream failed");
         if chunk["usage"].is_object() {
             usage = chunk["usage"].clone();
         }
@@ -39,6 +48,7 @@ async fn sample(endpoint: &Endpoint, model: &str) -> Result<Value> {
             first.get_or_insert(last);
         }
     }
+    ensure!(done, "Benchmark stream ended early");
     let first = first.context("No streamed tokens")?;
     let tokens = usage["completion_tokens"]
         .as_u64()
