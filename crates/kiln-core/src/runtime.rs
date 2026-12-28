@@ -25,7 +25,7 @@ pub struct Endpoint {
     #[serde(skip_deserializing)]
     pub service: Option<String>,
     #[serde(skip)]
-    pub managed: Option<String>,
+    pub managed: Option<crate::studio::Instance>,
 }
 
 impl Endpoint {

@@ -50,7 +50,7 @@ pub(super) async fn plan(r: &Request) -> Result<Value> {
         "Docker target changed"
     );
     Ok(
-        json!({"model":r.model,"port":r.port,"daemon":daemon.id,"endpoint":endpoint,"active":endpoint.managed,"context":item["context"]}),
+        json!({"model":r.model,"port":r.port,"daemon":daemon.id,"endpoint":endpoint,"active":endpoint.managed.as_ref().map(|instance| &instance.id),"context":item["context"]}),
     )
 }
 
@@ -270,7 +270,10 @@ pub(super) async fn relay(client: &str) -> Result<()> {
     let id = plan["model"].as_str().context("Missing model")?;
     let (endpoint, item) = runtime::target(id, "opencode").await?;
     ensure!(json!(endpoint) == plan["endpoint"], "Target changed");
-    ensure!(json!(endpoint.managed) == plan["active"], "Basalt changed");
+    ensure!(
+        json!(endpoint.managed.as_ref().map(|instance| &instance.id)) == plan["active"],
+        "Basalt changed"
+    );
     let bearer = format!(
         "Bearer {}",
         session["key"].as_str().context("Missing secret")?

@@ -54,23 +54,34 @@ fn read(name: &str) -> Result<Value> {
 fn save(name: &str, data: &Value) -> Result<()> {
     stack::write(&root()?.join(name), serde_json::to_vec(data)?)
 }
-fn instance(key: &str) -> String {
-    format!("{:x}", Sha256::digest(key))[..32].to_owned()
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Instance {
+    id: String,
+    fingerprint: String,
 }
-pub(crate) fn key(id: &str) -> Result<String> {
-    let key = fs::read_to_string(root()?.join("key"))?;
-    ensure!(
-        instance(&key) == id && read("active")?["id"] == id,
-        "Basalt session expired"
-    );
-    Ok(key)
+
+fn fingerprint(key: &str) -> String {
+    format!("{:x}", Sha256::digest(key))
 }
-fn endpoint(engine: &str, port: u16, id: String) -> Endpoint {
+
+impl Instance {
+    pub(crate) fn key(&self) -> Result<String> {
+        let key = fs::read_to_string(root()?.join("key"))?;
+        ensure!(
+            fingerprint(&key) == self.fingerprint && read("active")?["id"] == self.id,
+            "Basalt session expired"
+        );
+        Ok(key)
+    }
+}
+
+fn endpoint(engine: &str, port: u16, instance: Instance) -> Endpoint {
     Endpoint {
         kind: engine.trim_end_matches("-sm80").into(),
         port,
         key_env: None,
-        managed: Some(id),
+        managed: Some(instance),
         context: None,
         service: None,
         container: None,
@@ -82,13 +93,18 @@ pub(crate) fn managed() -> Result<Option<Endpoint>> {
         return Ok(None);
     }
     let r: Request = serde_json::from_value(state["request"].clone())?;
+    let id = unit_id(&state)?.to_owned();
+    let fingerprint = match state.get("key_fingerprint") {
+        Some(value) => value
+            .as_str()
+            .context("Invalid key fingerprint")?
+            .to_owned(),
+        None => fingerprint(&fs::read_to_string(root()?.join("key"))?),
+    };
     Ok(Some(endpoint(
         &r.engine,
         r.port,
-        state["id"]
-            .as_str()
-            .context("Missing unit identity")?
-            .into(),
+        Instance { id, fingerprint },
     )))
 }
 
@@ -255,12 +271,15 @@ async fn install(r: &Request, replace: bool) -> Result<()> {
     fetch(&r.model, false, replace).await
 }
 
-fn unit(active: &Value) -> Result<String> {
-    let id = active["id"]
+fn unit_id(active: &Value) -> Result<&str> {
+    active["id"]
         .as_str()
         .filter(|s| s.len() == 32 && s.bytes().all(|c| c.is_ascii_hexdigit()))
-        .context("Missing unit identity")?;
-    Ok(format!("kiln-basalt-{id}.service"))
+        .context("Missing unit identity")
+}
+
+fn unit(active: &Value) -> Result<String> {
+    Ok(format!("kiln-basalt-{}.service", unit_id(active)?))
 }
 async fn stop_unit(name: &str) -> Result<()> {
     let state = output(
@@ -315,8 +334,9 @@ fn arguments(r: &Request) -> Result<Vec<String>> {
 async fn start(r: &Request) -> Result<Endpoint> {
     let dir = location(&r.engine, true)?;
     let key = stack::secret()?;
-    let id = instance(&key);
-    let active = json!({"id":id,"request":r});
+    let fingerprint = fingerprint(&key);
+    let id = fingerprint[..32].to_owned();
+    let active = json!({"id":id,"key_fingerprint":fingerprint,"request":r});
     let name = unit(&active)?;
     stack::write(&root()?.join("key"), key)?;
     save("active", &active)?;
@@ -343,7 +363,7 @@ async fn start(r: &Request) -> Result<Endpoint> {
         fs::remove_file(root()?.join("active"))?;
         return Err(e);
     }
-    Ok(endpoint(&r.engine, r.port, id))
+    Ok(endpoint(&r.engine, r.port, Instance { id, fingerprint }))
 }
 
 impl Request {
