@@ -1,6 +1,7 @@
 use super::*;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, BufReader},
+    signal::unix::{SignalKind, signal},
     time::{Duration, Instant, sleep, timeout},
 };
 
@@ -102,28 +103,62 @@ pub(super) async fn run(r: &Request, plan: &Value) -> Result<()> {
     Ok(())
 }
 
-pub(super) async fn optimize(r: &Request) -> Result<Request> {
+async fn ready(server: &Endpoint, model: &str) -> Result<()> {
+    let name = unit(&read("active")?)?;
+    loop {
+        let state = output(
+            Command::new("systemctl").args([
+                "--user",
+                "show",
+                "--property=ActiveState",
+                "--value",
+                &name,
+            ]),
+            &[],
+            10,
+        )
+        .await?;
+        ensure!(
+            matches!(state.trim(), "active" | "activating"),
+            "Basalt exited before loading the model. Check CUDA and memory settings."
+        );
+        if let Ok(rows) = runtime::discover(NAME, server).await
+            && rows
+                .iter()
+                .any(|m| m["model"] == model && m["loaded"] != false)
+        {
+            return Ok(());
+        }
+        sleep(Duration::from_secs(2)).await;
+    }
+}
+
+pub(super) async fn launch(r: Request) -> Result<Request> {
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    let optimize = r.action == "optimize";
+    let formats = if optimize {
+        vec!["int8", "k8v4", "fp16"]
+    } else {
+        vec![r.kv.as_str()]
+    };
     let mut best = None;
     let mut top = 0.;
-    for kv in ["int8", "k8v4", "fp16"] {
+    for kv in formats {
         let mut trial = r.clone();
-        trial.kv = kv.into();
-        trial.profile = "custom".into();
-        wire::progress(kv, 0, 0);
-        start(&trial).await?;
-        let server = managed()?.context("Missing Basalt session")?;
-        let result = async {
-            let wait = async {
-                loop {
-                    if let Ok(rows) = runtime::discover(NAME, &server).await
-                        && rows.iter().any(|m| m["model"] == r.model)
-                    {
-                        break;
-                    }
-                    sleep(Duration::from_secs(2)).await;
-                }
-            };
-            timeout(Duration::from_secs(180), wait).await?;
+        if optimize {
+            trial.kv = kv.into();
+            trial.profile = "custom".into();
+            wire::progress(kv, 0, 0);
+        }
+        let server = start(&trial).await?;
+        let work = async {
+            timeout(Duration::from_secs(180), ready(&server, &r.model))
+                .await
+                .context("Timed out loading Basalt")??;
+            if !optimize {
+                return Ok(None);
+            }
             measure(
                 &server,
                 &r.model,
@@ -131,14 +166,25 @@ pub(super) async fn optimize(r: &Request) -> Result<Request> {
                 &json!(trial),
             )
             .await
+            .map(Some)
+        };
+        let result = tokio::select! {
+            biased;
+            _ = interrupt.recv() => None,
+            _ = terminate.recv() => None,
+            outcome = work => Some(outcome),
+        };
+        if let Some(Ok(None)) = result {
+            return Ok(trial);
         }
-        .await;
         stop().await?;
-        if let Ok(rate) = result
-            && rate > top
-        {
-            best = Some(trial);
-            top = rate;
+        match result.context("Basalt launch interrupted")? {
+            Ok(Some(rate)) if rate > top => {
+                best = Some(trial);
+                top = rate;
+            }
+            Err(error) if !optimize => return Err(error),
+            _ => {}
         }
     }
     best.context("No usable measurements. Check the engine and memory budget.")

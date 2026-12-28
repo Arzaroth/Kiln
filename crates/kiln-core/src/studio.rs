@@ -304,10 +304,11 @@ fn arguments(r: &Request) -> Result<Vec<String>> {
     ])
 }
 
-async fn start(r: &Request) -> Result<()> {
+async fn start(r: &Request) -> Result<Endpoint> {
     let dir = location(&r.engine, true)?;
     let key = stack::secret()?;
-    let active = json!({"id":instance(&key),"request":r});
+    let id = instance(&key);
+    let active = json!({"id":id,"request":r});
     let name = unit(&active)?;
     stack::write(&root()?.join("key"), key)?;
     save("active", &active)?;
@@ -334,7 +335,7 @@ async fn start(r: &Request) -> Result<()> {
         fs::remove_file(root()?.join("active"))?;
         return Err(e);
     }
-    Ok(())
+    Ok(endpoint(&r.engine, r.port, id))
 }
 
 impl Request {
@@ -469,16 +470,11 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
         "install" => install(&r).await?,
         "stop" => stop().await?,
         "start" | "optimize" => {
-            if r.action == "optimize" {
-                r = bench::optimize(&r).await?;
-            }
+            r = bench::launch(r).await?;
             let mut profiles = read("profiles")?;
             profiles[format!("{}/{}/{}", plan["gpu"].as_str().unwrap(), r.engine, r.model)] =
                 json!(r);
             save("profiles", &profiles)?;
-            if r.action == "start" {
-                start(&r).await?
-            }
         }
         "benchmark" => bench::run(&r, &plan).await?,
         _ => front::apply(&r, &plan).await?,
