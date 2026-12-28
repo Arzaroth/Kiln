@@ -12,7 +12,7 @@ Setup and updates detach through Omarchy. Download progress needs a byte total. 
 
 ## Compact launcher
 
-Press L in the [panel](../../Manager.qml) to open the [launcher](../../Studio.qml). The available models come from the selected runtime. A compatible Basalt build also offers a setup path with a pack picker and tuning controls. The cursor moves independently of the applied selection. A local console shortcut needs a validated port. A saved custom port opens an external app whose own settings control its provider.
+Press L in the [panel](../../Manager.qml) to open the [launcher](../../Studio.qml). The available models come from the selected runtime. A compatible Basalt build also offers a setup path with a pack picker and tuning controls. Verify installed pack checks the file against the pinned digest and shows the replacement size for a mismatch. A verified download replaces the damaged file only after confirmation. The cursor moves independently of the applied selection. A local console shortcut needs a validated port. A saved custom port opens an external app whose own settings control its provider.
 
 OpenCode and Pi use the explicit row through [Engine](../../Engine.qml) and leave the saved preference alone. Native recipes and peers stay in their Omarchy views. The launcher shows [dependencies](../architecture/deployment.md#dedicated-chat-apps) separately. Escape leaves a picker, then returns to inventory. The [Qt driver](../../tests/qml/drive.qml) checks switching clients, review order, late replies, the Qwen4 long-context limit and progress. The [comparison fixture](../../.repo/scenario.py) loads the manager on launcher changes, so a QML parsing error also fails the comparison.
 

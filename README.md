@@ -176,17 +176,20 @@ also need a local Docker daemon and Compose v2.
 
 Choose a Qwen4 or Qwen3.8 Flash Next pack and review its size before
 installing. The pinned archives and packs are verified before use.
+Use **Verify installed pack** with Basalt stopped to check a local copy.
+Review the replacement download if the checksum has changed.
 Allow extra space for Python dependencies and temporary files.
 **Performance** offers speed, balance, quality and long-context presets.
 Select a setting repeatedly to change it. Context is an allocation
 limit. A large value can exhaust memory before your first prompt.
 
-Start Basalt, refresh once it has loaded, then select the running engine
-to choose a frontend. Kiln keeps its files in ~/.config/kiln/studio.
+Start Basalt and wait for the selected model to load. Reopen coding
+sessions after each restart. Choose a frontend on the running engine. Kiln keeps its files in ~/.config/kiln/studio.
 The console can request the token in the key file there. Keep it private.
 You can also [register your own server](#connect-runtimes).
 
 **Run benchmark** measures three short synthetic generations.
+Failed or incomplete streams are discarded.
 **Compare runs** shows median decode speed, first-token delay and actual
 token counts. With managed Basalt stopped, **Find fastest KV cache** tries
 three formats and saves the fastest measured setting. Throughput depends

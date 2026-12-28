@@ -16,7 +16,7 @@
 
 **Tests** `tests/test_studio.py` simulates release verification, GPU selection, local serving, synthetic measurements, frontend projects and authenticated requests. `tests/qml/drive.qml` and `tests/qml/run.sh` exercise the selection and review flows offscreen. `.repo/scenario.py` includes launcher-only changes in the Qt comparison.
 
-**Evidence** The user explicitly chose the compact bar. The [Basalt installation guide](https://github.com/jesdga95/basalt/blob/main/docs/install.md) describes the release layout and Python environment. The release archives were checked for the executable and lockfile. Qt captures used simulated services. On 2026-12-28 the agent reproduced the Qt 6.10.2 parser failure from PR 25 on fbc4919. The long preset retains its key and uses a separate contextLimit variable.
+**Evidence** The user explicitly chose the compact bar. The [Basalt installation guide](https://github.com/jesdga95/basalt/blob/main/docs/install.md) describes the release layout and Python environment. The release archives were checked for the executable and lockfile. Qt captures used simulated services. On 2026-12-28 the agent reproduced the Qt 6.10.2 parser failure from PR 25 on fbc4919. The long preset retains its key and uses a separate contextLimit variable. The agent reproduced all seven first-round review findings on that head with temporary homes. Managed clients must expire on restart, launch must verify readiness, failed or interrupted trials must stop, partial streams cannot score, reinstall must recheck the pack and failed frontend changes must be recoverable.
 
 **Revisit** Recheck the pins, GPU compatibility, frontend environment variables and measurement protocol when releases or supported platforms change.
 
