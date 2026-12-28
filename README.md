@@ -142,6 +142,58 @@ still finish. Models without a load control can load on the first request.
 - **Omarchy** shows the native catalog. **Tailnet** manages native shares.
   Without a deployment or endpoints, the widget shows just the native views.
 
+### Choose an engine, model and client
+
+Open **Launcher** or press **L** in the bar. Pick a running engine and
+model, then choose a frontend. Use the arrow keys and Enter, or click a
+row. Escape goes back. The footer shows what this selection needs.
+Private Compose engines use LiteLLM for network access. Standalone servers
+can run without it. Native recipes and Tailnet remain in their own tabs.
+
+- **OpenCode** and **Pi** apply to this launch only. Use the gear to
+  change your default. **Engine console** opens a standalone Basalt or
+  Strata API port in your browser if that server provides a page there.
+  **Custom** saves a shortcut to a local HTTP port. Configure its provider
+  directly in that app.
+- **Open WebUI**, **LibreChat**, **LobeHub** and **AnythingLLM** each get
+  a dedicated local Compose project and a private link to the model.
+  Review the port and required services, confirm setup, then choose
+  **Open** and complete any account setup. These projects are separate
+  from the shared Open WebUI in Services. External features and plugins
+  have their own network settings. See [dedicated chat apps](brain/architecture/deployment.md#dedicated-chat-apps).
+- **Disconnect** stops a dedicated app and its link while keeping data
+  volumes. Disconnect before switching its model. If startup fails or a
+  session ends, disconnect and set up again.
+
+### Set up and measure Basalt
+
+On Linux x86-64 with a supported NVIDIA GPU, open **Engine** and select
+a suggested build. Kiln checks GPU 0. RTX 40 users can compare RTX40
+and Ada. Upstream and Ampere builds appear on compatible GPUs.
+Install the NVIDIA driver, CUDA 13 with cuBLAS, uv, curl, tar and
+coreutils. Managed services use user systemd. The optional chat apps
+also need a local Docker daemon and Compose v2.
+
+Choose a Qwen4 or Qwen3.8 Flash Next pack and review its size before
+installing. The pinned archives and packs are verified before use.
+Allow extra space for Python dependencies and temporary files.
+**Performance** offers speed, balance, quality and long-context presets.
+Select a setting repeatedly to change it. Context is an allocation
+limit. A large value can exhaust memory before your first prompt.
+
+Start Basalt, refresh once it has loaded, then select the running engine
+to choose a frontend. Kiln keeps its files in ~/.config/kiln/studio.
+The console can request the token in the key file there. Keep it private.
+You can also [register your own server](#connect-runtimes).
+
+**Run benchmark** measures three short synthetic generations.
+**Compare runs** shows median decode speed, first-token delay and actual
+token counts. With managed Basalt stopped, **Find fastest KV cache** tries
+three formats and saves the fastest measured setting. Throughput depends
+on prompt length, buffering and memory pressure. These tests do not
+measure long-context performance or answer quality. See the
+[measurement protocol](brain/features/runtimes.md#managed-basalt).
+
 ### Add a model from the bar
 
 Click **+ Add model** or press **+**. Choose a running runtime, then search

@@ -53,6 +53,12 @@ Use `kiln deploy strata --apply` only when ready for that runtime. For version s
 
 Edit private aliases, credentials and fallback policy in the managed litellm.yaml and .env. Apply changes deliberately to the affected service. `kiln routes` reads the file and reports model IDs and explicit fallbacks for visible aliases. It is not a live routing trace. Neither the bar nor the CLI lists credentials. Check all providers and policy rules when privacy matters.
 
+## Dedicated chat apps
+
+The [launcher](../../Studio.qml) lists prerequisites separately. LiteLLM provides access to private Compose runtimes. Standalone endpoints can run independently. The [frontend controller](../../crates/kiln-core/src/studio/front.rs) checks the local Docker daemon and uses one randomly named project per app. Each project binds a loopback port and includes an internal socket forwarder. LibreChat also needs MongoDB. LobeHub uses PostgreSQL and Redis. Images are pinned by digest. No project receives the Docker socket or provider credentials.
+
+The user service accepts a private bearer token on a Unix socket. It exposes model discovery for a single synthetic ID and authenticates chat completions for that ID. The [coding bridge](../../crates/kiln-core/src/clients.rs) retains its separate session lifetime and restricted routes. Frontend setup records the project before starting it so disconnect can clean up a failed pull. Disconnect stops the link and app and preserves named volumes. See the [relay and deployment tests](../../tests/test_studio.py).
+
 ## Sources
 
 [Service panel](../../AddService.qml), [service deployment](../../crates/kiln-core/src/services.rs), [Stack operations](../../crates/kiln-core/src/stack.rs), [commands](../../crates/kiln/src/main.rs), [Compose template](../../crates/kiln-core/templates/compose.yaml), [router template](../../crates/kiln-core/templates/litellm.yaml), [adoption tests](../../tests/test_binary.py)
