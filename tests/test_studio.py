@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import http.client
 import json
+import signal
 import os
 from pathlib import Path
 import socket
@@ -37,6 +39,7 @@ class Server(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(dict(data=[dict(id=PACK, context_length=8192, status="loaded")])).encode())
 
     def do_POST(self):
+        (Path.home() / "received").touch()
         assert self.path == "/v1/chat/completions"
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         assert request["model"] == PACK
@@ -46,7 +49,13 @@ class Server(BaseHTTPRequestHandler):
                 frame = {"choices": [{"delta": {delta: "test"}}]}
                 self.wfile.write(b"data: " + json.dumps(frame).encode() + b"\n\n")
                 time.sleep(0.005)
-            self.wfile.write(b'data: {"usage":{"prompt_tokens":250,"completion_tokens":8}}\n\ndata: [DONE]\n')
+            self.wfile.write(b'data: {"usage":{"prompt_tokens":250,"completion_tokens":8}}\n\n')
+            if (Path.home() / "event").exists():
+                self.wfile.write(b'event: error\n')
+            if (Path.home() / "error").exists():
+                self.wfile.write(b'data: {"error":{"message":"private"}}\n\n')
+            if not (Path.home() / "eof").exists():
+                self.wfile.write(b'data: [DONE]\n')
         else:
             self.wfile.write(b'{"ok":true}')
 
@@ -56,6 +65,19 @@ def simulate():
     home = Path.home()
     args = sys.argv[1:]
     mode = os.getenv("MODE")
+    if program == "opencode":
+        store = home / ".config/kiln/studio"
+        cfg = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])["provider"]["kiln"]["options"]
+        state = json.loads((store / "active").read_text())
+        state["id"] = "0" * 32
+        state["request"]["port"] = port()
+        (store / "active").write_text(json.dumps(state))
+        (store / "key").write_text("replacement")
+        connection = http.client.HTTPConnection(cfg["baseURL"].split("/")[2], timeout=3)
+        connection.request("POST", "/v1/chat/completions", '{"model":"selected"}',
+                           {"Authorization": "Bearer " + cfg["apiKey"]})
+        assert connection.getresponse().status == 502
+        return
     if program == "nvidia-smi" and mode == "cpu":
         return
     if program == "nvidia-smi":
@@ -68,7 +90,9 @@ def simulate():
             file.truncate(size)
     elif program == "sha256sum":
         size = Path(args[0]).stat().st_size
-        print("wrong" if mode == "checksum" else next(v[2] for v in ASSETS.values() if v[1] == size))
+        with Path(args[0]).open("rb") as file:
+            damaged = file.read(1) != bytes(1)
+        print("wrong" if mode == "checksum" or damaged else next(v[2] for v in ASSETS.values() if v[1] == size))
     elif program == "tar":
         root = Path(args[-1]) / "release"
         (root / "bin").mkdir(parents=True)
@@ -81,6 +105,14 @@ def simulate():
         sys.exit(mode == "cuda")
     elif program == "systemd-run":
         if "relay" in args:
+            if (home / ".config/kiln/stack").exists():
+                assert "--setenv=DOCKER_HOST=unix:///test" in args
+                assert "--property=UnsetEnvironment=DOCKER_CONTEXT" in args
+            if mode == "relay":
+                sys.exit(1)
+            (home / "link").touch()
+            return
+        if mode == "dead":
             return
         assert args[args.index("--alias") + 1] == PACK
         assert args[args.index("--host") + 1] == "127.0.0.1"
@@ -96,12 +128,21 @@ def simulate():
             (home / "pid").write_text(str(child.pid))
     elif program == "systemctl":
         if "show" in args:
-            print("loaded")
-        elif "-link.service" not in args[-1]:
+            print("failed" if mode == "dead" else "active" if "--property=ActiveState" in args else "loaded")
+        elif "-link.service" in args[-1]:
+            (home / "link").unlink(missing_ok=True)
+        elif (home / "pid").exists():
             os.kill(int((home / "pid").read_text()), 15)
             (home / "pid").unlink()
     elif program == "docker":
-        if args[0] == "context":
+        if args[0] == "exec":
+            assert args[1:] == ["b" * 12, "strata", "status", "--json"]
+            print(json.dumps(dict(snapshot=dict(model=dict(id=PACK, loaded=True, context=8192)))))
+        elif "ps" in args:
+            identifier = "c" if mode == "daemon" and os.environ.get("DOCKER_HOST") == "unix:///test" else "a"
+            for name, part in [("strata", "b"), ("litellm", identifier)]:
+                print(json.dumps(dict(Service=name, ID=part * 12, State="running", Health="healthy")))
+        elif args[0] == "context":
             print("unix:///test")
         elif args[0] == "info":
             print("test")
@@ -112,8 +153,14 @@ def simulate():
             assert all("@sha256:" in s["image"] for s in services.values())
             assert services["chat"]["ports"][0].startswith("127.0.0.1:")
             assert "ports" not in services["link"]
-            if mode == "pull" and "up" in args:
-                sys.exit(1)
+            if "up" in args:
+                (home / "deployment").touch()
+                if mode in ("pull", "cleanup"):
+                    sys.exit(1)
+            else:
+                if mode == "cleanup":
+                    sys.exit(1)
+                (home / "deployment").unlink(missing_ok=True)
     else:
         with HTTPServer(("127.0.0.1", 0), Server, bind_and_activate=False) as server:
             server.socket.close()
@@ -131,7 +178,7 @@ class Studio(unittest.TestCase):
     def setUp(self):
         test_binary.Kiln.setUp(self)
         self.addCleanup(self.cleanup)
-        for cmd in "df curl sha256sum tar uv systemd-run systemctl nvidia-smi docker".split():
+        for cmd in "opencode df curl sha256sum tar uv systemd-run systemctl nvidia-smi docker".split():
             path = self.home / cmd
             path.unlink(missing_ok=True)
             path.symlink_to(Path(__file__).resolve())
@@ -232,9 +279,93 @@ class Studio(unittest.TestCase):
                 secret.write_bytes(saved)
             self.apply("disconnect", client=client)
             self.assertNotIn(client, self.status()["frontends"])
-        self.apply("connect", failure="pull", **settings)
+        self.apply("stop")
+
+    def test_compose_frontend(self):
+        self.stack.mkdir(parents=True)
+        self.env.pop("DOCKER_HOST", None)
+        self.env.pop("DOCKER_CONTEXT", None)
+        settings = dict(client="webui", model=f"strata/{PACK}", port=port())
+        self.apply("connect", failure="daemon", **settings)
+        self.apply("connect", **settings)
+        self.apply("disconnect", client="webui")
+
+    def test_expired_bridge(self):
+        self.apply("install", **self.settings)
+        self.apply("start", **self.settings)
+        self.cli("opencode", f"kiln-basalt/{PACK}")
+        self.assertFalse((self.home / "received").exists())
+
+    def test_failed_start(self):
+        self.apply("install", **self.settings)
+        self.apply("start", failure="dead", **self.settings)
+        self.assertIsNone(self.status()["active"])
+        self.preview("start", **self.settings)
+
+    def test_frontend_rollback(self):
+        self.apply("install", **self.settings)
+        self.apply("start", **self.settings)
+        settings = dict(client="webui", model=f"kiln-basalt/{PACK}", port=port())
+        for failure in ("pull", "relay"):
+            self.apply("connect", failure=failure, **settings)
+            self.assertNotIn("webui", self.status()["frontends"] or {})
+            self.assertFalse((self.store / "webui/session").exists())
+            self.assertFalse((self.home / "link").exists())
+            self.assertFalse((self.home / "deployment").exists())
+            self.preview("stop")
+        self.apply("connect", failure="cleanup", **settings)
+        self.assertTrue(self.status()["frontends"]["webui"]["pending"])
         self.apply("disconnect", client="webui")
         self.apply("stop")
+
+    def test_retry_disconnect(self):
+        self.apply("install", **self.settings)
+        self.apply("start", **self.settings)
+        self.apply("connect", client="webui", model=f"kiln-basalt/{PACK}", port=port())
+        session = self.store / "webui/session"
+        session.unlink()
+        session.mkdir()
+        self.apply("disconnect", client="webui", failure="directory")
+        session.rmdir()
+        self.apply("disconnect", client="webui")
+        self.apply("stop")
+
+    def test_damaged_pack(self):
+        self.apply("install", **self.settings)
+        pack = self.store / (PACK + ".basalt")
+        with pack.open("r+b") as out:
+            out.write(b"!")
+        plan = self.preview("install", **self.settings)
+        self.assertEqual(plan["download"], ASSETS[PACK][1])
+        self.assertTrue(plan["replace"])
+        self.apply("install", failure="checksum", **self.settings)
+        self.assertTrue(self.preview("install", **self.settings)["replace"])
+        self.apply("install", **self.settings)
+        self.assertEqual(self.preview("install", **self.settings)["download"], 0)
+
+    def test_failed_stream(self):
+        self.apply("install", **self.settings)
+        self.apply("start", **self.settings)
+        for marker in ("error", "event", "eof"):
+            (self.home / marker).touch()
+            self.apply("benchmark", failure=marker, model=f"kiln-basalt/{PACK}")
+            self.assertFalse(self.status()["history"])
+            (self.home / marker).unlink()
+        self.apply("stop")
+
+    def test_interrupted_trial(self):
+        self.apply("install", **self.settings)
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            token = self.preview("optimize", **self.settings)["token"]
+            data = dict(self.settings, action="optimize", token=token)
+            with subprocess.Popen([test_binary.BIN, "studio", "apply", "--data", json.dumps(data)], env=self.env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+                self.assertEqual(json.loads(proc.stdout.readline())["stage"], "int8")
+                self.assertEqual(json.loads(proc.stdout.readline())["stage"], "measure")
+                proc.send_signal(sig)
+                self.assertNotEqual(proc.wait(timeout=5), 0)
+            self.assertIsNone(self.status()["active"])
+            self.assertFalse((self.home / "pid").exists())
 
     def check_relay(self):
         folder = self.store / "webui"

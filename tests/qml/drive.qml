@@ -903,6 +903,10 @@ Item {
             data.installed = ["basalt-rtx40"]
             data.packs[0].installed = true
             finish(data)
+            choose("install")
+            finish({token:"test",download:34384266513,build:"test/archive",replace:true})
+            check(studio.summary().includes("studio.damaged"), "warn before replacing a damaged pack")
+            studio.back()
             review("start",true)
             finish({stage:"done"})
             finish(Object.assign({},data,{active:{engine:"basalt-rtx40",model:pack}}))
@@ -943,6 +947,8 @@ Item {
                 check(view.summary().length > 0, "frontend review")
                 view.back()
             }
+            view.snapshot = {frontends:{anythingllm:{model:"local/demo",port:8081,pending:true}}}
+            check(!view.canRun && view.actions.includes("disconnect"), "incomplete setup only offers cleanup")
             view.snapshot = {frontends:{anythingllm:{model:"local/demo",port:8081}},active:{engine:"basalt",model:"pack"}}
             select("open")
             check(Util.launch[1].endsWith(":8081"), "linked frontend")
