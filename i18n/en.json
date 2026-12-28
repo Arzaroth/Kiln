@@ -237,6 +237,8 @@
   "studio.kv": "KV cache",
   "studio.port": "Local port",
   "studio.open": "Open",
+  "studio.verify": "Verify installed pack",
+  "studio.damaged": "Checksum mismatch. Replace the damaged pack?",
   "studio.install": "Install engine and model",
   "studio.start": "Start Basalt",
   "studio.stop": "Stop Basalt",

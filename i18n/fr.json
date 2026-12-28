@@ -237,6 +237,8 @@
   "studio.kv": "Cache KV",
   "studio.port": "Port local",
   "studio.open": "Ouvrir",
+  "studio.verify": "Vérifier le modèle installé",
+  "studio.damaged": "Empreinte incorrecte. Remplacer le modèle endommagé ?",
   "studio.install": "Installer le moteur et le modèle",
   "studio.start": "Démarrer Basalt",
   "studio.stop": "Arrêter Basalt",

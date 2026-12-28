@@ -170,7 +170,7 @@ PanelKeyCatcher {
     }
     readonly property var actions: {
         const items = ["engine","model", managed ? "tune" : "frontend", primary]
-        if (managed && ready && !active) items.push("optimize")
+        if (managed && ready && !active) items.push("optimize","install")
         if (row) items.push("benchmark")
         items.push("history")
         if (link && client !== "custom") items.push("disconnect")
@@ -295,11 +295,12 @@ PanelKeyCatcher {
         if (prompt === "benchmark") return modelId
         const plan = process.response
         return name(engine) + " · " + modelId + "\n" + (prompt === "install"
-            ? size(plan.download) + " + uv\n" + plan.build.split("/").pop() : describe(tuning) + " · 127.0.0.1:" + tuning.port)
+            ? (plan.replace ? tr("damaged") + "\n" : "") + size(plan.download) + " + uv\n" + plan.build.split("/").pop() : describe(tuning) + " · 127.0.0.1:" + tuning.port)
     }
     function routeTitle(key) {
         if (key === "engine") return source === "kiln-basalt" && active ? name(active.engine) : engine ? name(engine) : tr("choose")
         if (key === "model") return managed ? modelId : row ? row.name : source === "kiln-basalt" && active ? active.model : tr("choose")
+        if (key === "install" && ready) return tr("verify")
         if (key === "tune") return tr(tuning.profile)
         if (key === "frontend") return clientName(client)
         return tr(key)

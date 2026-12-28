@@ -163,10 +163,19 @@ async fn status() -> Result<Value> {
     )
 }
 
-async fn fetch(name: &str, engine: bool) -> Result<()> {
+async fn checksum(path: &Path) -> Result<String> {
+    let output = output(Command::new("sha256sum").arg(path), &[], 1800).await?;
+    Ok(output
+        .split_whitespace()
+        .next()
+        .context("Missing SHA-256 digest")?
+        .to_owned())
+}
+
+async fn fetch(name: &str, engine: bool, replace: bool) -> Result<()> {
     let (url, size, hash) = asset(name, engine)?;
     let dest = location(name, engine)?;
-    if dest.exists() {
+    if dest.exists() && !replace {
         return Ok(());
     }
     let work = tempfile::tempdir_in(root()?)?;
@@ -192,9 +201,8 @@ async fn fetch(name: &str, engine: bool) -> Result<()> {
     )
     .await?;
     ensure!(file.metadata()?.len() == *size, "Incomplete download");
-    let digest = output(Command::new("sha256sum").arg(&file), &[], 1800).await?;
     ensure!(
-        digest.split_whitespace().next() == Some(hash),
+        checksum(&file).await? == *hash,
         "Download checksum mismatch"
     );
     wire::progress("download", *size, *size);
@@ -222,8 +230,8 @@ async fn fetch(name: &str, engine: bool) -> Result<()> {
     Ok(())
 }
 
-async fn install(r: &Request) -> Result<()> {
-    fetch(&r.engine, true).await?;
+async fn install(r: &Request, replace: bool) -> Result<()> {
+    fetch(&r.engine, true, false).await?;
     let dir = location(&r.engine, true)?;
     wire::progress("verify", 0, 0);
     output(
@@ -244,7 +252,7 @@ async fn install(r: &Request) -> Result<()> {
     .await
     .context("Basalt doctor failed. Check CUDA 13, cuBLAS and the NVIDIA driver")?;
     stack::write(&dir.join("ready"), "ok")?;
-    fetch(&r.model, false).await
+    fetch(&r.model, false, replace).await
 }
 
 fn unit(active: &Value) -> Result<String> {
@@ -393,15 +401,21 @@ impl Request {
         let dir = location(&self.engine, true)?;
         let pack = location(&self.model, false)?;
         let ready = dir.join("ready").is_file() && dir.join("bin/basalt").is_file();
-        let size = asset(&self.model, false)?.1;
-        let present = pack.metadata().is_ok_and(|m| m.len() == size);
+        ensure!(active.is_null(), "Stop the managed engine first");
+        let (_, size, hash) = asset(&self.model, false)?;
+        let existing = if self.action == "install" && pack.try_exists()? {
+            Some(checksum(&pack).await?)
+        } else {
+            None
+        };
+        let present = pack.metadata().is_ok_and(|m| m.len() == *size)
+            && existing.as_ref().is_none_or(|value| value == hash);
+        let replace = existing.is_some() && !present;
         let download = if dir.exists() {
             0
         } else {
             asset(&self.engine, true)?.1
-        } + if present { 0 } else { size };
-        ensure!(!pack.exists() || present, "Pack size changed");
-        ensure!(active.is_null(), "Stop the managed engine first");
+        } + if present { 0 } else { *size };
         if self.action == "install" {
             let home = config()?.parent().unwrap().parent().unwrap().to_owned();
             let free = output(
@@ -432,7 +446,7 @@ impl Request {
             std::net::TcpListener::bind(("127.0.0.1", self.port)).context("Engine port in use")?;
         }
         Ok(
-            json!({"gpu":card["id"],"ready":ready,"download":download,"build":asset(&self.engine,true)?.0,"digest":asset(&self.model,false)?.2}),
+            json!({"gpu":card["id"],"ready":ready,"download":download,"build":asset(&self.engine,true)?.0,"digest":hash,"existing":existing,"replace":replace}),
         )
     }
 }
@@ -457,7 +471,7 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
     if operation == "preview" {
         println!(
             "{}",
-            json!({"token":expected,"download":plan["download"],"build":plan["build"]})
+            json!({"token":expected,"download":plan["download"],"build":plan["build"],"replace":plan["replace"]})
         );
         return Ok(());
     }
@@ -467,7 +481,7 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
         .mode(0o700)
         .create(private_dir()?.join("studio"))?;
     match r.action.as_str() {
-        "install" => install(&r).await?,
+        "install" => install(&r, plan["replace"] == true).await?,
         "stop" => stop().await?,
         "start" | "optimize" => {
             r = bench::launch(r).await?;
