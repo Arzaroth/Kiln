@@ -18,6 +18,7 @@ PATHS = (
     "Models.js",
     "Engine.qml",
     "Manager.qml",
+    "Studio.qml",
     "Widget.qml",
     "Add",
     "ImageUpdates.qml",
