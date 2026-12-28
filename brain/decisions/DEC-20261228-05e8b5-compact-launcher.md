@@ -14,9 +14,9 @@
 
 **Where** `Studio.qml` `Manager.qml` `Engine.qml` `Models.js` `qmldir` `i18n/en.json` `i18n/fr.json` `crates/kiln/src/main.rs` `crates/kiln-core/src/lib.rs` `crates/kiln-core/src/studio.rs` `crates/kiln-core/src/studio/assets.json` `crates/kiln-core/src/studio/bench.rs` `crates/kiln-core/src/studio/front.rs` `crates/kiln-core/src/clients.rs` `crates/kiln-core/src/services.rs` `crates/kiln-core/src/runtime.rs` `crates/kiln-core/src/wire.rs` `brain/impact.json` `.impeccable/design.json`
 
-**Tests** `tests/test_studio.py` simulates release verification, GPU selection, local serving, synthetic measurements, frontend projects and authenticated requests. `tests/qml/drive.qml` and `tests/qml/run.sh` exercise the selection and review flows offscreen.
+**Tests** `tests/test_studio.py` simulates release verification, GPU selection, local serving, synthetic measurements, frontend projects and authenticated requests. `tests/qml/drive.qml` and `tests/qml/run.sh` exercise the selection and review flows offscreen. `.repo/scenario.py` includes launcher-only changes in the Qt comparison.
 
-**Evidence** The user explicitly chose the compact bar. The [Basalt installation guide](https://github.com/jesdga95/basalt/blob/main/docs/install.md) describes the release layout and Python environment. The release archives were checked for the executable and lockfile. Qt captures used simulated services.
+**Evidence** The user explicitly chose the compact bar. The [Basalt installation guide](https://github.com/jesdga95/basalt/blob/main/docs/install.md) describes the release layout and Python environment. The release archives were checked for the executable and lockfile. Qt captures used simulated services. On 2026-12-28 the agent reproduced the Qt 6.10.2 parser failure from PR 25 on fbc4919. The long preset retains its key and uses a separate contextLimit variable.
 
 **Revisit** Recheck the pins, GPU compatibility, frontend environment variables and measurement protocol when releases or supported platforms change.
 
