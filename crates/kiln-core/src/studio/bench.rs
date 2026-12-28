@@ -87,7 +87,7 @@ async fn measure(
 pub(super) async fn run(r: &Request, plan: &Value) -> Result<()> {
     let (endpoint, item) = runtime::target(&r.model, "opencode").await?;
     ensure!(json!(endpoint) == plan["endpoint"], "Endpoint changed");
-    let settings = if endpoint.managed {
+    let settings = if endpoint.managed.is_some() {
         plan["active"]["request"].clone()
     } else {
         json!({"engine":endpoint.kind,"context":item["context"]})
@@ -105,13 +105,13 @@ pub(super) async fn run(r: &Request, plan: &Value) -> Result<()> {
 pub(super) async fn optimize(r: &Request) -> Result<Request> {
     let mut best = None;
     let mut top = 0.;
-    let server = endpoint(&r.engine, r.port);
     for kv in ["int8", "k8v4", "fp16"] {
         let mut trial = r.clone();
         trial.kv = kv.into();
         trial.profile = "custom".into();
         wire::progress(kv, 0, 0);
         start(&trial).await?;
+        let server = managed()?.context("Missing Basalt session")?;
         let result = async {
             let wait = async {
                 loop {

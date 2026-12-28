@@ -54,15 +54,23 @@ fn read(name: &str) -> Result<Value> {
 fn save(name: &str, data: &Value) -> Result<()> {
     stack::write(&root()?.join(name), serde_json::to_vec(data)?)
 }
-pub(crate) fn key() -> Result<String> {
-    Ok(fs::read_to_string(root()?.join("key"))?)
+fn instance(key: &str) -> String {
+    format!("{:x}", Sha256::digest(key))[..32].to_owned()
 }
-fn endpoint(engine: &str, port: u16) -> Endpoint {
+pub(crate) fn key(id: &str) -> Result<String> {
+    let key = fs::read_to_string(root()?.join("key"))?;
+    ensure!(
+        instance(&key) == id && read("active")?["id"] == id,
+        "Basalt session expired"
+    );
+    Ok(key)
+}
+fn endpoint(engine: &str, port: u16, id: String) -> Endpoint {
     Endpoint {
         kind: engine.trim_end_matches("-sm80").into(),
         port,
         key_env: None,
-        managed: true,
+        managed: Some(id),
         context: None,
         service: None,
         container: None,
@@ -74,7 +82,14 @@ pub(crate) fn managed() -> Result<Option<Endpoint>> {
         return Ok(None);
     }
     let r: Request = serde_json::from_value(state["request"].clone())?;
-    Ok(Some(endpoint(&r.engine, r.port)))
+    Ok(Some(endpoint(
+        &r.engine,
+        r.port,
+        state["id"]
+            .as_str()
+            .context("Missing unit identity")?
+            .into(),
+    )))
 }
 
 fn asset(name: &str, engine: bool) -> Result<&'static Asset> {
@@ -291,9 +306,10 @@ fn arguments(r: &Request) -> Result<Vec<String>> {
 
 async fn start(r: &Request) -> Result<()> {
     let dir = location(&r.engine, true)?;
-    let active = json!({"id":&stack::secret()?[..32],"request":r});
+    let key = stack::secret()?;
+    let active = json!({"id":instance(&key),"request":r});
     let name = unit(&active)?;
-    stack::write(&root()?.join("key"), stack::secret()?)?;
+    stack::write(&root()?.join("key"), key)?;
     save("active", &active)?;
     let result = output(
         Command::new("systemd-run")

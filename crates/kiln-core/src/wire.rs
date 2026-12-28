@@ -146,8 +146,8 @@ pub async fn request(endpoint: &Endpoint, path: &str, payload: Payload) -> Resul
             }
             .json(&data),
         };
-        if endpoint.managed {
-            req = req.bearer_auth(crate::studio::key()?);
+        if let Some(id) = &endpoint.managed {
+            req = req.bearer_auth(crate::studio::key(id)?);
         } else if let Some(key) = endpoint
             .key_env
             .as_ref()

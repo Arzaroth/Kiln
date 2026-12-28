@@ -25,7 +25,7 @@ pub struct Endpoint {
     #[serde(skip_deserializing)]
     pub service: Option<String>,
     #[serde(skip)]
-    pub managed: bool,
+    pub managed: Option<String>,
 }
 
 impl Endpoint {
@@ -108,7 +108,7 @@ pub fn endpoints(current: &Services) -> Result<BTreeMap<String, Endpoint>> {
                     Endpoint {
                         kind: name.into(),
                         port: 0,
-                        managed: false,
+                        managed: None,
                         key_env: None,
                         context: None,
                         container: Some(router.id.clone()),
