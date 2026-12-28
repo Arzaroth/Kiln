@@ -69,10 +69,12 @@ def simulate():
         store = home / ".config/kiln/studio"
         cfg = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])["provider"]["kiln"]["options"]
         state = json.loads((store / "active").read_text())
-        state["id"] = "0" * 32
-        state["request"]["port"] = port()
-        (store / "active").write_text(json.dumps(state))
-        (store / "key").write_text("replacement")
+        if mode != "key-only":
+            state["id"] = "0" * 32
+            state["request"]["port"] = port()
+            (store / "active").write_text(json.dumps(state))
+        if mode != "unit-only":
+            (store / "key").write_text("replacement")
         connection = http.client.HTTPConnection(cfg["baseURL"].split("/")[2], timeout=3)
         connection.request("POST", "/v1/chat/completions", '{"model":"selected"}',
                            {"Authorization": "Bearer " + cfg["apiKey"]})
@@ -132,6 +134,7 @@ def simulate():
         elif "-link.service" in args[-1]:
             (home / "link").unlink(missing_ok=True)
         elif (home / "pid").exists():
+            (home / "stopped").write_text(args[-1])
             os.kill(int((home / "pid").read_text()), 15)
             (home / "pid").unlink()
     elif program == "docker":
@@ -289,6 +292,34 @@ class Studio(unittest.TestCase):
         self.apply("connect", failure="daemon", **settings)
         self.apply("connect", **settings)
         self.apply("disconnect", client="webui")
+
+    def test_legacy_registration(self):
+        self.apply("install", **self.settings)
+        self.apply("start", **self.settings)
+        active = self.store / "active"
+        key = self.store / "key"
+        original_key = key.read_bytes()
+        original_pid = (self.home / "pid").read_bytes()
+        state = json.loads(active.read_text())
+        state.pop("key_fingerprint", None)
+        state["id"] = "c" * 32
+        legacy = json.dumps(state)
+        active.write_text(legacy)
+        identity = f"kiln-basalt/{PACK}"
+        inventory = json.loads(self.cli("list", "--json"))
+        self.assertEqual([m["id"] for m in inventory["models"]], [identity])
+        self.assertEqual(active.read_text(), legacy)
+        self.assertEqual((self.home / "pid").read_bytes(), original_pid)
+        self.apply("connect", client="webui", model=identity, port=port())
+        self.preview("stop", error=True)
+        self.apply("disconnect", client="webui")
+        for mode in ("key-only", "unit-only"):
+            self.cli("opencode", identity, MODE=mode)
+            self.assertFalse((self.home / "received").exists())
+            key.write_bytes(original_key)
+            active.write_text(legacy)
+        self.apply("stop")
+        self.assertEqual((self.home / "stopped").read_text(), "kiln-basalt-" + state["id"] + ".service")
 
     def test_expired_bridge(self):
         self.apply("install", **self.settings)
