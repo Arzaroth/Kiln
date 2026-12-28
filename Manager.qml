@@ -31,12 +31,20 @@ PanelKeyCatcher {
     property bool addingService: false
     property bool updatingImage: false
     property bool settingsOpen: false
-    implicitHeight: settingsOpen ? settings.implicitHeight : updatingImage ? images.implicitHeight : addingService ? setup.implicitHeight : adding ? add.implicitHeight : Math.max(Style.space(310), layout.implicitHeight)
-    blocked: !!choice || settingsOpen || adding || addingService || updatingImage
-    Keys.onEscapePressed: settingsOpen ? settings.back() : updatingImage ? images.back() : addingService ? setup.back() : adding ? add.back() : dismiss()
+    property bool studioOpen: false
+    function openStudio() {
+        if (!blocked && backend.stack && !backend.pending) {
+            studioOpen = true
+            studio.open(current && current.external ? current.id : "")
+        }
+    }
+    implicitHeight: studioOpen ? studio.implicitHeight : settingsOpen ? settings.implicitHeight : updatingImage ? images.implicitHeight : addingService ? setup.implicitHeight : adding ? add.implicitHeight : Math.max(Style.space(310), layout.implicitHeight)
+    blocked: studioOpen || !!choice || settingsOpen || adding || addingService || updatingImage
+    Keys.onEscapePressed: studioOpen ? studio.back() : settingsOpen ? settings.back() : updatingImage ? images.back() : addingService ? setup.back() : adding ? add.back() : dismiss()
     Connections {
         target: root.backend
         function onOpenedChanged() {
+            if (root.studioOpen) studio.leave()
             if (root.settingsOpen) settings.back()
             add.confirming = false
             setup.confirmation = null
@@ -68,6 +76,7 @@ PanelKeyCatcher {
     onTabRequested: direction => backend.nextPage(direction)
     onTextKey: function(text) {
         if (text === "," && !backend.pending) settings.open()
+        if (text === "l") openStudio()
         if (text === "r") reload()
         if (text === "i" && backend.servicesPage && backend.images) backend.checkImages()
         if (text === "a" && backend.servicesPage) updateAll()
@@ -204,7 +213,7 @@ PanelKeyCatcher {
 
     ColumnLayout {
         id: layout
-        visible: !root.settingsOpen && !root.adding && !root.addingService && !root.updatingImage
+        visible: !root.studioOpen && !root.settingsOpen && !root.adding && !root.addingService && !root.updatingImage
         anchors.fill: parent
         spacing: Style.space(10)
 
@@ -300,6 +309,17 @@ PanelKeyCatcher {
             visible: root.backend.hasCli
             Layout.fillWidth: true
             spacing: Style.space(6)
+            Action {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                foreground: root.accent
+                bordered: true
+                iconText: "󰐊"
+                text: root.labels.t("studio")
+                tooltipText: root.labels.t("studio") + "  L"
+                enabled: !!root.backend.stack && !root.backend.pending
+                onClicked: root.openStudio()
+            }
             Action {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
@@ -486,6 +506,7 @@ PanelKeyCatcher {
                                 const r = tile.row
                                 if (!r) return ""
                                 const tags = []
+                                if (r.service === "litellm") tags.push(root.labels.t("studio.router"))
                                 if (r.pinned) tags.push(root.labels.t("pinned"))
                                 if (r.recommended && !root.backend.sharing) tags.push(root.labels.t("recommended"))
                                 if (r.shared) tags.push(root.labels.t("shared"))
@@ -691,6 +712,23 @@ PanelKeyCatcher {
         onLeave: {
             root.adding = false
             root.forceActiveFocus()
+        }
+    }
+
+    Studio {
+        id: studio
+        anchors.fill: parent
+        visible: root.studioOpen
+        backend: root.backend
+        labels: root.labels
+        onLeave: {
+            root.studioOpen = false
+            root.forceActiveFocus()
+        }
+        onSetup: services => {
+            leave()
+            if (services) root.openServices()
+            else root.openCatalog()
         }
     }
 

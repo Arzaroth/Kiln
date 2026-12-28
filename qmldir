@@ -5,3 +5,4 @@ AddModel 1.0 AddModel.qml
 AddService 1.0 AddService.qml
 ImageUpdates 1.0 ImageUpdates.qml
 ProgressTrack 1.0 ProgressTrack.qml
+Studio 1.0 Studio.qml

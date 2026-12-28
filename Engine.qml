@@ -308,8 +308,13 @@ Item {
         if (row && row.dns === choice.dns && row.identity === choice.identity) run(row, choice.action)
     }
 
-    function run(row, action) {
-        const argv = Models.managedCommand(row, action, cli, harness)
+    function launch(id, client) {
+        if (opened && !pending && !confirmation && stack)
+            run(stack.models.find(item => item.id === id), "launch", client)
+    }
+
+    function run(row, action, client = harness) {
+        const argv = Models.managedCommand(row, action, cli, client)
         if (!argv.length) return
         failure = ""
         if (action === "launch" && row.actions.includes("load")) {

@@ -339,7 +339,8 @@ function parseStack(data) {
         if (m.kind === "ollama" && supported.includes("remove")) actions.push("remove")
         models.push({
             id: m.id, external: true, runtime: m.runtime, name: clean(m.label) || m.model,
-            budgetRam: amount(m.ram_gib), budgetVram: amount(m.vram_gib),
+            console: Number.isInteger(m.console) && m.console > 0 && m.console <= 65535 ? m.console : 0,
+            kind: clean(m.kind), budgetRam: amount(m.ram_gib), budgetVram: amount(m.vram_gib),
             state: modelState(m.loaded),
             memoryKey: m.kind === "ollama" && Number.isInteger(m.port) && m.port > 0
                 ? m.port + "/" + m.model : m.id,
