@@ -61,7 +61,7 @@ For managed Basalt the frontend records the original unit ID even when Kiln disc
 
 ## Gaming mode
 
-[Gaming mode](../../crates/kiln-core/src/stack.rs) takes the same lock as managed engine changes. Disconnect any dedicated client linked to managed Basalt first. The [managed stop path](../../crates/kiln-core/src/studio.rs) releases its GPU memory and expires the session. Even with no Compose services, the pause marker blocks new managed launches, builds and tuning trials. Gaming off restores only matching Compose container IDs. Restart Basalt explicitly to issue fresh credentials. See [service tests](../../tests/test_binary.py) and [managed lifecycle tests](../../tests/test_studio.py).
+[Gaming mode](../../crates/kiln-core/src/stack.rs) takes the same lock as managed engine changes. Kiln saves the pause marker before stopping Basalt. If the marker cannot be saved, the engine keeps running. If Basalt refuses to stop, Kiln removes the new marker. Disconnect any dedicated client linked to managed Basalt first. The [managed stop path](../../crates/kiln-core/src/studio.rs) releases its GPU memory and expires the session. Even with no Compose services, the pause marker blocks new managed launches, builds and tuning trials. Gaming off restores only matching Compose container IDs. Restart Basalt explicitly to issue fresh credentials. See [service tests](../../tests/test_binary.py) and [managed lifecycle tests](../../tests/test_studio.py).
 
 ## Sources
 
