@@ -266,7 +266,9 @@ async fn install(r: &Request, replace: bool) -> Result<()> {
     .await
     .context("Check uv and Python dependencies")?;
     output(
-        Command::new("./bin/basalt").current_dir(&dir).arg("doctor"),
+        Command::new("./bin/basalt")
+            .current_dir(&dir)
+            .args(["doctor", "--port", "0"]),
         &[],
         120,
     )

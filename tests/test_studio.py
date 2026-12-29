@@ -123,7 +123,7 @@ def simulate():
     elif program == "uv":
         assert args == ["sync", "--frozen"]
     elif program == "basalt":
-        assert args == ["doctor"]
+        assert args == ["doctor", "--port", "0"]
         sys.exit(mode == "cuda")
     elif program == "systemd-run":
         if "relay" in args:
