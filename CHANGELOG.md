@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- Choose a speculative window for managed Qwen4 on Basalt RTX40 or Ada. Build an optional CUDA verifier on RTX40 and compare runs in Launcher.
+- Gaming mode now stops managed Basalt and blocks new managed starts, builds and cache trials until gaming ends. Restart Basalt explicitly afterward.
+
+### Fixed
+
+- Basalt installation no longer requires port 8080 to be free. Startup still checks your selected port.
+
 ## [1.11.0] - 2026-12-28
 
 ### Added

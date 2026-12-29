@@ -59,6 +59,10 @@ The [launcher](../../Studio.qml) lists prerequisites separately. LiteLLM provide
 
 For managed Basalt the frontend records the original unit ID even when Kiln discovers a service started by an earlier build. This keeps the disconnect check valid across upgrades. The user service accepts a private bearer token on a Unix socket. It exposes model discovery for a single synthetic ID and authenticates chat completions for that ID. The [coding bridge](../../crates/kiln-core/src/clients.rs) retains its separate session lifetime and restricted routes. Frontend setup records the project as pending before startup. A failed launch rolls back the app, relay and session. If cleanup fails, the pending entry keeps Disconnect available for another attempt. Disconnect tolerates an already removed session file and preserves named volumes. See the [relay and deployment tests](../../tests/test_studio.py).
 
+## Gaming mode
+
+[Gaming mode](../../crates/kiln-core/src/stack.rs) takes the same lock as managed engine changes. Disconnect any dedicated client linked to managed Basalt first. The [managed stop path](../../crates/kiln-core/src/studio.rs) releases its GPU memory and expires the session. Even with no Compose services, the pause marker blocks new managed launches, builds and tuning trials. Gaming off restores only matching Compose container IDs. Restart Basalt explicitly to issue fresh credentials. See [service tests](../../tests/test_binary.py) and [managed lifecycle tests](../../tests/test_studio.py).
+
 ## Sources
 
 [Service panel](../../AddService.qml), [service deployment](../../crates/kiln-core/src/services.rs), [Stack operations](../../crates/kiln-core/src/stack.rs), [commands](../../crates/kiln/src/main.rs), [Compose template](../../crates/kiln-core/templates/compose.yaml), [router template](../../crates/kiln-core/templates/litellm.yaml), [adoption tests](../../tests/test_binary.py)

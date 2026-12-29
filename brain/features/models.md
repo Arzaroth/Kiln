@@ -14,6 +14,8 @@ Setup and updates detach through Omarchy. Download progress needs a byte total. 
 
 Press L in the [panel](../../Manager.qml) to open the [launcher](../../Studio.qml). The available models come from the selected runtime. A compatible Basalt build also offers a setup path with a pack picker and tuning controls. Verify installed pack checks the file against the pinned digest and shows the replacement size for a mismatch. A verified download replaces the damaged file only after confirmation. The cursor moves independently of the applied selection. A local console shortcut needs a validated port. A saved custom port opens an external app whose own settings control its provider.
 
+The Performance menu exposes the [Qwen4 window and verifier](runtimes.md#qwen4-verification) only for compatible builds. Presets reset both to their defaults. The selected settings survive installation and compilation in the open panel. Compiling and starting each have a separate confirmation with Cancel first. Successful starts save the profile for the GPU, engine and pack. The [Qt driver](../../tests/qml/drive.qml) covers this sequence.
+
 OpenCode and Pi use the explicit row through [Engine](../../Engine.qml) and leave the saved preference alone. Native recipes and peers stay in their Omarchy views. The launcher shows [dependencies](../architecture/deployment.md#dedicated-chat-apps) separately. Escape leaves a picker, then returns to inventory. The [Qt driver](../../tests/qml/drive.qml) checks switching clients, review order, late replies, the Qwen4 long-context limit and progress. The [comparison fixture](../../.repo/scenario.py) loads the manager on launcher changes, so a QML parsing error also fails the comparison.
 
 ## Downloaded Strata models
