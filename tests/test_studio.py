@@ -230,6 +230,21 @@ class Studio(unittest.TestCase):
             self.assertIn('"stage":"done"', result)
         return result
 
+    @unittest.skipIf(os.geteuid() == 0, "root can bypass directory permissions")
+    def test_gaming_requires_writable_marker_before_stop(self):
+        self.apply("install", **self.settings)
+        self.apply("start", **self.settings)
+        active = (self.store / "active").read_bytes()
+        self.root.chmod(0o500)
+        try:
+            self.cli("gaming", "on", error=True)
+        finally:
+            self.root.chmod(0o700)
+        self.assertFalse((self.home / "stopped").exists())
+        self.assertEqual((self.store / "active").read_bytes(), active)
+        self.assertFalse((self.root / "paused.json").exists())
+        self.apply("stop")
+
     def test_speculative_verifier(self):
         self.apply("install", engine=ENGINE, model=PACK)
         custom = dict(self.settings, spec=4, cuda=True)
