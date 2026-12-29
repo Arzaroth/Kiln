@@ -16,6 +16,8 @@ import test_binary
 ASSETS = json.loads((Path(__file__).resolve().parents[1] / "crates/kiln-core/src/studio/assets.json").read_text())
 PACK = "Qwen4-35B-A3B-NVFP4"
 ENGINE = "basalt-rtx40"
+ASSETS["source"] = ["https://codeload.github.com/FahadAlAlawi/Basalt-RTX40/tar.gz/1ed0b395ed711d4e206f1166fa55d2c88d2397e6",
+                    16945196, "c4ccf7fea05684e4a41f174f519c0771aa1302d8c2652bb53b195adf749e57f3"]
 
 
 def port():
@@ -91,15 +93,33 @@ def simulate():
         with open(args[args.index("--output") + 1], "wb") as file:
             file.truncate(size)
     elif program == "sha256sum":
+        if Path(args[0]).name.startswith("kiln-"):
+            print(Path(args[0]).read_text())
+            return
         size = Path(args[0]).stat().st_size
         with Path(args[0]).open("rb") as file:
             damaged = file.read(1) != bytes(1)
         print("wrong" if mode == "checksum" or damaged else next(v[2] for v in ASSETS.values() if v[1] == size))
     elif program == "tar":
+        if "--strip-components=1" in args:
+            return
         root = Path(args[-1]) / "release"
         (root / "bin").mkdir(parents=True)
         (root / "bin/basalt").symlink_to(Path(__file__).resolve())
         (root / "pyproject.toml").touch()
+    elif program == "patch":
+        assert "kiln_pick" in sys.stdin.read()
+    elif program == "nvcc":
+        assert "-arch=sm_89" in args and "kiln_pick" in Path("kiln_pick.cu").read_text()
+        Path("parity").symlink_to(Path(__file__).resolve())
+    elif program == "parity":
+        sys.exit(mode == "mismatch")
+    elif program == "cmake":
+        if "--build" in args:
+            Path("bin").mkdir()
+            Path("bin/basalt").write_text("compiled")
+        else:
+            assert "-DBASALT_MODELS=qwen4exp" in args and "-DCMAKE_CUDA_ARCHITECTURES=89" in args
     elif program == "uv":
         assert args == ["sync", "--frozen"]
     elif program == "basalt":
@@ -116,6 +136,7 @@ def simulate():
             return
         if mode == "dead":
             return
+        (home / "launch").write_text(json.dumps(args))
         assert args[args.index("--alias") + 1] == PACK
         assert args[args.index("--host") + 1] == "127.0.0.1"
         if mode == "start":
@@ -181,7 +202,7 @@ class Studio(unittest.TestCase):
     def setUp(self):
         test_binary.Kiln.setUp(self)
         self.addCleanup(self.cleanup)
-        for cmd in "opencode df curl sha256sum tar uv systemd-run systemctl nvidia-smi docker".split():
+        for cmd in "opencode df curl sha256sum tar patch nvcc cmake uv systemd-run systemctl nvidia-smi docker".split():
             path = self.home / cmd
             path.unlink(missing_ok=True)
             path.symlink_to(Path(__file__).resolve())
@@ -208,6 +229,37 @@ class Studio(unittest.TestCase):
         if not failure:
             self.assertIn('"stage":"done"', result)
         return result
+
+    def test_speculative_verifier(self):
+        self.apply("install", engine=ENGINE, model=PACK)
+        custom = dict(self.settings, spec=4, cuda=True)
+        for override in [dict(spec=3), dict(spec=16), dict(engine="basalt-ada"), dict(model="Qwen3.8-FN-UD-IQ2_XS")]:
+            self.preview("start", error=True, **{**custom, **override})
+        self.preview("start", error=True, **custom)
+        self.apply("compile", failure="mismatch", **custom)
+        self.assertFalse(self.status()["cuda"])
+        self.apply("compile", **custom)
+        self.assertTrue(self.status()["cuda"])
+        self.preview("compile", error=True, **custom)
+        binary = next(self.store.glob("*/bin/kiln-*"))
+        token = self.preview("start", **custom)["token"]
+        binary.write_text("changed")
+        self.cli("studio", "apply", "--data", json.dumps(dict(custom, action="start", token=token)), error=True)
+        binary.write_text("compiled")
+        self.apply("start", **custom)
+        args = json.loads((self.home / "launch").read_text())
+        self.assertIn(str(binary), args)
+        self.assertEqual(args[args.index("--spec") + 1], "4")
+        self.assertEqual(self.status()["active"]["spec"], 4)
+        self.cli("gaming", "on")
+        self.assertIsNone(self.status()["active"])
+        self.preview("start", error=True, **custom)
+        self.cli("gaming", "off")
+        self.apply("start", **self.settings, spec=0)
+        args = json.loads((self.home / "launch").read_text())
+        self.assertEqual(args[args.index("--spec") + 1], "0")
+        self.assertIn(str(binary.with_name("basalt")), args)
+        self.apply("stop")
 
     def test_setup(self):
         for cap, builds in [("8.9", [ENGINE, "basalt-ada"]), ("8.6", ["basalt-ampere"]),
@@ -239,10 +291,13 @@ class Studio(unittest.TestCase):
         self.apply("start", **self.settings)
         row = json.loads(self.cli("list", "--json"))["models"][0]
         self.assertEqual(row["console"], self.settings["port"])
+        self.assertNotIn("--spec", json.loads((self.home / "launch").read_text()))
         self.apply("benchmark", model=row["id"])
         self.assertEqual(self.status()["history"][0]["tokens"], 8)
         self.apply("connect", client="webui", model=row["id"], port=port())
         self.preview("stop", error=True)
+        self.cli("gaming", "on", error=True)
+        self.assertFalse((self.root / "paused.json").exists())
         self.apply("disconnect", client="webui")
         self.apply("stop")
         self.assertIsNone(self.status()["active"])
