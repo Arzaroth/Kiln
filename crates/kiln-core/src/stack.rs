@@ -373,12 +373,15 @@ pub async fn switch(name: &str, current: &Services) -> Result<()> {
 }
 
 pub async fn gaming(on: bool, current: &Services) -> Result<()> {
+    let _lock = install_lock()?;
     let path = config()?.join("paused.json");
     if on {
         if path.exists() {
             bail!("Gaming mode is already active")
         }
+        crate::studio::pause_for_game().await?;
         let mut paused = BTreeMap::new();
+        write(&path, b"{}")?;
         for name in GPU {
             if let Some(service) = current.get(name).filter(|s| s.running) {
                 paused.insert(name, &service.id);

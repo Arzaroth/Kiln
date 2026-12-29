@@ -18,6 +18,7 @@ use std::{
 use tokio::process::Command;
 
 mod bench;
+mod cuda;
 mod front;
 
 type Asset = (String, u64, String);
@@ -38,6 +39,8 @@ struct Request {
     reserve: u32,
     ram: u32,
     profile: String,
+    spec: Option<u8>,
+    cuda: bool,
     token: String,
 }
 fn root() -> Result<PathBuf> {
@@ -174,7 +177,7 @@ async fn status() -> Result<Value> {
     }
     let history = read("history")?;
     Ok(
-        json!({"gpu":card,"packs":packs,"installed":installed,"active":read("active")?["request"],
+        json!({"gpu":card,"packs":packs,"installed":installed,"cuda":cuda::binary()?.is_file(),"active":read("active")?["request"],
         "profiles":read("profiles")?,"history":history,"frontends":links}),
     )
 }
@@ -300,6 +303,27 @@ async fn stop_unit(name: &str) -> Result<()> {
     }
     Ok(())
 }
+fn check_stop(active: &Value) -> Result<()> {
+    unit(active)?;
+    ensure!(
+        !read("frontends")?
+            .as_object()
+            .is_some_and(|links| links.values().any(|link| link["active"] == active["id"])),
+        "Disconnect the Basalt frontend first"
+    );
+    Ok(())
+}
+
+pub(crate) async fn pause_for_game() -> Result<()> {
+    let active = read("active")?;
+    if !active.is_null() {
+        check_stop(&active)?;
+        stop().await?;
+        eprintln!("Stopped managed Basalt. Restart it in Launcher after gaming.");
+    }
+    Ok(())
+}
+
 async fn stop() -> Result<()> {
     stop_unit(&unit(&read("active")?)?).await?;
     fs::remove_file(root()?.join("active"))?;
@@ -307,7 +331,7 @@ async fn stop() -> Result<()> {
 }
 
 fn arguments(r: &Request) -> Result<Vec<String>> {
-    Ok(vec![
+    let mut args = vec![
         "serve".into(),
         location(&r.model, false)?.to_string_lossy().into_owned(),
         "--host".into(),
@@ -330,7 +354,11 @@ fn arguments(r: &Request) -> Result<Vec<String>> {
         "auto".into(),
         "--api-key-file".into(),
         root()?.join("key").to_string_lossy().into_owned(),
-    ])
+    ];
+    if let Some(window) = r.spec {
+        args.extend(["--spec".into(), window.to_string()]);
+    }
+    Ok(args)
 }
 
 async fn start(r: &Request) -> Result<Endpoint> {
@@ -355,7 +383,11 @@ async fn start(r: &Request) -> Result<Endpoint> {
                 "--working-directory",
             ])
             .arg(&dir)
-            .arg(dir.join("bin/basalt"))
+            .arg(if r.cuda {
+                cuda::binary()?
+            } else {
+                dir.join("bin/basalt")
+            })
             .args(arguments(r)?),
         &[],
         30,
@@ -370,6 +402,17 @@ async fn start(r: &Request) -> Result<Endpoint> {
 
 impl Request {
     fn validate(&self) -> Result<()> {
+        ensure!(
+            self.spec.is_none()
+                || (matches!(self.spec, Some(0 | 2 | 4 | 8))
+                    && matches!(self.engine.as_str(), cuda::ENGINE | "basalt-ada")
+                    && self.model.starts_with("Qwen4-")),
+            "Unsupported speculative window"
+        );
+        ensure!(
+            !self.cuda || (self.engine == cuda::ENGINE && self.model.starts_with("Qwen4-")),
+            "Custom CUDA requires Basalt RTX40 and Qwen4"
+        );
         let limit = if self.model.starts_with("Qwen4") {
             1048576
         } else {
@@ -394,20 +437,17 @@ impl Request {
     async fn plan(&self) -> Result<Value> {
         let active = read("active")?;
         if self.action == "stop" {
-            unit(&active)?;
-            ensure!(
-                !read("frontends")?
-                    .as_object()
-                    .is_some_and(|links| links.values().any(|link| link["active"] == active["id"])),
-                "Disconnect the Basalt frontend first"
-            );
+            check_stop(&active)?;
             return Ok(active);
         }
         if self.action == "benchmark" {
             let (endpoint, _) = runtime::target(&self.model, "opencode").await?;
             return Ok(json!({"endpoint":endpoint,"active":active,"gpu":gpu().await["id"]}));
         }
-        if !matches!(self.action.as_str(), "install" | "start" | "optimize") {
+        if !matches!(
+            self.action.as_str(),
+            "install" | "start" | "optimize" | "compile"
+        ) {
             return front::plan(self).await;
         }
         let card = gpu().await;
@@ -438,7 +478,34 @@ impl Request {
         } else {
             asset(&self.engine, true)?.1
         } + if present { 0 } else { *size };
-        if self.action == "install" {
+        let compiling = self.action == "compile";
+        let mut kernel = None;
+        if self.action != "install" {
+            ensure!(
+                !config()?.join("paused.json").try_exists()?,
+                "Turn gaming mode off first"
+            );
+            self.validate()?;
+            ensure!(ready && present, "Install this engine and pack first");
+            if compiling {
+                ensure!(
+                    self.cuda && !cuda::binary()?.exists(),
+                    "Select the unbuilt CUDA verifier"
+                );
+            } else if self.cuda {
+                kernel = Some(
+                    checksum(&cuda::binary()?)
+                        .await
+                        .context("Build the CUDA verifier first")?,
+                );
+            }
+        }
+        let (download, build) = if compiling {
+            (cuda::SIZE, cuda::SOURCE)
+        } else {
+            (download, asset(&self.engine, true)?.0.as_str())
+        };
+        if self.action == "install" || compiling {
             let home = config()?.parent().unwrap().parent().unwrap().to_owned();
             let free = output(
                 Command::new("df")
@@ -459,8 +526,6 @@ impl Request {
                 "Not enough disk space. Allow at least 2 GiB beyond the download."
             );
         } else {
-            self.validate()?;
-            ensure!(ready && present, "Install this engine and pack first");
             ensure!(
                 !runtime::endpoints(&Default::default())?.contains_key(NAME),
                 "Reserved endpoint name in use"
@@ -468,7 +533,7 @@ impl Request {
             std::net::TcpListener::bind(("127.0.0.1", self.port)).context("Engine port in use")?;
         }
         Ok(
-            json!({"gpu":card["id"],"ready":ready,"download":download,"build":asset(&self.engine,true)?.0,"digest":hash,"existing":existing,"replace":replace}),
+            json!({"gpu":card["id"],"ready":ready,"download":download,"build":build,"kernel":kernel,"digest":hash,"existing":existing,"replace":replace}),
         )
     }
 }
@@ -504,6 +569,7 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
         .create(private_dir()?.join("studio"))?;
     match r.action.as_str() {
         "install" => install(&r, plan["replace"] == true).await?,
+        "compile" => cuda::build().await?,
         "stop" => stop().await?,
         "start" | "optimize" => {
             r = bench::launch(r).await?;
