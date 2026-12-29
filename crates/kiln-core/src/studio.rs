@@ -188,15 +188,9 @@ async fn checksum(path: &Path) -> Result<String> {
         .to_owned())
 }
 
-async fn fetch(name: &str, engine: bool, replace: bool) -> Result<()> {
-    let (url, size, hash) = asset(name, engine)?;
-    let dest = location(name, engine)?;
-    if dest.exists() && !replace {
-        return Ok(());
-    }
-    let work = tempfile::tempdir_in(root()?)?;
-    let file = work.path().join("download");
-    wire::progress("download", 0, *size);
+async fn download(work: &Path, url: &str, size: u64, hash: &str) -> Result<PathBuf> {
+    let file = work.join("download");
+    wire::progress("download", 0, size);
     output(
         Command::new("curl")
             .args([
@@ -216,12 +210,20 @@ async fn fetch(name: &str, engine: bool, replace: bool) -> Result<()> {
         43200,
     )
     .await?;
-    ensure!(file.metadata()?.len() == *size, "Incomplete download");
-    ensure!(
-        checksum(&file).await? == *hash,
-        "Download checksum mismatch"
-    );
-    wire::progress("download", *size, *size);
+    ensure!(file.metadata()?.len() == size, "Incomplete download");
+    ensure!(checksum(&file).await? == hash, "Download checksum mismatch");
+    wire::progress("download", size, size);
+    Ok(file)
+}
+
+async fn fetch(name: &str, engine: bool, replace: bool) -> Result<()> {
+    let (url, size, hash) = asset(name, engine)?;
+    let dest = location(name, engine)?;
+    if dest.exists() && !replace {
+        return Ok(());
+    }
+    let work = tempfile::tempdir_in(root()?)?;
+    let file = download(work.path(), url, *size, hash).await?;
     if engine {
         let unpack = work.path().join("unpack");
         fs::create_dir(&unpack)?;
