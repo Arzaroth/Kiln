@@ -379,9 +379,13 @@ pub async fn gaming(on: bool, current: &Services) -> Result<()> {
         if path.exists() {
             bail!("Gaming mode is already active")
         }
-        crate::studio::pause_for_game().await?;
-        let mut paused = BTreeMap::new();
         write(&path, b"{}")?;
+        if let Err(error) = crate::studio::pause_for_game().await {
+            fs::remove_file(&path)
+                .with_context(|| format!("{error:#}. Could not clear the gaming marker"))?;
+            return Err(error);
+        }
+        let mut paused = BTreeMap::new();
         for name in GPU {
             if let Some(service) = current.get(name).filter(|s| s.running) {
                 paused.insert(name, &service.id);
