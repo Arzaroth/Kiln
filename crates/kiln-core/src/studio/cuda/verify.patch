@@ -1,0 +1,32 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c4e47c2..381469d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -208,0 +209,2 @@ include(${CMAKE_CURRENT_LIST_DIR}/cmake/tests_prefill_cpu.cmake)
++
++target_sources(kernels PRIVATE kiln_pick.cu)
+diff --git a/include/basalt/models/qwen4exp/decode/verify.hpp b/include/basalt/models/qwen4exp/decode/verify.hpp
+index be1f813..8b084aa 100644
+--- a/include/basalt/models/qwen4exp/decode/verify.hpp
++++ b/include/basalt/models/qwen4exp/decode/verify.hpp
+@@ -867,0 +868 @@ private:
++    int* kiln_picks_ = nullptr;
+diff --git a/src/models/qwen4exp/decode/verify/lifecycle.cpp b/src/models/qwen4exp/decode/verify/lifecycle.cpp
+index 12b77a2..7bb03d0 100644
+--- a/src/models/qwen4exp/decode/verify/lifecycle.cpp
++++ b/src/models/qwen4exp/decode/verify/lifecycle.cpp
+@@ -290,0 +291 @@ uint64_t Verifier::carve(uint8_t* base, const ModelGeometry& g, int64_t k, int m
++    if (tp_rank_ != 1) kiln_picks_ = b.take<int>(T * 64);
+diff --git a/src/models/qwen4exp/decode/verify/record_head.cpp b/src/models/qwen4exp/decode/verify/record_head.cpp
+index 43bb381..cd4a73a 100644
+--- a/src/models/qwen4exp/decode/verify/record_head.cpp
++++ b/src/models/qwen4exp/decode/verify/record_head.cpp
+@@ -23,0 +24,2 @@
++void kiln_pick(const float*, int, int, int*, int*, cudaStream_t);
++
+@@ -216,4 +218 @@ bool Verifier::WindowRecorder::head() {
+-            SamplerParams sp;
+-            sp.greedy = true;
+-            sp.temperature = 0.0f;
+-            sample_tokens(v_.head_logits_, T, (int) v_.n_vocab_, nullptr, 0, sp, v_.m_out_, cs);
++            kiln_pick(v_.head_logits_, T, (int) v_.n_vocab_, v_.kiln_picks_, v_.m_out_, cs);

@@ -373,10 +373,17 @@ pub async fn switch(name: &str, current: &Services) -> Result<()> {
 }
 
 pub async fn gaming(on: bool, current: &Services) -> Result<()> {
+    let _lock = install_lock()?;
     let path = config()?.join("paused.json");
     if on {
         if path.exists() {
             bail!("Gaming mode is already active")
+        }
+        write(&path, b"{}")?;
+        if let Err(error) = crate::studio::pause_for_game().await {
+            fs::remove_file(&path)
+                .with_context(|| format!("{error:#}. Could not clear the gaming marker"))?;
+            return Err(error);
         }
         let mut paused = BTreeMap::new();
         for name in GPU {
