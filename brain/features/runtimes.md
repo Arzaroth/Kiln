@@ -78,9 +78,13 @@ Kiln reads `/v1/models` on demand. A positive reported context takes priority ov
 
 [Benchmarking](../../crates/kiln-core/src/studio/bench.rs) requests three temperature-zero streams with a synthetic prompt and a 128-token output limit each. The median decode sample supplies the displayed token counts and first-token time. Decode speed uses completion tokens after the first divided by elapsed time between the first and last text or reasoning chunks. Chunk buffering affects these estimates. Error events, missing [DONE] terminators, missing usage and single bursts cannot produce a result. Interrupting startup or measurement with SIGINT or SIGTERM stops the trial before exit. The private history keeps 50 measurements. Automatic tuning starts and stops the server for INT8, K8V4 and FP16, then saves the fastest successful configuration by GPU UUID, build name and pack. It keeps context and memory reserves fixed. See the [simulated lifecycle](../../tests/test_studio.py).
 
+[Pack discovery](../../crates/kiln-core/src/studio/packs.rs) merges the defaults and runtime `models.json` downloads with nonempty regular files in the private root. Symlinks to regular files are supported. A catalog entry wins a name collision. Only downloads have a pinned length and SHA-256. A local file is user-trusted. Review binds its device, inode, size and change time. The [tests](../../tests/test_studio.py) replace a same-size file between preview and apply and check that no engine starts.
+
 ## Qwen4 verification
 
 The [launcher](../../Studio.qml) and [request validator](../../crates/kiln-core/src/studio.rs) offer a speculative window for Qwen4 on RTX40 and Ada. Omitted or null `spec` preserves the engine default, zero passes `--spec 0` and 2, 4 or 8 request that width. The pack supplies the drafter. Basalt controls verification, acceptance and fallback. The exact window can change with prompt lookup. Benchmarks retain the requested settings.
+
+On RTX40, Qwen4 also supports Q4_0 and, above 32k, streamed INT8 or Q4_0. Streaming sets `--kv-resident 32768`. Reducing the context to 32k or below restores the corresponding resident format. The existing three-format comparison remains unchanged. See [launcher checks](../../tests/qml/drive.qml) and [argument checks](../../tests/test_studio.py).
 
 Kiln always starts the published Basalt executable. An old verifier preference has no effect on future starts. Existing sessions remain discoverable and stoppable. See the [decision](../decisions/DEC-20261230-2f0a4e-stock-model-discovery.md) and [session tests](../../tests/test_studio.py).
 

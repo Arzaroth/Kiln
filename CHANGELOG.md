@@ -4,8 +4,10 @@
 
 ### Added
 
+- Refresh Launcher to discover local Basalt packs. Add verified downloads and Strata setup choices through `models.json` without updating Kiln.
+- Try Q4_0 and streamed KV caches for Qwen4 on RTX40.
 - Choose a speculative window for managed Qwen4 on Basalt RTX40 or Ada. Compare runs with the stock engine in Launcher.
-- Gaming mode now stops managed Basalt and blocks new managed starts, builds and cache trials until gaming ends. Restart Basalt explicitly afterward.
+- Gaming mode now stops managed Basalt and blocks new managed starts and cache trials until gaming ends. Restart Basalt explicitly afterward.
 
 ### Fixed
 
