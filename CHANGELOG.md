@@ -4,7 +4,7 @@
 
 ### Added
 
-- Choose a speculative window for managed Qwen4 on Basalt RTX40 or Ada. Build an optional CUDA verifier on RTX40 and compare runs in Launcher.
+- Choose a speculative window for managed Qwen4 on Basalt RTX40 or Ada. Compare runs with the stock engine in Launcher.
 - Gaming mode now stops managed Basalt and blocks new managed starts, builds and cache trials until gaming ends. Restart Basalt explicitly afterward.
 
 ### Fixed

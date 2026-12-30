@@ -49,14 +49,13 @@ PanelKeyCatcher {
     readonly property var pack: packs.find(m => m.name === modelId) || null
     readonly property bool ready: !!pack && pack.installed && (snapshot.installed || []).includes(engine)
     readonly property bool speculative: managed && modelId.startsWith("Qwen4-") && ["basalt-rtx40","basalt-ada"].includes(engine)
-    readonly property bool needsBuild: managed && !!tuning.cuda && !snapshot.cuda
     readonly property bool shared: source === "ollama" || source === "strata"
     readonly property bool linked: !!link && !link.pending && link.model === modelId
     readonly property bool busy: process.running || !!backend.pending
     readonly property string prompt: reviewed ? reviewed.action : ""
     readonly property var routes: ["engine", "model", "frontend"]
     readonly property var choices: menu(page)
-    readonly property string primary: managed ? (!ready ? "install" : needsBuild ? "compile" : "start")
+    readonly property string primary: managed ? (!ready ? "install" : "start")
         : client === "custom" ? (link && link.port === Number(port.text) ? "open" : "bookmark")
         : ports[client] ? (linked ? "open" : "connect") : "open"
     readonly property bool canRun: managed ? !!pack && !active : client === "custom" || (!!row && (!link || linked))
@@ -84,7 +83,7 @@ PanelKeyCatcher {
     function context(value) { return value / 1024 + "k" }
     function windowName(value) { return value == null ? tr("auto") : value === 0 ? tr("off") : String(value) }
     function acceleration(t) {
-        return [t.cuda ? tr("customCuda") : "", t.spec == null ? "" : tr("spec") + " " + windowName(t.spec)].filter(Boolean).join(" · ")
+        return t.spec == null ? "" : tr("spec") + " " + windowName(t.spec)
     }
     function describe(t) {
         return [context(t.context), t.kv, t.reserve + " + " + t.ram + " MiB", acceleration(t)].filter(Boolean).join(" · ")
@@ -121,7 +120,9 @@ PanelKeyCatcher {
         const contextLimit = modelId.startsWith("Qwen4") ? 1048576 : 262144
         const p = {balanced:[65536,"int8",1536,8192], speed:[16384,"int8",768,4096],
             quality:[32768,"fp16",2048,8192], "long":[contextLimit,"k8v4",1024,8192]}[profile]
-        tuning = Object.assign({spec:null, cuda:false}, restore && saved ? saved : {profile:profile, context:p[0], kv:p[1], reserve:p[2], ram:p[3], port:18091})
+        tuning = restore && saved
+            ? {profile:saved.profile, context:saved.context, kv:saved.kv, reserve:saved.reserve, ram:saved.ram, port:saved.port, spec:saved.spec ?? null}
+            : {profile:profile, context:p[0], kv:p[1], reserve:p[2], ram:p[3], port:18091, spec:null}
     }
     function menu(key) {
         const option = (id, title, detail = "") => ({id:id, title:title, detail:detail})
@@ -147,7 +148,6 @@ PanelKeyCatcher {
         if (key === "tune") {
             return ["balanced","speed","quality","long"].map(id => option(id, tr(id), ""))
             .concat(speculative ? [option("spec", tr("spec"), windowName(tuning.spec))] : [])
-            .concat(speculative && engine === "basalt-rtx40" ? [option("cuda", tr("verifier"), tuning.cuda ? tr("customCuda") : tr("stock"))] : [])
             .concat(["context","kv","reserve","ram","port"].map(id => option(id, tr(id), id === "context" ? context(tuning.context)
                 : String(tuning[id]) + (["reserve","ram"].includes(id) ? " MiB" : ""))))
         }
@@ -174,7 +174,7 @@ PanelKeyCatcher {
     function change(key) {
         const options = {context:[8192,16384,32768,65536,131072,262144].concat(modelId.startsWith("Qwen4") ? [524288,1048576] : []),
             kv:["int8","k8v4","fp16"], reserve:[512,768,1024,1536,2048,4096,8192], ram:[2048,4096,8192,16384,32768],
-            spec:[null,0,2,4,8], cuda:[false,true], port:[18091,18092,18093,18094]}[key]
+            spec:[null,0,2,4,8], port:[18091,18092,18093,18094]}[key]
         if (!options) return preset(key)
         const next = Object.assign({}, tuning, {profile:"custom"})
         next[key] = options[(options.indexOf(tuning[key]) + 1) % options.length]
@@ -182,7 +182,7 @@ PanelKeyCatcher {
     }
     readonly property var actions: {
         const items = ["engine","model", managed ? "tune" : "frontend", primary]
-        if (managed && ready && !active && !needsBuild) items.push("optimize","install")
+        if (managed && ready && !active) items.push("optimize","install")
         if (row) items.push("benchmark")
         items.push("history")
         if (link && client !== "custom") items.push("disconnect")
@@ -288,7 +288,7 @@ PanelKeyCatcher {
                 root.reviewed = Object.assign({}, request, {token:response.token})
                 root.go("review")
             } else if (applied) {
-                if (request.action === "compile" || request.action === "install") root.pendingTuning = Object.assign({}, root.tuning, {engine:request.engine, model:request.model})
+                if (request.action === "install") root.pendingTuning = Object.assign({}, root.tuning, {engine:request.engine, model:request.model})
                 if (request.action === "start") {
                     root.source = "kiln-basalt"
                     root.modelId = root.source + "/" + request.model
@@ -310,7 +310,6 @@ PanelKeyCatcher {
         if (prompt === "connect") return clientName(client) + extra(client) + " · 127.0.0.1:" + reviewed.port + "\n" + modelId
         if (prompt === "benchmark") return modelId
         const plan = process.response
-        if (prompt === "compile") return name(engine) + " · " + tr("customCuda") + "\n" + size(plan.download) + " · sm_89 · Qwen4"
         return name(engine) + " · " + modelId + "\n" + (prompt === "install"
             ? (plan.replace ? tr("damaged") + "\n" : "") + size(plan.download) + " + uv\n" + plan.build.split("/").pop() : describe(tuning) + " · 127.0.0.1:" + tuning.port)
     }

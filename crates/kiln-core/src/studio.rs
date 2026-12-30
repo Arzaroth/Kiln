@@ -18,7 +18,6 @@ use std::{
 use tokio::process::Command;
 
 mod bench;
-mod cuda;
 mod front;
 
 type Asset = (String, u64, String);
@@ -40,7 +39,6 @@ struct Request {
     ram: u32,
     profile: String,
     spec: Option<u8>,
-    cuda: bool,
     token: String,
 }
 fn root() -> Result<PathBuf> {
@@ -95,7 +93,11 @@ pub(crate) fn managed() -> Result<Option<Endpoint>> {
     if state.is_null() {
         return Ok(None);
     }
-    let r: Request = serde_json::from_value(state["request"].clone())?;
+    let mut request = state["request"].clone();
+    if let Some(fields) = request.as_object_mut() {
+        fields.remove("cuda");
+    }
+    let r: Request = serde_json::from_value(request)?;
     let id = unit_id(&state)?.to_owned();
     let fingerprint = match state.get("key_fingerprint") {
         Some(value) => value
@@ -177,7 +179,7 @@ async fn status() -> Result<Value> {
     }
     let history = read("history")?;
     Ok(
-        json!({"gpu":card,"packs":packs,"installed":installed,"cuda":cuda::binary()?.is_file(),"active":read("active")?["request"],
+        json!({"gpu":card,"packs":packs,"installed":installed,"active":read("active")?["request"],
         "profiles":read("profiles")?,"history":history,"frontends":links}),
     )
 }
@@ -385,11 +387,7 @@ async fn start(r: &Request) -> Result<Endpoint> {
                 "--working-directory",
             ])
             .arg(&dir)
-            .arg(if r.cuda {
-                cuda::binary()?
-            } else {
-                dir.join("bin/basalt")
-            })
+            .arg(dir.join("bin/basalt"))
             .args(arguments(r)?),
         &[],
         30,
@@ -407,13 +405,9 @@ impl Request {
         ensure!(
             self.spec.is_none()
                 || (matches!(self.spec, Some(0 | 2 | 4 | 8))
-                    && matches!(self.engine.as_str(), cuda::ENGINE | "basalt-ada")
+                    && matches!(self.engine.as_str(), "basalt-rtx40" | "basalt-ada")
                     && self.model.starts_with("Qwen4-")),
             "Unsupported speculative window"
-        );
-        ensure!(
-            !self.cuda || (self.engine == cuda::ENGINE && self.model.starts_with("Qwen4-")),
-            "Custom CUDA requires Basalt RTX40 and Qwen4"
         );
         let limit = if self.model.starts_with("Qwen4") {
             1048576
@@ -446,10 +440,7 @@ impl Request {
             let (endpoint, _) = runtime::target(&self.model, "opencode").await?;
             return Ok(json!({"endpoint":endpoint,"active":active,"gpu":gpu().await["id"]}));
         }
-        if !matches!(
-            self.action.as_str(),
-            "install" | "start" | "optimize" | "compile"
-        ) {
+        if !matches!(self.action.as_str(), "install" | "start" | "optimize") {
             return front::plan(self).await;
         }
         let card = gpu().await;
@@ -480,8 +471,6 @@ impl Request {
         } else {
             asset(&self.engine, true)?.1
         } + if present { 0 } else { *size };
-        let compiling = self.action == "compile";
-        let mut kernel = None;
         if self.action != "install" {
             ensure!(
                 !config()?.join("paused.json").try_exists()?,
@@ -489,25 +478,9 @@ impl Request {
             );
             self.validate()?;
             ensure!(ready && present, "Install this engine and pack first");
-            if compiling {
-                ensure!(
-                    self.cuda && !cuda::binary()?.exists(),
-                    "Select the unbuilt CUDA verifier"
-                );
-            } else if self.cuda {
-                kernel = Some(
-                    checksum(&cuda::binary()?)
-                        .await
-                        .context("Build the CUDA verifier first")?,
-                );
-            }
         }
-        let (download, build) = if compiling {
-            (cuda::SIZE, cuda::SOURCE)
-        } else {
-            (download, asset(&self.engine, true)?.0.as_str())
-        };
-        if self.action == "install" || compiling {
+        let build = &asset(&self.engine, true)?.0;
+        if self.action == "install" {
             let home = config()?.parent().unwrap().parent().unwrap().to_owned();
             let free = output(
                 Command::new("df")
@@ -535,7 +508,7 @@ impl Request {
             std::net::TcpListener::bind(("127.0.0.1", self.port)).context("Engine port in use")?;
         }
         Ok(
-            json!({"gpu":card["id"],"ready":ready,"download":download,"build":build,"kernel":kernel,"digest":hash,"existing":existing,"replace":replace}),
+            json!({"gpu":card["id"],"ready":ready,"download":download,"build":build,"digest":hash,"existing":existing,"replace":replace}),
         )
     }
 }
@@ -571,7 +544,6 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
         .create(private_dir()?.join("studio"))?;
     match r.action.as_str() {
         "install" => install(&r, plan["replace"] == true).await?,
-        "compile" => cuda::build().await?,
         "stop" => stop().await?,
         "start" | "optimize" => {
             r = bench::launch(r).await?;

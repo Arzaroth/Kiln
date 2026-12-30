@@ -2,7 +2,7 @@
 
 **Kind** ADR
 
-**Status** active
+**Status** superseded
 
 **Who** The user requested custom CUDA kernels and speculative decoding in the compact launcher and raised gaming interference. The agent chose the accelerator, model scope, guard and defaults.
 

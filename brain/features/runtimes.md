@@ -82,9 +82,7 @@ Kiln reads `/v1/models` on demand. A positive reported context takes priority ov
 
 The [launcher](../../Studio.qml) and [request validator](../../crates/kiln-core/src/studio.rs) offer a speculative window for Qwen4 on RTX40 and Ada. Omitted or null `spec` preserves the engine default, zero passes `--spec 0` and 2, 4 or 8 request that width. The pack supplies the drafter. Basalt controls verification, acceptance and fallback. The exact window can change with prompt lookup. Benchmarks retain the requested settings.
 
-The opt-in `cuda` path uses [a local build](../../crates/kiln-core/src/studio/cuda.rs) for the RTX40 pack reader and Qwen4 engine. A [pinned patch](../../crates/kiln-core/src/studio/cuda/verify.patch) allocates 64 scratch indices per row in the verifier arena. The [kernels](../../crates/kiln-core/src/studio/cuda/kiln_pick.cu) split greedy search across 64 blocks, then select the highest-scoring candidate per row. Ties prefer the lowest token ID. Logits are preserved for request-specific resampling. The [CUDA parity test](../../crates/kiln-core/src/studio/cuda/parity.cu) replays graphs against the stock sampler and a CPU scan. The build stages a separate executable next to the stock engine only after success. Its name binds the source and build inputs. Confirmation rechecks the selected binary digest before launching.
-
-See the [decision](../decisions/DEC-20261229-7f4765-cuda-speculation.md) and [simulated builds and session tests](../../tests/test_studio.py).
+Kiln always starts the published Basalt executable. An old verifier preference has no effect on future starts. Existing sessions remain discoverable and stoppable. See the [decision](../decisions/DEC-20261230-2f0a4e-stock-model-discovery.md) and [session tests](../../tests/test_studio.py).
 
 ## Sources
 

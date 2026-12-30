@@ -23,11 +23,7 @@
     "crates/kiln-core/src/runtime.rs",
     "crates/kiln-core/src/studio.rs",
     "crates/kiln-core/src/studio/bench.rs",
-    "crates/kiln-core/src/studio/assets.json",
-    "crates/kiln-core/src/studio/cuda.rs",
-    "crates/kiln-core/src/studio/cuda/kiln_pick.cu",
-    "crates/kiln-core/src/studio/cuda/parity.cu",
-    "crates/kiln-core/src/studio/cuda/verify.patch"
+    "crates/kiln-core/src/studio/assets.json"
   ],
   "brain/architecture/distribution.md": [
     "crates/kiln/src/project.rs",
