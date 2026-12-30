@@ -48,7 +48,8 @@ PanelKeyCatcher {
     readonly property var row: models.find(m => m.id === modelId && m.runtime === source) || null
     readonly property var pack: packs.find(m => m.name === modelId) || null
     readonly property bool ready: !!pack && pack.installed && (snapshot.installed || []).includes(engine)
-    readonly property bool speculative: managed && modelId.startsWith("Qwen4-") && ["basalt-rtx40","basalt-ada"].includes(engine)
+    readonly property bool speculative: managed && !!pack && !!pack.speculative && ["basalt-rtx40","basalt-ada"].includes(engine)
+    readonly property bool extendedCache: speculative && engine === "basalt-rtx40"
     readonly property bool shared: source === "ollama" || source === "strata"
     readonly property bool linked: !!link && !link.pending && link.model === modelId
     readonly property bool busy: process.running || !!backend.pending
@@ -82,11 +83,14 @@ PanelKeyCatcher {
     function size(bytes) { return (bytes / 1073741824).toFixed(2) + " GiB" }
     function context(value) { return value / 1024 + "k" }
     function windowName(value) { return value == null ? tr("auto") : value === 0 ? tr("off") : String(value) }
+    function cacheName(value) {
+        return value && value.endsWith("-stream") ? value.split("-")[0] + " · " + tr("stream") : value
+    }
     function acceleration(t) {
         return t.spec == null ? "" : tr("spec") + " " + windowName(t.spec)
     }
     function describe(t) {
-        return [context(t.context), t.kv, t.reserve + " + " + t.ram + " MiB", acceleration(t)].filter(Boolean).join(" · ")
+        return [context(t.context), cacheName(t.kv), t.reserve + " + " + t.ram + " MiB", acceleration(t)].filter(Boolean).join(" · ")
     }
     function extra(key) {
         return key === "librechat" ? " + MongoDB" : key === "lobehub" ? " + PostgreSQL + Redis" : ""
@@ -117,7 +121,7 @@ PanelKeyCatcher {
     }
     function preset(profile, restore = false) {
         const saved = (snapshot.profiles || {})[[card.id, engine, modelId].join("/")]
-        const contextLimit = modelId.startsWith("Qwen4") ? 1048576 : 262144
+        const contextLimit = pack && pack.context || 262144
         const p = {balanced:[65536,"int8",1536,8192], speed:[16384,"int8",768,4096],
             quality:[32768,"fp16",2048,8192], "long":[contextLimit,"k8v4",1024,8192]}[profile]
         tuning = restore && saved
@@ -149,7 +153,7 @@ PanelKeyCatcher {
             return ["balanced","speed","quality","long"].map(id => option(id, tr(id), ""))
             .concat(speculative ? [option("spec", tr("spec"), windowName(tuning.spec))] : [])
             .concat(["context","kv","reserve","ram","port"].map(id => option(id, tr(id), id === "context" ? context(tuning.context)
-                : String(tuning[id]) + (["reserve","ram"].includes(id) ? " MiB" : ""))))
+                : id === "kv" ? cacheName(tuning.kv) : String(tuning[id]) + (["reserve","ram"].includes(id) ? " MiB" : ""))))
         }
         if (key === "review") return [option("cancel",labels.t("cancel")), option("apply", tr(prompt))]
         return []
@@ -172,17 +176,22 @@ PanelKeyCatcher {
         if (n) cursor = (cursor + n + step) % n
     }
     function change(key) {
-        const options = {context:[8192,16384,32768,65536,131072,262144].concat(modelId.startsWith("Qwen4") ? [524288,1048576] : []),
-            kv:["int8","k8v4","fp16"], reserve:[512,768,1024,1536,2048,4096,8192], ram:[2048,4096,8192,16384,32768],
+        const options = {context:[8192,16384,32768,65536,131072,262144].concat(pack && pack.context === 1048576 ? [524288,1048576] : []),
+            kv:["int8","k8v4","fp16"].concat(!extendedCache ? [] : tuning.context > 32768
+                ? ["q4_0","int8-stream","q4_0-stream"] : ["q4_0"]), reserve:[512,768,1024,1536,2048,4096,8192], ram:[2048,4096,8192,16384,32768],
             spec:[null,0,2,4,8], port:[18091,18092,18093,18094]}[key]
         if (!options) return preset(key)
         const next = Object.assign({}, tuning, {profile:"custom"})
         next[key] = options[(options.indexOf(tuning[key]) + 1) % options.length]
+        if (next.context <= 32768 && next.kv.endsWith("-stream")) next.kv = next.kv.split("-")[0]
         tuning = next
     }
     readonly property var actions: {
         const items = ["engine","model", managed ? "tune" : "frontend", primary]
-        if (managed && ready && !active) items.push("optimize","install")
+        if (managed && ready && !active) {
+            items.push("optimize")
+            if (pack.downloadable) items.push("install")
+        }
         if (row) items.push("benchmark")
         items.push("history")
         if (link && client !== "custom") items.push("disconnect")
@@ -278,6 +287,7 @@ PanelKeyCatcher {
                 }
             } else if (mode === "status") {
                 root.snapshot = response
+                if (response.problem) root.problem = Models.clean(response.problem, 220)
                 const item = root.models.find(m => m.id === root.modelId) || root.models[0]
                 const fallback = item ? item.runtime : root.active ? "kiln-basalt" : root.builds.length ? "+" + root.builds[0] : ""
                 root.selectEngine(root.source || fallback, root.modelId)
@@ -316,6 +326,7 @@ PanelKeyCatcher {
     function routeTitle(key) {
         if (key === "engine") return source === "kiln-basalt" && active ? name(active.engine) : engine ? name(engine) : tr("choose")
         if (key === "model") return managed ? modelId : row ? row.name : source === "kiln-basalt" && active ? active.model : tr("choose")
+        if (key === "install" && pack && !pack.downloadable) return tr("engineOnly")
         if (key === "install" && ready) return tr("verify")
         if (key === "tune") return tr(tuning.profile)
         if (key === "frontend") return clientName(client)
@@ -323,8 +334,8 @@ PanelKeyCatcher {
     }
     function detail(key) {
         if (key === "engine") return managed ? tr("configure") : source === "kiln-basalt" ? tr("local") : row && row.kind !== engine ? name(row.kind) : ""
-        if (key === "model") return managed && pack ? (ready ? tr("local") : size(pack.size)) : row && row.context ? context(row.context) : ""
-        if (key === "tune") return context(tuning.context) + " · " + tuning.kv
+        if (key === "model") return managed && pack ? (pack.installed ? tr("local") : size(pack.size)) : row && row.context ? context(row.context) : ""
+        if (key === "tune") return context(tuning.context) + " · " + cacheName(tuning.kv)
         if (key === "frontend") return client === "console" && row ? ":" + row.console : link ? ":" + link.port : ""
         if (key === "stop" && active) return active.model
         if (key === "disconnect") return clientName(client)
@@ -452,7 +463,7 @@ PanelKeyCatcher {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             maximumLineCount: 5
-            text: root.reviewed ? root.tr("review." + root.prompt)
+            text: root.reviewed ? root.tr(root.prompt === "install" && root.pack && !root.pack.downloadable ? "review.engineOnly" : "review." + root.prompt)
                 : root.page === "tune" ? root.describe(root.tuning) : root.page === "history" ? root.tr(root.history.length ? "measured" : "noRuns")
                 : root.page === "engine" && !root.builds.length ? root.tr("noGpu")
                 : root.page === "model" && !root.choices.length ? root.labels.t("noEngines") : ""

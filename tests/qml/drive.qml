@@ -863,7 +863,7 @@ Item {
             const studioJob = find(studio, o => "generation" in o)
             const pack = "Qwen4-35B-A3B-NVFP4"
             const data = {gpu:{name:"RTX 4080",id:"gpu",total:16000,free:4000,engines:["basalt-rtx40","basalt-ada"]},
-                packs:[{name:pack,size:34384266513,installed:false}],installed:[],history:[]}
+                packs:[{name:pack,size:34384266513,installed:false,context:1048576,speculative:true,downloadable:true}],installed:[],history:[]}
             const local = {runtime:"local",id:"local/demo",kind:"strata",model:"demo",loaded:true,console:9000,context:8192}
             function finish(value, code = 0) {
                 studioJob.stdout.read(JSON.stringify(value))

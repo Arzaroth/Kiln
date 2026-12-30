@@ -19,6 +19,7 @@ use tokio::process::Command;
 
 mod bench;
 mod front;
+mod packs;
 
 type Asset = (String, u64, String);
 static ASSETS: LazyLock<BTreeMap<String, Asset>> =
@@ -113,19 +114,21 @@ pub(crate) fn managed() -> Result<Option<Endpoint>> {
     )))
 }
 
-fn asset(name: &str, engine: bool) -> Result<&'static Asset> {
+fn engine_asset(name: &str) -> Result<&'static Asset> {
     ASSETS
         .get(name)
-        .filter(|_| name.starts_with("basalt") == engine)
-        .context("Unknown engine or pack")
+        .filter(|_| name.starts_with("basalt"))
+        .context("Unknown engine")
 }
-fn location(name: &str, engine: bool) -> Result<PathBuf> {
-    let hash = &asset(name, engine)?.2;
-    Ok(root()?.join(if engine {
-        format!("{name}-{}", &hash[..12])
-    } else {
-        format!("{name}.basalt")
-    }))
+
+fn engine_dir(name: &str) -> Result<PathBuf> {
+    let hash = &engine_asset(name)?.2;
+    Ok(root()?.join(format!("{name}-{}", &hash[..12])))
+}
+
+fn pack_path(name: &str) -> Result<PathBuf> {
+    ensure!(crate::catalog::valid(name, ""), "Invalid Basalt pack name");
+    Ok(root()?.join(format!("{name}.basalt")))
 }
 
 async fn gpu() -> Value {
@@ -157,20 +160,17 @@ async fn gpu() -> Value {
 
 async fn status() -> Result<Value> {
     let card = gpu().await;
-    let mut packs = vec![];
+    let (packs, problem) = match packs::list() {
+        Ok(rows) => (rows, None),
+        Err(error) => (vec![], Some(error.to_string())),
+    };
     let mut installed = vec![];
-    for (name, (_, size, _)) in ASSETS.iter() {
-        let engine = name.starts_with("basalt");
-        let path = location(name, engine)?;
-        if engine {
-            if path.join("ready").is_file() && path.join("bin/basalt").is_file() {
-                installed.push(name)
-            }
-        } else {
-            packs.push(json!({"name":name,"size":size,"installed":path.metadata().is_ok_and(|m| m.len()==*size)}))
+    for name in ASSETS.keys().filter(|name| name.starts_with("basalt")) {
+        let path = engine_dir(name)?;
+        if path.join("ready").is_file() && path.join("bin/basalt").is_file() {
+            installed.push(name)
         }
     }
-    packs.sort_by_key(|item| item["size"].as_u64());
     let mut links = read("frontends")?;
     if let Some(items) = links.as_object_mut() {
         for item in items.values_mut() {
@@ -179,7 +179,7 @@ async fn status() -> Result<Value> {
     }
     let history = read("history")?;
     Ok(
-        json!({"gpu":card,"packs":packs,"installed":installed,"active":read("active")?["request"],
+        json!({"gpu":card,"packs":packs,"problem":problem,"installed":installed,"active":read("active")?["request"],
         "profiles":read("profiles")?,"history":history,"frontends":links}),
     )
 }
@@ -221,9 +221,8 @@ async fn download(work: &Path, url: &str, size: u64, hash: &str) -> Result<PathB
     Ok(file)
 }
 
-async fn fetch(name: &str, engine: bool, replace: bool) -> Result<()> {
-    let (url, size, hash) = asset(name, engine)?;
-    let dest = location(name, engine)?;
+async fn fetch(dest: &Path, asset: &Asset, engine: bool, replace: bool) -> Result<()> {
+    let (url, size, hash) = asset;
     if dest.exists() && !replace {
         return Ok(());
     }
@@ -246,16 +245,16 @@ async fn fetch(name: &str, engine: bool, replace: bool) -> Result<()> {
             .chain(fs::read_dir(&unpack)?.flatten().map(|e| e.path()))
             .find(|p| p.join("bin/basalt").is_file() && p.join("pyproject.toml").is_file())
             .context("Unsupported release layout")?;
-        fs::rename(source, &dest)?;
+        fs::rename(source, dest)?;
     } else {
         fs::rename(file, dest)?;
     }
     Ok(())
 }
 
-async fn install(r: &Request, replace: bool) -> Result<()> {
-    fetch(&r.engine, true, false).await?;
-    let dir = location(&r.engine, true)?;
+async fn install(r: &Request, plan: &Value) -> Result<()> {
+    let dir = engine_dir(&r.engine)?;
+    fetch(&dir, engine_asset(&r.engine)?, true, false).await?;
     wire::progress("verify", 0, 0);
     output(
         Command::new("uv")
@@ -277,7 +276,16 @@ async fn install(r: &Request, replace: bool) -> Result<()> {
     .await
     .context("Basalt doctor failed. Check CUDA 13, cuBLAS and the NVIDIA driver")?;
     stack::write(&dir.join("ready"), "ok")?;
-    fetch(&r.model, false, replace).await
+    if let Some(asset) = serde_json::from_value::<Option<Asset>>(plan["pack"].clone())? {
+        fetch(
+            &pack_path(&r.model)?,
+            &asset,
+            false,
+            plan["replace"] == true,
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 fn unit_id(active: &Value) -> Result<&str> {
@@ -337,7 +345,7 @@ async fn stop() -> Result<()> {
 fn arguments(r: &Request) -> Result<Vec<String>> {
     let mut args = vec![
         "serve".into(),
-        location(&r.model, false)?.to_string_lossy().into_owned(),
+        pack_path(&r.model)?.to_string_lossy().into_owned(),
         "--host".into(),
         "127.0.0.1".into(),
         "--port".into(),
@@ -347,7 +355,7 @@ fn arguments(r: &Request) -> Result<Vec<String>> {
         "--alias".into(),
         r.model.clone(),
         "--kv".into(),
-        r.kv.clone(),
+        r.kv.trim_end_matches("-stream").into(),
         "--max-context".into(),
         r.context.to_string(),
         "--vram-reserve-mib".into(),
@@ -359,6 +367,9 @@ fn arguments(r: &Request) -> Result<Vec<String>> {
         "--api-key-file".into(),
         root()?.join("key").to_string_lossy().into_owned(),
     ];
+    if r.kv.ends_with("-stream") {
+        args.extend(["--kv-resident".into(), "32768".into()]);
+    }
     if let Some(window) = r.spec {
         args.extend(["--spec".into(), window.to_string()]);
     }
@@ -366,7 +377,7 @@ fn arguments(r: &Request) -> Result<Vec<String>> {
 }
 
 async fn start(r: &Request) -> Result<Endpoint> {
-    let dir = location(&r.engine, true)?;
+    let dir = engine_dir(&r.engine)?;
     let key = stack::secret()?;
     let fingerprint = fingerprint(&key);
     let id = fingerprint[..32].to_owned();
@@ -409,15 +420,17 @@ impl Request {
                     && self.model.starts_with("Qwen4-")),
             "Unsupported speculative window"
         );
-        let limit = if self.model.starts_with("Qwen4") {
-            1048576
-        } else {
-            262144
-        };
+        let limit = packs::context(&self.model);
+        let extended = self.engine == "basalt-rtx40" && self.model.starts_with("Qwen4-");
+        let supported = matches!(self.kv.as_str(), "int8" | "fp16" | "k8v4")
+            || (extended
+                && (self.kv == "q4_0"
+                    || (self.context > 32768
+                        && matches!(self.kv.as_str(), "int8-stream" | "q4_0-stream"))));
         ensure!(
             self.context.is_power_of_two()
                 && (8192..=limit).contains(&self.context)
-                && matches!(self.kv.as_str(), "int8" | "fp16" | "k8v4")
+                && supported
                 && (512..=8192).contains(&self.reserve)
                 && (2048..=32768).contains(&self.ram)
                 && self.port >= 1024
@@ -453,24 +466,35 @@ impl Request {
                     .any(|e| e == &self.engine),
             "Choose a compatible NVIDIA engine"
         );
-        let dir = location(&self.engine, true)?;
-        let pack = location(&self.model, false)?;
+        let dir = engine_dir(&self.engine)?;
+        let pack = pack_path(&self.model)?;
         let ready = dir.join("ready").is_file() && dir.join("bin/basalt").is_file();
         ensure!(active.is_null(), "Stop the managed engine first");
-        let (_, size, hash) = asset(&self.model, false)?;
-        let existing = if self.action == "install" && pack.try_exists()? {
+        let asset = packs::catalog()?
+            .remove(&self.model)
+            .context("Unknown Basalt pack")?;
+        let identity = packs::identity(&self.model)?;
+        let size = asset
+            .as_ref()
+            .map(|a| a.1)
+            .or_else(|| identity.map(|id| id[2]))
+            .context("Missing local pack")?;
+        let existing = if self.action == "install" && asset.is_some() && pack.try_exists()? {
+            ensure!(pack.is_file(), "Expected a regular pack file");
             Some(checksum(&pack).await?)
         } else {
             None
         };
-        let present = pack.metadata().is_ok_and(|m| m.len() == *size)
-            && existing.as_ref().is_none_or(|value| value == hash);
+        let present = identity.is_some_and(|id| id[2] == size)
+            && existing
+                .as_ref()
+                .is_none_or(|value| asset.as_ref().is_some_and(|a| value == &a.2));
         let replace = existing.is_some() && !present;
         let download = if dir.exists() {
             0
         } else {
-            asset(&self.engine, true)?.1
-        } + if present { 0 } else { *size };
+            engine_asset(&self.engine)?.1
+        } + if present { 0 } else { size };
         if self.action != "install" {
             ensure!(
                 !config()?.join("paused.json").try_exists()?,
@@ -479,7 +503,7 @@ impl Request {
             self.validate()?;
             ensure!(ready && present, "Install this engine and pack first");
         }
-        let build = &asset(&self.engine, true)?.0;
+        let build = &engine_asset(&self.engine)?.0;
         if self.action == "install" {
             let home = config()?.parent().unwrap().parent().unwrap().to_owned();
             let free = output(
@@ -508,7 +532,7 @@ impl Request {
             std::net::TcpListener::bind(("127.0.0.1", self.port)).context("Engine port in use")?;
         }
         Ok(
-            json!({"gpu":card["id"],"ready":ready,"download":download,"build":build,"digest":hash,"existing":existing,"replace":replace}),
+            json!({"gpu":card["id"],"ready":ready,"download":download,"build":build,"pack":asset,"identity":identity,"existing":existing,"replace":replace}),
         )
     }
 }
@@ -543,7 +567,7 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
         .mode(0o700)
         .create(private_dir()?.join("studio"))?;
     match r.action.as_str() {
-        "install" => install(&r, plan["replace"] == true).await?,
+        "install" => install(&r, &plan).await?,
         "stop" => stop().await?,
         "start" | "optimize" => {
             r = bench::launch(r).await?;

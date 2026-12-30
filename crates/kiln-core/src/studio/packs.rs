@@ -1,0 +1,94 @@
+use super::{ASSETS, Asset, root};
+use crate::catalog;
+use anyhow::{Result, ensure};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, fs, os::unix::fs::MetadataExt};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Download {
+    repo: String,
+    size: u64,
+    sha256: String,
+}
+
+pub(super) fn catalog() -> Result<BTreeMap<String, Option<Asset>>> {
+    let mut packs: BTreeMap<_, _> = ASSETS
+        .iter()
+        .filter(|(name, _)| !name.starts_with("basalt"))
+        .map(|(name, asset)| (name.clone(), Some(asset.clone())))
+        .collect();
+    for (name, entry) in catalog::additions::<Download>("basalt")? {
+        ensure!(
+            catalog::valid(&name, "")
+                && !ASSETS.contains_key(&name)
+                && catalog::valid(&entry.repo, "/")
+                && entry.size > 0
+                && entry.size <= 1 << 50
+                && entry.sha256.len() == 64
+                && entry.sha256.bytes().all(|c| c.is_ascii_hexdigit()),
+            "Invalid or duplicate Basalt download in models.json"
+        );
+        let url = format!(
+            "https://huggingface.co/{}/resolve/main/{name}.basalt",
+            entry.repo
+        );
+        packs.insert(
+            name,
+            Some((url, entry.size, entry.sha256.to_ascii_lowercase())),
+        );
+    }
+    if root()?.try_exists()? {
+        for entry in fs::read_dir(root()?)? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|ext| ext == "basalt")
+                && let Some(name) = path.file_stem().and_then(|s| s.to_str())
+                && catalog::valid(name, "")
+                && identity(name)?.is_some()
+            {
+                packs.entry(name.to_owned()).or_default();
+            }
+        }
+    }
+    Ok(packs)
+}
+
+pub(super) fn identity(name: &str) -> Result<Option<[u64; 5]>> {
+    let file = root()?.join(format!("{name}.basalt"));
+    if !file.try_exists()? {
+        return Ok(None);
+    }
+    let m = file.metadata()?;
+    Ok((m.is_file() && m.len() > 0).then(|| {
+        [
+            m.dev(),
+            m.ino(),
+            m.len(),
+            m.ctime() as u64,
+            m.ctime_nsec() as u64,
+        ]
+    }))
+}
+
+pub(super) fn context(name: &str) -> u64 {
+    if name.starts_with("Qwen4-") {
+        1048576
+    } else {
+        262144
+    }
+}
+
+pub(super) fn list() -> Result<Vec<Value>> {
+    let mut rows = vec![];
+    for (name, asset) in catalog()? {
+        let local = identity(&name)?.map(|id| id[2]);
+        let size = asset.as_ref().map(|a| a.1).or(local);
+        if let Some(size) = size {
+            rows.push(json!({"name":name, "size":size, "installed":local==Some(size),
+                "downloadable":asset.is_some(), "context":context(&name), "speculative":name.starts_with("Qwen4-")}));
+        }
+    }
+    rows.sort_by_key(|row| row["size"].as_u64());
+    Ok(rows)
+}
