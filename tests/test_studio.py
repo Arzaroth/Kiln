@@ -14,10 +14,9 @@ import unittest
 import test_binary
 
 ASSETS = json.loads((Path(__file__).resolve().parents[1] / "crates/kiln-core/src/studio/assets.json").read_text())
-PACK = "Qwen4-35B-A3B-NVFP4"
+PACK = os.environ.get("TEST_PACK", "Qwen4-35B-A3B-NVFP4")
+EXTRA = ["https://huggingface.co/example/weights/resolve/main/new-model.basalt", 1234, "a" * 64]
 ENGINE = "basalt-rtx40"
-ASSETS["source"] = ["https://codeload.github.com/FahadAlAlawi/Basalt-RTX40/tar.gz/1ed0b395ed711d4e206f1166fa55d2c88d2397e6",
-                    16945196, "c4ccf7fea05684e4a41f174f519c0771aa1302d8c2652bb53b195adf749e57f3"]
 
 
 def port():
@@ -67,6 +66,7 @@ def simulate():
     home = Path.home()
     args = sys.argv[1:]
     mode = os.getenv("MODE")
+    ASSETS["new-model"] = EXTRA
     if program == "opencode":
         store = home / ".config/kiln/studio"
         cfg = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])["provider"]["kiln"]["options"]
@@ -93,33 +93,15 @@ def simulate():
         with open(args[args.index("--output") + 1], "wb") as file:
             file.truncate(size)
     elif program == "sha256sum":
-        if Path(args[0]).name.startswith("kiln-"):
-            print(Path(args[0]).read_text())
-            return
         size = Path(args[0]).stat().st_size
         with Path(args[0]).open("rb") as file:
             damaged = file.read(1) != bytes(1)
         print("wrong" if mode == "checksum" or damaged else next(v[2] for v in ASSETS.values() if v[1] == size))
     elif program == "tar":
-        if "--strip-components=1" in args:
-            return
         root = Path(args[-1]) / "release"
         (root / "bin").mkdir(parents=True)
         (root / "bin/basalt").symlink_to(Path(__file__).resolve())
         (root / "pyproject.toml").touch()
-    elif program == "patch":
-        assert "kiln_pick" in sys.stdin.read()
-    elif program == "nvcc":
-        assert "-arch=sm_89" in args and "kiln_pick" in Path("kiln_pick.cu").read_text()
-        Path("parity").symlink_to(Path(__file__).resolve())
-    elif program == "parity":
-        sys.exit(mode == "mismatch")
-    elif program == "cmake":
-        if "--build" in args:
-            Path("bin").mkdir()
-            Path("bin/basalt").write_text("compiled")
-        else:
-            assert "-DBASALT_MODELS=qwen4exp" in args and "-DCMAKE_CUDA_ARCHITECTURES=89" in args
     elif program == "uv":
         assert args == ["sync", "--frozen"]
     elif program == "basalt":
@@ -202,7 +184,7 @@ class Studio(unittest.TestCase):
     def setUp(self):
         test_binary.Kiln.setUp(self)
         self.addCleanup(self.cleanup)
-        for cmd in "opencode df curl sha256sum tar patch nvcc cmake uv systemd-run systemctl nvidia-smi docker".split():
+        for cmd in "opencode df curl sha256sum tar uv systemd-run systemctl nvidia-smi docker".split():
             path = self.home / cmd
             path.unlink(missing_ok=True)
             path.symlink_to(Path(__file__).resolve())
@@ -245,25 +227,21 @@ class Studio(unittest.TestCase):
         self.assertFalse((self.root / "paused.json").exists())
         self.apply("stop")
 
-    def test_speculative_verifier(self):
+    def test_stock_speculation(self):
         self.apply("install", engine=ENGINE, model=PACK)
-        custom = dict(self.settings, spec=4, cuda=True)
-        for override in [dict(spec=3), dict(spec=16), dict(engine="basalt-ada"), dict(model="Qwen3.8-FN-UD-IQ2_XS")]:
+        custom = dict(self.settings, spec=4)
+        for override in [dict(spec=3), dict(spec=16), dict(cuda=True), dict(model="Qwen3.8-FN-UD-IQ2_XS")]:
             self.preview("start", error=True, **{**custom, **override})
-        self.preview("start", error=True, **custom)
-        self.apply("compile", failure="mismatch", **custom)
-        self.assertFalse(self.status()["cuda"])
-        self.apply("compile", **custom)
-        self.assertTrue(self.status()["cuda"])
         self.preview("compile", error=True, **custom)
-        binary = next(self.store.glob("*/bin/kiln-*"))
-        token = self.preview("start", **custom)["token"]
-        binary.write_text("changed")
-        self.cli("studio", "apply", "--data", json.dumps(dict(custom, action="start", token=token)), error=True)
-        binary.write_text("compiled")
         self.apply("start", **custom)
         args = json.loads((self.home / "launch").read_text())
+        binary = next(self.store.glob("*/bin/basalt"))
         self.assertIn(str(binary), args)
+        self.assertNotIn("cuda", self.status())
+        active = json.loads((self.store / "active").read_text())
+        active["request"]["cuda"] = True
+        (self.store / "active").write_text(json.dumps(active))
+        self.assertIn(PACK, self.cli("list", "--json"))
         self.assertEqual(args[args.index("--spec") + 1], "4")
         self.assertEqual(self.status()["active"]["spec"], 4)
         self.cli("gaming", "on")
@@ -273,7 +251,101 @@ class Studio(unittest.TestCase):
         self.apply("start", **self.settings, spec=0)
         args = json.loads((self.home / "launch").read_text())
         self.assertEqual(args[args.index("--spec") + 1], "0")
-        self.assertIn(str(binary.with_name("basalt")), args)
+        self.assertIn(str(binary), args)
+        self.apply("stop")
+
+    def test_local_pack_refresh_and_confirmation(self):
+        self.store.mkdir(parents=True)
+        for invalid in ("-wrong.basalt", "bad name.basalt", "other.gguf", "model.basalt.part"):
+            (self.store / invalid).write_bytes(b"ignored")
+        (self.store / "folder.basalt").mkdir()
+        (self.store / "empty.basalt").touch()
+        (self.store / "missing.basalt").symlink_to(self.home / "missing")
+        names = {p["name"] for p in self.status()["packs"]}
+        self.assertEqual(names, {name for name in ASSETS if name.startswith("Qwen")})
+        self.assertIn(PACK, names)
+        pack = self.store / "my-local.basalt"
+        pack.write_bytes(b"first")
+        args = dict(self.settings, model=pack.stem)
+        row = next(p for p in self.status()["packs"] if p["name"] == pack.stem)
+        self.assertTrue(row["installed"])
+        self.assertFalse(row["downloadable"])
+        self.assertEqual(self.preview("install", **args)["download"], ASSETS[ENGINE][1])
+        self.apply("install", **args)
+        self.assertEqual(pack.read_bytes(), b"first")
+        self.preview("start", error=True, **dict(args, spec=4))
+        token = self.preview("start", **args)["token"]
+        pack.rename(self.home / "old")
+        pack.write_bytes(b"other")
+        self.cli("studio", "apply", "--data", json.dumps(dict(args, action="start", token=token)), error=True)
+        self.assertFalse((self.home / "launch").exists())
+        self.env["TEST_PACK"] = pack.stem
+        self.apply("start", **args)
+        launch = json.loads((self.home / "launch").read_text())
+        self.assertEqual(launch[launch.index("serve") + 1], str(pack))
+        self.assertIn("kiln-basalt/my-local", self.cli("list", "--json"))
+        (self.root / "models.json").write_text("{")
+        self.assertTrue(self.status()["problem"])
+        self.apply("stop")
+        (self.root / "models.json").unlink()
+        pack.unlink()
+        self.assertNotIn(pack.stem, [p["name"] for p in self.status()["packs"]])
+        self.preview("start", error=True, **args)
+
+    def test_looping_pack_links_do_not_block_other_models(self):
+        self.apply("install", **self.settings)
+        good = self.store / "linked.basalt"
+        good.symlink_to(PACK + ".basalt")
+        for name in ("Broken", "Qwen4-35B-A3B-MXFP8"):
+            link = self.store / (name + ".basalt")
+            link.symlink_to(link.name)
+            status = self.status()
+            self.assertIsNone(status["problem"])
+            rows = {p["name"]: p for p in status["packs"]}
+            self.assertNotIn(name, rows)
+            self.assertTrue(rows[PACK]["installed"] and rows[good.stem]["installed"])
+            for action in ("install", "start"):
+                self.preview(action, error=True, **dict(self.settings, model=name))
+            self.assertTrue(link.is_symlink())
+        self.apply("start", **self.settings)
+        self.assertEqual(self.status()["active"]["model"], PACK)
+        self.apply("stop")
+        link.unlink()
+        self.assertIn(name, [p["name"] for p in self.status()["packs"]])
+
+    def test_runtime_download_catalog(self):
+        self.root.mkdir(parents=True)
+        path = self.root / "models.json"
+        args = dict(self.settings, model="new-model")
+        entry = dict(repo="example/weights", size=EXTRA[1], sha256=EXTRA[2])
+        for name, changes in [(PACK, {}), ("../escape", {}), ("bad", dict(repo="../repo")),
+                              ("bad", dict(size=0)), ("bad", dict(sha256="z" * 64))]:
+            path.write_text(json.dumps({"basalt": {name: dict(entry, **changes)}}))
+            self.assertTrue(self.status()["problem"])
+            self.preview("install", error=True, **args)
+        path.write_text(json.dumps({"basalt": {"new-model": entry}}))
+        self.assertTrue(self.status()["packs"][0]["downloadable"])
+        plan = self.preview("install", **args)
+        self.assertEqual(plan["download"], ASSETS[ENGINE][1] + EXTRA[1])
+        path.write_text(json.dumps({"basalt": {"new-model": dict(entry, repo="other/repo")}}))
+        self.cli("studio", "apply", "--data", json.dumps(dict(args, action="install", token=plan["token"])), error=True)
+        self.assertFalse(self.store.exists())
+        path.write_text(json.dumps({"basalt": {"new-model": entry}}))
+        self.apply("install", **args)
+        self.assertEqual(self.preview("install", **args)["download"], 0)
+        self.assertEqual((self.store / "new-model.basalt").stat().st_size, EXTRA[1])
+        self.assertEqual([p["name"] for p in self.status()["packs"]].count("new-model"), 1)
+
+    def test_streamed_cache(self):
+        self.apply("install", **self.settings)
+        args = dict(self.settings, context=1048576, kv="q4_0-stream", spec=8)
+        self.preview("start", error=True, **dict(args, context=32768))
+        self.preview("start", error=True, **dict(args, engine="basalt-ada"))
+        self.preview("start", **dict(args, kv="int8-stream"))
+        self.apply("start", **args)
+        launch = json.loads((self.home / "launch").read_text())
+        for key, value in [("--spec", "8"), ("--kv", "q4_0"), ("--kv-resident", "32768")]:
+            self.assertEqual(launch[launch.index(key) + 1], value)
         self.apply("stop")
 
     def test_setup(self):

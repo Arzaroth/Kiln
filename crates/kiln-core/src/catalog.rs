@@ -23,6 +23,22 @@ pub fn valid(name: &str, separator: &str) -> bool {
             .is_match(name)
 }
 
+pub(crate) fn additions<T: serde::de::DeserializeOwned>(
+    section: &str,
+) -> Result<BTreeMap<String, T>> {
+    let path = crate::config()?.join("models.json");
+    if !path.try_exists()? {
+        return Ok(BTreeMap::new());
+    }
+    let mut groups: BTreeMap<String, Value> =
+        serde_json::from_slice(&std::fs::read(path)?).context("Check models.json")?;
+    match groups.remove(section) {
+        Some(entries) => serde_json::from_value(entries)
+            .with_context(|| format!("Check {section} in models.json")),
+        None => Ok(BTreeMap::new()),
+    }
+}
+
 pub struct Catalog<'a> {
     pub library: &'a str,
     pub hub: &'a str,

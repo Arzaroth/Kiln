@@ -283,7 +283,10 @@ function parseServices(data) {
         || typeof data.fresh !== "boolean" || typeof data.nvidia !== "boolean"
         || !Array.isArray(data.rows) || data.rows.length !== 4
         || !(data.problem === null || typeof data.problem === "string")) return null
+    const strata = data.strata || []
+    if (!Array.isArray(strata) || strata.some(m => !object(m) || !modelName(m.id) || !clean(m.title))) return null
     const settings = data.settings
+    if (settings && settings.model !== undefined && !strata.some(m => m.id === settings.model)) return null
     if (settings !== null && (!object(settings) || typeof settings.nvidia !== "boolean"
         || (settings.qwen4 !== undefined && typeof settings.qwen4 !== "boolean")
         || !Number.isInteger(settings.port) || !["8k", "32k", "128k"].includes(settings.context))) return null
@@ -295,7 +298,7 @@ function parseServices(data) {
         if (!row || typeof row.router !== "boolean" || !states.includes(row.state)) return null
         rows.push({id: id, name: serviceNames[id], state: row.state, router: row.router, image: clean(row.image, 140)})
     }
-    return {rows: rows, settings: settings, fresh: data.fresh, nvidia: data.nvidia,
+    return {rows: rows, settings: settings, strata: strata, fresh: data.fresh, nvidia: data.nvidia,
             token: data.token, problem: clean(data.problem, 180), ram: amount(data.ram), gpu: amount(data.gpu)}
 }
 

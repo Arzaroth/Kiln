@@ -214,19 +214,25 @@ pub fn install_lock() -> Result<fs::File> {
 pub(crate) const TEMPLATE: &str = include_str!("../templates/compose.yaml");
 
 pub fn initialize() -> Result<PathBuf> {
-    initialize_with(TEMPLATE)
+    initialize_with(TEMPLATE, None)
 }
 
-pub(crate) fn initialize_with(compose: &str) -> Result<PathBuf> {
+pub(crate) fn initialize_with(compose: &str, route: Option<(&str, &str)>) -> Result<PathBuf> {
     let root = private_dir()?;
     let target = root.join("stack");
     ensure!(!target.exists(), "A Kiln deployment already exists");
     let temp = tempfile::tempdir_in(root)?;
     let mut routes = include_str!("../templates/litellm.yaml").to_owned();
-    if yaml(compose)?["services"]["strata"]["environment"]["FAMILY"] == "qwen4-35b-a3b" {
+    if let Some((alias, model)) = route {
         routes = routes
-            .replace("qwen3.8-flash-next-iq2_xs", "qwen4-35b-a3b-compact")
-            .replace("qwen3.8-flash", "qwen4-35b");
+            .replace(
+                "model_name: qwen3.8-flash",
+                &format!("model_name: {}", json!(alias)),
+            )
+            .replace(
+                "model: openai/qwen3.8-flash-next-iq2_xs",
+                &format!("model: openai/{model}"),
+            );
     }
     for (name, data) in [("compose.yaml", compose), ("litellm.yaml", &routes)] {
         write(&temp.path().join(name), data)?;

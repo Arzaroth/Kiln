@@ -174,7 +174,8 @@ Install the NVIDIA driver, CUDA 13 with cuBLAS, uv, curl, tar and
 coreutils. Managed services use user systemd. The optional chat apps
 also need a local Docker daemon and Compose v2.
 
-Choose a Qwen4 or Qwen3.8 Flash Next pack and review its size before
+Choose **Model** and select a pack. Defaults include Qwen4 35B A3B
+NVFP4 and MXFP8, and Qwen3.8 Flash Next IQ2_XS. Review the size before
 installing. The pinned archives and packs are verified before use.
 Use **Verify installed pack** with Basalt stopped to check a local copy.
 Review the replacement download if the checksum has changed.
@@ -197,6 +198,44 @@ on prompt length, buffering and memory pressure. These tests do not
 measure long-context performance or answer quality. See the
 [measurement protocol](brain/features/runtimes.md#managed-basalt).
 
+### Change models without a Kiln release
+
+Running engines report their models on refresh. For a managed Basalt
+engine, put a trusted, complete `.basalt` file in `~/.config/kiln/studio/`
+or symlink it there. Press **R** in Launcher, choose the suggested
+engine and open **Model**. Kiln lists local files without downloading
+them. A file with a catalog name keeps its catalog verification rules.
+Use a distinct name for your own build. Kiln cannot verify the contents
+or engine compatibility of a local file without a catalog entry.
+
+To add a download or a Strata first-run choice, create
+`~/.config/kiln/models.json`. Both sections are optional. This example
+shows a Basalt pack and a Strata variant. Use the actual model ID,
+repository, byte count and SHA-256 from the publisher.
+
+```json
+{
+  "basalt": {
+    "Qwen4-35B-A3B-STQ-2.500bpw-8GB": {
+      "repo": "florian862-art/Qwen4-35B-A3B-STQ-Basalt",
+      "size": 26497926593,
+      "sha256": "2b43b76944a5e5f2f2403db5a8868b5981d1a39c7733f8aa27f47525dae49d87"
+    }
+  },
+  "strata": {
+    "nemochonk-compact": {"family": "nemochonk", "variant": "Compact"}
+  }
+}
+```
+
+Kiln fetches `<name>.basalt` from the root of the Hugging Face
+repository on `main` only after confirmation. Use letters and digits,
+dots, underscores or hyphens in names, starting with a letter or digit.
+Avoid duplicate names and `..`. The launcher rereads the file on
+refresh. In **+ Add service**, use the arrows to choose a Strata model
+supported by your image. For an existing Strata service, use
+**+ Add model** to search its live catalog instead.
+
 ### Tune Qwen4 on RTX 40
 
 In **Launcher → Engine**, choose Basalt RTX40 or Basalt Ada and a
@@ -206,19 +245,14 @@ or 8 to request a verification window. Basalt decides which drafts to
 accept. Prompt lookup can add two positions, so a request for 4 can
 produce a six-token verification window. A larger window can use more memory or reduce throughput.
 
-On Basalt RTX40, **Token selection → Kiln CUDA** enables an optional
-two-pass GPU reduction for greedy verification. Install the stock engine
-and pack first. Select **Build CUDA kernels** and confirm the download
-and local build. This needs the CUDA 13 toolkit with nvcc and cuBLAS,
-a compatible C++ compiler, CMake, Ninja, patch and uv on PATH. Allow
-extra time and several GiB for compilation. Kiln checks the GPU results
-against Basalt and a CPU reference before building. Start the new engine
-separately. Select **Basalt** again to use the original executable.
+On RTX40, Qwen4 also offers Q4_0 and, above 32k context, streamed INT8
+and Q4_0 caches. Select **KV cache** to cycle formats. Streaming passes
+`--kv-resident 32768` and uses host RAM. For long inputs try Q4_0
+streaming, window 8 and 1024 MiB of VRAM reserve. The context setting
+alone does not guarantee that a full prompt fits.
 
-For a comparison, use **Off** with the stock verifier first, then change
-only the window. Repeat with Kiln CUDA at the same window. Stop the
-engine before each change. Compare whole-request benchmarks, since
-faster token selection alone does not predict generation speed.
+Kiln uses the stock Basalt executable. For a comparison, benchmark
+**Off** first, then change only the window. Stop the engine between runs.
 
 Before playing, disconnect dedicated Basalt clients and use
 `kiln gaming on`. This stops managed Basalt and pauses running Compose
