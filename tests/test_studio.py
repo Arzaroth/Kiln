@@ -14,7 +14,8 @@ import unittest
 import test_binary
 
 ASSETS = json.loads((Path(__file__).resolve().parents[1] / "crates/kiln-core/src/studio/assets.json").read_text())
-PACK = "Qwen4-35B-A3B-NVFP4"
+PACK = os.environ.get("TEST_PACK", "Qwen4-35B-A3B-NVFP4")
+EXTRA = ["https://huggingface.co/example/weights/resolve/main/new-model.basalt", 1234, "a" * 64]
 ENGINE = "basalt-rtx40"
 
 
@@ -65,6 +66,7 @@ def simulate():
     home = Path.home()
     args = sys.argv[1:]
     mode = os.getenv("MODE")
+    ASSETS["new-model"] = EXTRA
     if program == "opencode":
         store = home / ".config/kiln/studio"
         cfg = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])["provider"]["kiln"]["options"]
@@ -250,6 +252,79 @@ class Studio(unittest.TestCase):
         args = json.loads((self.home / "launch").read_text())
         self.assertEqual(args[args.index("--spec") + 1], "0")
         self.assertIn(str(binary), args)
+        self.apply("stop")
+
+    def test_local_pack_refresh_and_confirmation(self):
+        self.store.mkdir(parents=True)
+        for invalid in ("-wrong.basalt", "bad name.basalt", "other.gguf", "model.basalt.part"):
+            (self.store / invalid).write_bytes(b"ignored")
+        (self.store / "folder.basalt").mkdir()
+        (self.store / "empty.basalt").touch()
+        (self.store / "missing.basalt").symlink_to(self.home / "missing")
+        names = {p["name"] for p in self.status()["packs"]}
+        self.assertEqual(names, {name for name in ASSETS if name.startswith("Qwen")})
+        self.assertIn(PACK, names)
+        pack = self.store / "my-local.basalt"
+        pack.write_bytes(b"first")
+        args = dict(self.settings, model=pack.stem)
+        row = next(p for p in self.status()["packs"] if p["name"] == pack.stem)
+        self.assertTrue(row["installed"])
+        self.assertFalse(row["downloadable"])
+        self.assertEqual(self.preview("install", **args)["download"], ASSETS[ENGINE][1])
+        self.apply("install", **args)
+        self.assertEqual(pack.read_bytes(), b"first")
+        self.preview("start", error=True, **dict(args, spec=4))
+        token = self.preview("start", **args)["token"]
+        pack.rename(self.home / "old")
+        pack.write_bytes(b"other")
+        self.cli("studio", "apply", "--data", json.dumps(dict(args, action="start", token=token)), error=True)
+        self.assertFalse((self.home / "launch").exists())
+        self.env["TEST_PACK"] = pack.stem
+        self.apply("start", **args)
+        launch = json.loads((self.home / "launch").read_text())
+        self.assertEqual(launch[launch.index("serve") + 1], str(pack))
+        self.assertIn("kiln-basalt/my-local", self.cli("list", "--json"))
+        (self.root / "models.json").write_text("{")
+        self.assertTrue(self.status()["problem"])
+        self.apply("stop")
+        (self.root / "models.json").unlink()
+        pack.unlink()
+        self.assertNotIn(pack.stem, [p["name"] for p in self.status()["packs"]])
+        self.preview("start", error=True, **args)
+
+    def test_runtime_download_catalog(self):
+        self.root.mkdir(parents=True)
+        path = self.root / "models.json"
+        args = dict(self.settings, model="new-model")
+        entry = dict(repo="example/weights", size=EXTRA[1], sha256=EXTRA[2])
+        for name, changes in [(PACK, {}), ("../escape", {}), ("bad", dict(repo="../repo")),
+                              ("bad", dict(size=0)), ("bad", dict(sha256="z" * 64))]:
+            path.write_text(json.dumps({"basalt": {name: dict(entry, **changes)}}))
+            self.assertTrue(self.status()["problem"])
+            self.preview("install", error=True, **args)
+        path.write_text(json.dumps({"basalt": {"new-model": entry}}))
+        self.assertTrue(self.status()["packs"][0]["downloadable"])
+        plan = self.preview("install", **args)
+        self.assertEqual(plan["download"], ASSETS[ENGINE][1] + EXTRA[1])
+        path.write_text(json.dumps({"basalt": {"new-model": dict(entry, repo="other/repo")}}))
+        self.cli("studio", "apply", "--data", json.dumps(dict(args, action="install", token=plan["token"])), error=True)
+        self.assertFalse(self.store.exists())
+        path.write_text(json.dumps({"basalt": {"new-model": entry}}))
+        self.apply("install", **args)
+        self.assertEqual(self.preview("install", **args)["download"], 0)
+        self.assertEqual((self.store / "new-model.basalt").stat().st_size, EXTRA[1])
+        self.assertEqual([p["name"] for p in self.status()["packs"]].count("new-model"), 1)
+
+    def test_streamed_cache(self):
+        self.apply("install", **self.settings)
+        args = dict(self.settings, context=1048576, kv="q4_0-stream", spec=8)
+        self.preview("start", error=True, **dict(args, context=32768))
+        self.preview("start", error=True, **dict(args, engine="basalt-ada"))
+        self.preview("start", **dict(args, kv="int8-stream"))
+        self.apply("start", **args)
+        launch = json.loads((self.home / "launch").read_text())
+        for key, value in [("--spec", "8"), ("--kv", "q4_0"), ("--kv-resident", "32768")]:
+            self.assertEqual(launch[launch.index(key) + 1], value)
         self.apply("stop")
 
     def test_setup(self):

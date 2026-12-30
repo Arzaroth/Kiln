@@ -200,6 +200,31 @@ class Kiln(unittest.TestCase):
         self.deploy(self.services(), "ollama", nvidia=False)
         self.assertTrue(self.services()["settings"]["qwen4"])
 
+    def test_strata_catalog_refresh(self):
+        plan = self.services()
+        self.assertIn("qwen4-35b-a3b-compact", [row["id"] for row in plan["strata"]])
+        self.root.mkdir(parents=True)
+        path = self.root / "models.json"
+        for name, family in [("bad", "bad\nline"), ("bad", "qwen4-35b-a3b"), ("../bad", "test")]:
+            path.write_text(json.dumps({"strata": {name: dict(family=family, variant="Compact")}}))
+            self.cli("services", "list", error=True)
+        path.write_text(json.dumps({"strata": {"other-compact": dict(family="other", variant="Compact")}}))
+        self.deploy(plan, "strata", context="32k", model="other-compact", error=True)
+        plan = self.services()
+        self.assertEqual(plan["strata"][-1]["id"], "other-compact")
+        self.deploy(plan, "strata", context="32k", model="unknown", error=True)
+        self.deploy(plan, "strata", context="32k", model="other-compact", qwen4=True, error=True)
+        self.deploy(plan, "ollama", model="other-compact", nvidia=True, error=True)
+        self.deploy(plan, "strata", context="32k", model="other-compact")
+        self.assertEqual(self.services()["settings"]["model"], "other-compact")
+        source = (self.stack / "compose.yaml").read_text()
+        self.assertIn('FAMILY: "other"', source)
+        self.assertIn('MODEL: "Compact"', source)
+        self.assertIn("PRESET: kiln-other-compact", source)
+        self.assertIn("openai/other-compact", (self.stack / "litellm.yaml").read_text())
+        self.deploy(self.services(), "ollama", nvidia=False)
+        self.assertEqual(self.services()["settings"]["model"], "other-compact")
+
     def test_strata_after_init(self):
         self.cli("init")
         route = self.stack / "litellm.yaml"

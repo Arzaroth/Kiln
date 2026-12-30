@@ -316,6 +316,11 @@ test("service catalog requires unique identities, a review token and usable sett
     for (const change of [{token: "bogus"}, {fresh: 1}, {settings: {}}, {rows: []},
         {rows: [...rows.slice(1), rows[1]]}, {rows: [{...rows[0], state: "unknown"}, ...rows.slice(1)]}])
         assert.equal(parse("services", {...data, ...change}), null)
+    const strata = [{id:"custom",title:"Example"}]
+    const selected = {...data, strata, settings:{...data.settings, model:"custom"}}
+    assert.equal(parse("services", selected).strata[0].id, "custom")
+    for (const bad of [[], [{}], [{id:"../bad",title:"Unsafe"}], [{id:"custom",title:""}]])
+        assert.equal(parse("services", {...selected, strata:bad}), null)
     assert.equal(parse("services", {...data, settings: null}).settings, null)
 })
 

@@ -408,7 +408,8 @@ Item {
             const serviceRows = ["ollama", "strata", "litellm", "open-webui"].map(id =>
                 ({id, image:"demo:1", state:"available", router:id !== "litellm"}))
             const services = {fresh:true, nvidia:true, ram:16, gpu:8, token:"a".repeat(64), problem:null,
-                strata:[{id:"flash",title:"Flash Next"},{id:"compact",title:"Qwen4 35B · Compact"}],
+                strata:[{id:"flash",title:"Flash Next"},{id:"compact",title:"Qwen4 35B · Compact"},
+                    {id:"new-variant",title:"Other · Variant"}],
                 settings:{nvidia:false, port:8080, context:"128k",model:"flash"}, rows:serviceRows}
             engine.stack = {models: [], services: [], errors:""}
             check(!engine.managed, "first run without a stack")
@@ -423,6 +424,9 @@ Item {
             modal.canceled()
             check(!deploy.running && !modal.opened, "decline deployment")
             setup.select(1)
+            click("‹")
+            check(JSON.parse(setup.request()).model === "new-variant", "local Strata choice")
+            click("›")
             click("›")
             click("32k")
             setup.review()
@@ -889,12 +893,23 @@ Item {
             studio.tabRequested(-1)
             studio.activateRequested(0)
             choose("+basalt-rtx40")
+            data.packs.push({name:"local-pack",size:21,installed:true,downloadable:false,context:262144,speculative:false})
+            data.profiles = {["gpu/basalt-rtx40/" + pack]:{profile:"custom",cuda:true,context:65536,kv:"int8",spec:8,reserve:1024,ram:8192,port:18091}}
+            studio.snapshot = Object.assign({},data)
+            choose("model")
+            choose("local-pack")
+            check(studio.routeTitle("install") === "studio.engineOnly" && !studio.speculative, "local pack needs only an engine")
             choose("model")
             choose(pack)
+            check(!("cuda" in studio.tuning) && studio.tuning.spec === 8, "restore old window without the removed verifier")
             choose("tune")
             for (const setting of ["speed","quality","long"]) choose(setting)
             check(studio.tuning.profile === "long" && studio.tuning.context === 1048576, "Qwen4 long preset")
-            for (const setting of ["context","kv","ram","reserve","port"]) choose(setting)
+            for (let i = 0; i < 4; i++) choose("kv")
+            check(studio.tuning.kv === "q4_0-stream" && studio.describe(studio.tuning).includes("studio.stream"), "streamed long context")
+            choose("context")
+            check(studio.tuning.kv === "q4_0", "small context drops streaming")
+            for (const setting of ["kv","ram","reserve","port"]) choose(setting)
             check(studio.tuning.profile === "custom" && studio.tuning.context === 8192, "wrap custom context")
             studio.closeRequested()
             review("install",true)
@@ -924,6 +939,11 @@ Item {
             finish({stage:"done"})
             finish(data)
             check(studio.managed && studio.ready, "tuning restored on stop")
+            choose("model")
+            choose("local-pack")
+            check(studio.primary === "start" && !studio.actions.includes("install"), "no replacement download for a local file")
+            choose("model")
+            choose(pack)
             review("optimize", true)
             finish({stage:"done"})
             data.history = [{id:"local/demo",settings:studio.tuning,rate:24,ttft:0.23,input:240,tokens:128}]
