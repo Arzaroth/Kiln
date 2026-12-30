@@ -292,6 +292,27 @@ class Studio(unittest.TestCase):
         self.assertNotIn(pack.stem, [p["name"] for p in self.status()["packs"]])
         self.preview("start", error=True, **args)
 
+    def test_looping_pack_links_do_not_block_other_models(self):
+        self.apply("install", **self.settings)
+        good = self.store / "linked.basalt"
+        good.symlink_to(PACK + ".basalt")
+        for name in ("Broken", "Qwen4-35B-A3B-MXFP8"):
+            link = self.store / (name + ".basalt")
+            link.symlink_to(link.name)
+            status = self.status()
+            self.assertIsNone(status["problem"])
+            rows = {p["name"]: p for p in status["packs"]}
+            self.assertNotIn(name, rows)
+            self.assertTrue(rows[PACK]["installed"] and rows[good.stem]["installed"])
+            for action in ("install", "start"):
+                self.preview(action, error=True, **dict(self.settings, model=name))
+            self.assertTrue(link.is_symlink())
+        self.apply("start", **self.settings)
+        self.assertEqual(self.status()["active"]["model"], PACK)
+        self.apply("stop")
+        link.unlink()
+        self.assertIn(name, [p["name"] for p in self.status()["packs"]])
+
     def test_runtime_download_catalog(self):
         self.root.mkdir(parents=True)
         path = self.root / "models.json"
