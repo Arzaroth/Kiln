@@ -470,9 +470,7 @@ impl Request {
         let pack = pack_path(&self.model)?;
         let ready = dir.join("ready").is_file() && dir.join("bin/basalt").is_file();
         ensure!(active.is_null(), "Stop the managed engine first");
-        let asset = packs::catalog()?
-            .remove(&self.model)
-            .context("Unknown Basalt pack")?;
+        let asset = packs::downloads()?.remove(&self.model);
         let identity = packs::identity(&self.model)?;
         let size = asset
             .as_ref()

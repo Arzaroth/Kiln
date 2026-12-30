@@ -3,7 +3,11 @@ use crate::catalog;
 use anyhow::{Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs, os::unix::fs::MetadataExt};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    os::unix::fs::MetadataExt,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -13,11 +17,11 @@ struct Download {
     sha256: String,
 }
 
-pub(super) fn catalog() -> Result<BTreeMap<String, Option<Asset>>> {
+pub(super) fn downloads() -> Result<BTreeMap<String, Asset>> {
     let mut packs: BTreeMap<_, _> = ASSETS
         .iter()
         .filter(|(name, _)| !name.starts_with("basalt"))
-        .map(|(name, asset)| (name.clone(), Some(asset.clone())))
+        .map(|(name, asset)| (name.clone(), asset.clone()))
         .collect();
     for (name, entry) in catalog::additions::<Download>("basalt")? {
         ensure!(
@@ -34,22 +38,7 @@ pub(super) fn catalog() -> Result<BTreeMap<String, Option<Asset>>> {
             "https://huggingface.co/{}/resolve/main/{name}.basalt",
             entry.repo
         );
-        packs.insert(
-            name,
-            Some((url, entry.size, entry.sha256.to_ascii_lowercase())),
-        );
-    }
-    if root()?.try_exists()? {
-        for entry in fs::read_dir(root()?)? {
-            let path = entry?.path();
-            if path.extension().is_some_and(|ext| ext == "basalt")
-                && let Some(name) = path.file_stem().and_then(|s| s.to_str())
-                && catalog::valid(name, "")
-                && identity(name)?.is_some()
-            {
-                packs.entry(name.to_owned()).or_default();
-            }
-        }
+        packs.insert(name, (url, entry.size, entry.sha256.to_ascii_lowercase()));
     }
     Ok(packs)
 }
@@ -80,10 +69,29 @@ pub(super) fn context(name: &str) -> u64 {
 }
 
 pub(super) fn list() -> Result<Vec<Value>> {
+    let downloads = downloads()?;
+    let mut names: BTreeSet<_> = downloads.keys().cloned().collect();
+    let dir = root()?;
+    if dir.try_exists()? {
+        for entry in fs::read_dir(dir)?.flatten() {
+            if let Some(name) = entry
+                .file_name()
+                .to_str()
+                .and_then(|s| s.strip_suffix(".basalt"))
+                && catalog::valid(name, "")
+            {
+                names.insert(name.to_owned());
+            }
+        }
+    }
     let mut rows = vec![];
-    for (name, asset) in catalog()? {
-        let local = identity(&name)?.map(|id| id[2]);
-        let size = asset.as_ref().map(|a| a.1).or(local);
+    for name in names {
+        let Ok(file) = identity(&name) else {
+            continue;
+        };
+        let local = file.map(|id| id[2]);
+        let asset = downloads.get(&name);
+        let size = asset.map(|a| a.1).or(local);
         if let Some(size) = size {
             rows.push(json!({"name":name, "size":size, "installed":local==Some(size),
                 "downloadable":asset.is_some(), "context":context(&name), "speculative":name.starts_with("Qwen4-")}));
