@@ -1,12 +1,68 @@
 pub mod images;
 pub(crate) mod registry;
 use crate::stack::Docker;
-use crate::{config, fit, stack};
+use crate::{catalog, config, fit, reconfigure, stack};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{env, fs, path::Path};
+
+const FLASH: &str = "qwen3.8-flash-next-iq2_xs";
+const COMPACT: &str = "qwen4-35b-a3b-compact";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Variant {
+    family: String,
+    variant: String,
+}
+
+#[derive(Serialize)]
+struct Choice {
+    id: String,
+    title: String,
+    family: String,
+    variant: String,
+    preset: String,
+}
+
+fn choices() -> Result<Vec<Choice>> {
+    let mut models = vec![];
+    for (id, title, family, variant) in [
+        (FLASH, "Qwen3.8 Flash Next · IQ2_XS", "qwen", "IQ2_XS"),
+        (COMPACT, "Qwen4 35B · Compact", "qwen4-35b-a3b", "Compact"),
+    ] {
+        models.push(Choice {
+            id: id.into(),
+            title: title.into(),
+            family: family.into(),
+            variant: variant.into(),
+            preset: reconfigure::preset(family, variant)?,
+        });
+    }
+    for (id, Variant { family, variant }) in catalog::additions("strata")? {
+        ensure!(
+            [&id, &family, &variant]
+                .into_iter()
+                .all(|s| catalog::valid(s, "")),
+            "Invalid Strata model in models.json"
+        );
+        let preset = reconfigure::preset(&family, &variant)?;
+        ensure!(
+            !models.iter().any(|m| m.id == id || m.preset == preset),
+            "Duplicate Strata model or preset in models.json"
+        );
+        models.push(Choice {
+            title: format!("{family} · {variant}"),
+            id,
+            family,
+            variant,
+            preset,
+        });
+    }
+    Ok(models)
+}
 
 #[derive(Serialize)]
 struct Settings {
@@ -14,12 +70,13 @@ struct Settings {
     images: Vec<(String, String)>,
     nvidia: bool,
     qwen4: bool,
+    model: String,
     context: String,
     port: u16,
 }
 
 impl Settings {
-    fn read(source: &str) -> Option<Self> {
+    fn read(source: &str, models: &[Choice]) -> Option<Self> {
         let config = stack::yaml(source).ok()?;
         let services = &config["services"];
         let template = stack::yaml(stack::TEMPLATE).ok()?;
@@ -32,10 +89,15 @@ impl Settings {
                 images.push((original.into(), actual.into()));
             }
         }
+        let env = &services["strata"]["environment"];
+        let model = models
+            .iter()
+            .find(|m| env["FAMILY"] == m.family && env["MODEL"] == m.variant)?;
         let settings = Self {
             images,
             nvidia: services["ollama"]["devices"].is_array(),
-            qwen4: services["strata"]["environment"]["FAMILY"] == "qwen4-35b-a3b",
+            qwen4: model.id == COMPACT,
+            model: model.id.clone(),
             context: services["strata"]["environment"]["CONTEXT"]
                 .as_str()?
                 .into(),
@@ -46,11 +108,12 @@ impl Settings {
                 .parse()
                 .ok()?,
         };
-        (matches!(settings.context.as_str(), "8k" | "32k" | "128k") && settings.render() == source)
+        (matches!(settings.context.as_str(), "8k" | "32k" | "128k")
+            && settings.render(model) == source)
             .then_some(settings)
     }
 
-    fn render(&self) -> String {
+    fn render(&self, model: &Choice) -> String {
         let mut text = stack::TEMPLATE
             .replace("CONTEXT: 128k", &format!("CONTEXT: {}", self.context))
             .replace(
@@ -60,9 +123,23 @@ impl Settings {
         for (original, actual) in &self.images {
             text = text.replace(original, actual);
         }
-        if self.qwen4 {
-            text = text.replace("FAMILY: qwen\n      MODEL: IQ2_XS",
-                "FAMILY: qwen4-35b-a3b\n      MODEL: Compact\n      PRESET: kiln-qwen4-35b-a3b-compact");
+        if model.id != FLASH {
+            let scalar = |s: &str| {
+                if model.id == COMPACT {
+                    s.to_owned()
+                } else {
+                    json!(s).to_string()
+                }
+            };
+            text = text.replace(
+                "FAMILY: qwen\n      MODEL: IQ2_XS",
+                &format!(
+                    "FAMILY: {}\n      MODEL: {}\n      PRESET: {}",
+                    scalar(&model.family),
+                    scalar(&model.variant),
+                    model.preset
+                ),
+            );
         }
         if self.nvidia {
             text = text.replace(
@@ -196,6 +273,10 @@ fn fingerprint(manifest: &Value, source: &str, inputs: &[u8; 32]) -> Result<Stri
 }
 
 async fn catalog() -> Result<Catalog> {
+    catalog_with(&[]).await
+}
+
+async fn catalog_with(models: &[Choice]) -> Result<Catalog> {
     let dir = config()?.join("stack");
     let fresh = !dir.try_exists()?;
     let source = if fresh {
@@ -209,7 +290,7 @@ async fn catalog() -> Result<Catalog> {
     let capacity = capacity?;
     let mut problem = machine.as_ref().err().map(ToString::to_string);
     let (daemon, nvidia) = machine.unwrap_or_default();
-    let settings = Settings::read(&source);
+    let settings = Settings::read(&source, models);
     let manifest = if fresh || problem.is_some() {
         template
     } else {
@@ -262,10 +343,10 @@ async fn catalog() -> Result<Catalog> {
     let token = format!(
         "{:x}",
         Sha256::digest(serde_json::to_vec(&(
-            &daemon, fresh, nvidia, &current, &digest
+            &daemon, fresh, nvidia, &current, &digest, &models
         ))?)
     );
-    let summary = json!({"fresh":fresh, "settings":settings, "rows":rows, "problem":problem,
+    let summary = json!({"fresh":fresh, "settings":settings, "strata":models, "rows":rows, "problem":problem,
                          "token":token, "nvidia":nvidia, "ram":capacity["ram"],"gpu":capacity["gpu"]});
     Ok(Catalog {
         source,
@@ -279,7 +360,7 @@ async fn catalog() -> Result<Catalog> {
 }
 
 pub async fn list() -> Result<Value> {
-    Ok(catalog().await?.summary)
+    Ok(catalog_with(&choices()?).await?.summary)
 }
 
 #[derive(Deserialize)]
@@ -289,6 +370,7 @@ struct Request {
     token: String,
     nvidia: Option<bool>,
     qwen4: Option<bool>,
+    model: Option<String>,
     context: Option<String>,
     port: Option<u16>,
 }
@@ -329,10 +411,17 @@ impl Request {
         Ok(manifest)
     }
 
-    fn configure(&self, catalog: &Catalog) -> Result<String> {
-        let mut settings = Settings::read(&catalog.source);
+    fn configure<'a>(
+        &self,
+        catalog: &Catalog,
+        models: &'a [Choice],
+    ) -> Result<(String, Option<&'a str>)> {
+        let mut settings = Settings::read(&catalog.source, models);
         ensure!(
-            self.qwen4.is_none() || (self.service == "strata" && settings.is_some()),
+            (self.qwen4.is_none() && self.model.is_none())
+                || (self.service == "strata"
+                    && settings.is_some()
+                    && !(self.qwen4.is_some() && self.model.is_some())),
             "Model selection requires the Strata template"
         );
         match (self.service.as_str(), &mut settings) {
@@ -350,7 +439,11 @@ impl Request {
                     "Invalid Strata context"
                 );
                 s.context = context.into();
-                s.qwen4 = self.qwen4.unwrap_or(s.qwen4);
+                if let Some(id) = &self.model {
+                    s.model = id.clone();
+                } else if let Some(compact) = self.qwen4 {
+                    s.model = if compact { COMPACT } else { FLASH }.into();
+                }
             }
             ("open-webui", Some(s)) => {
                 s.port = self
@@ -365,7 +458,17 @@ impl Request {
                 "This service uses existing configuration"
             ),
         }
-        Ok(settings.map_or_else(|| catalog.source.clone(), |s| s.render()))
+        let Some(settings) = settings else {
+            return Ok((catalog.source.clone(), None));
+        };
+        let model = models
+            .iter()
+            .find(|m| m.id == settings.model)
+            .context("Unknown Strata model")?;
+        Ok((
+            settings.render(model),
+            (model.id != FLASH).then_some(model.id.as_str()),
+        ))
     }
 }
 
@@ -475,7 +578,8 @@ async fn health(daemon: &Daemon, name: &str, mut identity: Option<String>) -> Re
 pub async fn install(data: &str) -> Result<()> {
     let request: Request = serde_json::from_str(data)?;
     let _lock = stack::install_lock()?;
-    let catalog = catalog().await?;
+    let models = choices()?;
+    let catalog = catalog_with(&models).await?;
     let summary = &catalog.summary;
     ensure!(
         summary["problem"].is_null() && summary["token"] == request.token,
@@ -487,11 +591,12 @@ pub async fn install(data: &str) -> Result<()> {
         .iter()
         .find(|r| r["id"] == request.service && r["state"] == "available")
         .context("Service unavailable or already deployed")?;
-    let source = request.configure(&catalog)?;
+    let (source, model) = request.configure(&catalog, &models)?;
     let dir = config()?.join("stack");
     report(&request.service, "configureService");
     let digest = if summary["fresh"] == true {
-        stack::initialize_with(&source)?;
+        let route = model.map(|id| (if id == COMPACT { "qwen4-35b" } else { id }, id));
+        stack::initialize_with(&source, route)?;
         let inputs = inputs(&dir)?;
         let manifest = catalog.daemon.docker.manifest(&dir).await?;
         ensure!(manifest["name"] == "kiln", "Compose project name changed");

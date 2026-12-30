@@ -17,8 +17,9 @@ Item {
     property int index: 0
     property bool nvidia: false
     property string context: "128k"
-    property bool qwen4: false
-    readonly property string strataModel: qwen4 ? "Qwen4 35B · Compact" : "Qwen3.8 Flash Next · IQ2_XS"
+    readonly property var variants: catalog ? catalog.strata : []
+    property int variantIndex: 0
+    readonly property var variant: variants[variantIndex] || null
     property var confirmation: null
     property string failure: ""
     property var progress: null
@@ -29,6 +30,7 @@ Item {
     readonly property bool busy: lookup.running || install.running
     readonly property bool choosing: !!row && !finished && !busy
     readonly property bool allowed: choosing && !catalog.problem && row.state === "available"
+        && (!editable || row.id !== "strata" || !!variant)
         && (!editable || row.id !== "ollama" || !nvidia || catalog.nvidia)
         && (!editable || row.id !== "open-webui" || port.acceptableInput)
     readonly property color ink: Commons.Color.popups.text
@@ -55,7 +57,7 @@ Item {
         index = i
         nvidia = !!catalog.settings && catalog.settings.nvidia
         context = catalog.settings ? catalog.settings.context : "128k"
-        qwen4 = !!catalog.settings && !!catalog.settings.qwen4
+        variantIndex = catalog.settings ? variants.findIndex(m => m.id === catalog.settings.model) : -1
         port.text = catalog.settings ? String(catalog.settings.port) : ""
     }
     function request() {
@@ -64,7 +66,7 @@ Item {
             if (row.id === "ollama") data.nvidia = nvidia
             if (row.id === "strata") {
                 data.context = context
-                data.qwen4 = qwen4
+                data.model = variant.id
             }
             if (row.id === "open-webui") data.port = Number(port.text)
         }
@@ -90,9 +92,9 @@ Item {
         if (!catalog.settings) lines.push(t("customStack"))
         else if (row.id === "ollama") lines.push(nvidia ? "NVIDIA CDI" : "CPU")
         else if (row.id === "open-webui") lines.push("http://127.0.0.1:" + port.text)
-        else if (row.id === "strata") {
-            lines.push(strataModel, t("contextSetting") + " · " + context)
-            if (!catalog.fresh && qwen4 !== !!catalog.settings.qwen4) lines.push(t("keepRoutes"))
+        else if (row.id === "strata" && variant) {
+            lines.push(variant.title, variant.id, t("contextSetting") + " · " + context)
+            if (!catalog.fresh && variant.id !== catalog.settings.model) lines.push(t("keepRoutes"))
         }
         if (row.id === "strata") lines.push(t("strataDownload"))
         return lines.join("\n")
@@ -261,8 +263,22 @@ Item {
             }
             RowLayout {
                 visible: root.editable && root.row.id === "strata"
-                Action { text: "Qwen3.8 Flash Next"; selected: !root.qwen4; onClicked: root.qwen4 = false }
-                Action { text: "Qwen4 35B"; selected: root.qwen4; onClicked: root.qwen4 = true }
+                Action {
+                    text: "‹"
+                    enabled: root.variants.length > 1
+                    onClicked: root.variantIndex = (root.variantIndex + root.variants.length - 1) % root.variants.length
+                }
+                Label {
+                    text: root.variant ? root.variant.title : ""
+                    horizontalAlignment: Text.AlignHCenter
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                }
+                Action {
+                    text: "›"
+                    enabled: root.variants.length > 1
+                    onClicked: root.variantIndex = (root.variantIndex + 1) % root.variants.length
+                }
             }
             RowLayout {
                 visible: root.editable && root.row.id === "strata"

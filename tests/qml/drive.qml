@@ -408,7 +408,8 @@ Item {
             const serviceRows = ["ollama", "strata", "litellm", "open-webui"].map(id =>
                 ({id, image:"demo:1", state:"available", router:id !== "litellm"}))
             const services = {fresh:true, nvidia:true, ram:16, gpu:8, token:"a".repeat(64), problem:null,
-                settings:{nvidia:false, port:8080, context:"128k"}, rows:serviceRows}
+                strata:[{id:"flash",title:"Flash Next"},{id:"compact",title:"Qwen4 35B · Compact"}],
+                settings:{nvidia:false, port:8080, context:"128k",model:"flash"}, rows:serviceRows}
             engine.stack = {models: [], services: [], errors:""}
             check(!engine.managed, "first run without a stack")
             click("+ addService")
@@ -422,10 +423,10 @@ Item {
             modal.canceled()
             check(!deploy.running && !modal.opened, "decline deployment")
             setup.select(1)
-            click("Qwen4 35B")
+            click("›")
             click("32k")
             setup.review()
-            check(modal.message.includes("Qwen4 35B") && JSON.parse(setup.confirmation).qwen4, "review Qwen4 Compact")
+            check(modal.message.includes("Qwen4 35B") && JSON.parse(setup.confirmation).model === "compact", "review Qwen4 Compact")
             check(modal.message.includes("32k") && modal.message.includes("strataDownload"), "Strata download warning")
             modal.canceled()
             setup.select(3)
