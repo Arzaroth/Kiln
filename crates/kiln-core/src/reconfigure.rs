@@ -12,6 +12,12 @@ use std::{fs, time::Duration};
 use tokio::{process::Command, time::sleep};
 use tokio_util::sync::CancellationToken;
 
+pub(crate) fn preset(family: &str, variant: &str) -> Result<String> {
+    Ok(Regex::new("[^a-z0-9_]+")?
+        .replace_all(&format!("kiln-{family}-{variant}").to_lowercase(), "-")
+        .into_owned())
+}
+
 pub fn select(text: &str, family: &str, variant: &str, context: u64) -> Result<String> {
     let mut before = yaml(text)?;
     let settings = before
@@ -24,9 +30,7 @@ pub fn select(text: &str, family: &str, variant: &str, context: u64) -> Result<S
             "Cannot replace a mounted Strata model"
         );
     }
-    let preset = Regex::new("[^a-z0-9_]+")?
-        .replace_all(&format!("kiln-{family}-{variant}").to_lowercase(), "-")
-        .into_owned();
+    let preset = preset(family, variant)?;
     let values = [
         ("FAMILY", family.to_owned()),
         ("MODEL", variant.to_owned()),
