@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-31
+
 ### Added
 
 - Pick a model first in Launcher. Auto prefers installed engines and learns from local benchmarks. Pin an engine and variant or browse one engine manually.
