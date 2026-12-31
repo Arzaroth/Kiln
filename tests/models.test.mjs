@@ -365,3 +365,48 @@ test("service image offers follow the exact container and rollback survives a fa
     assert.equal(models.imageBatch(rows({offers:{strata:{...offer,problem:"registryFailed"}}})).length, 0)
     assert.equal(models.imageBatch(rows({rollbacks}, [])).length, 0)
 })
+
+test("Auto groups variants without treating a different size or task as the same model", () => {
+    const family = models.modelFamily
+    assert.equal(family("Qwen3.8-FN-UD-IQ2_XS"), family("qwen3.8-flash-next-iq2_xs"))
+    assert.equal(family("Mistral-5-Nano-Preview-MXFP4"), family("nemochonk-compact"))
+    assert.equal(family("Qwen4-35B-A3B-NVFP4"), family("qwen4-35b-a3b-balanced"))
+    assert.equal(family("Future-9B-UD-Q4_K_M"), family("future-9b:Q8_0"))
+    for (const other of ["Future-19B", "Future-9B-Instruct", "vendor/Future-9B", "Future-9B-Code"])
+        assert.notEqual(family("Future-9B"), family(other))
+})
+
+test("Auto matches exact endpoint and Basalt build on this GPU, with pins and installed fallbacks", () => {
+    const rows = [{runtime:"strata", id:"strata/future-9b-compact", state:"loaded", name:"Display name"}]
+    const gpu = {name:"Card", id:"GPU-1", engines:["basalt-rtx40", "basalt-ada"]}
+    const name = "Future-9B-NVFP4"
+    const pack = {name, installed:true}
+    const record = (id, engine, rate) => ({id, settings:{engine}, gpu:gpu.name, rate})
+    const history = [record(rows[0].id, "strata", 18), record("kiln-basalt/" + name, "basalt-ada", 42),
+        record("kiln-basalt/" + name, "basalt-rtx40", 11)]
+    const snapshot = {packs:[pack], gpu, installed:gpu.engines, history}
+    const best = (pins = {}) => {
+        const choices = models.automaticModels(models.engineChoices(rows, snapshot, pins))
+        assert.equal(choices.length, 1)
+        return choices[0]
+    }
+    assert.equal(best().source, "+basalt-ada")
+    assert.equal(best({"future-9b":rows[0].id}).source, "strata")
+    assert.equal(best({"future-9b":"missing/id"}).rate, 42)
+    snapshot.installed = ["basalt-rtx40"]
+    assert.equal(best().source, "strata")
+    snapshot.installed = gpu.engines
+    history.unshift(record("kiln-basalt/" + name,"basalt-ada",12))
+    history.unshift({...record("kiln-basalt/" + name,"basalt-ada",100),gpu:"Other"})
+    assert.equal(best().source, "strata")
+    history.unshift({...record("kiln-basalt/" + name,"basalt-ada",100),gpu_id:"GPU-2"})
+    assert.equal(best().source, "strata")
+    snapshot.profiles = {["GPU-1/basalt-ada/" + name]:{kv:"int8"}}
+    history.push({...record("kiln-basalt/" + name, "basalt-ada", 33), settings:{engine:"basalt-ada",kv:"int8"}})
+    assert.equal(best().rate, 33)
+    history.length = 0
+    assert.equal(best().source, "strata")
+    snapshot.active = {engine:"basalt-ada", model:name}
+    rows.push({id:"kiln-basalt/" + name, runtime:"kiln-basalt", name, state:"loaded"})
+    assert.equal(best({"future-9b":"+basalt-ada/" + name}).source, "kiln-basalt")
+})
