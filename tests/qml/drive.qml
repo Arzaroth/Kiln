@@ -892,6 +892,48 @@ Item {
             studio.moveRequested(0,1)
             studio.tabRequested(-1)
             studio.activateRequested(0)
+            check(studio.page === "model" && studio.automatic, "model first across engines")
+            choose("qwen4-35b-a3b")
+            check(studio.detail("engine").includes("studio.auto"), "visible selection mode")
+            check(studio.modelId === pack && studio.engine === "basalt-rtx40", "automatic compatible build")
+            const pins = find(studio, o => String(o.path).endsWith("/kiln/engine-pins.json"))
+            choose("engine")
+            choose("@pin")
+            check(studio.problem.length > 0, "protect invalid preference file")
+            pins.contents = ""
+            choose("engine")
+            choose("+basalt-ada")
+            check(!studio.automatic && studio.modelId === pack, "manual selection keeps the model")
+            choose("engine")
+            choose("@pin")
+            check(studio.automatic && studio.current.pinned && studio.engine === "basalt-ada", "pin exact variant")
+            choose("engine")
+            choose("+basalt-rtx40")
+            choose("engine")
+            choose("@auto")
+            check(studio.engine === "basalt-ada", "restore pin")
+            choose("engine")
+            choose("@pin")
+            check(!studio.current.pinned && studio.engine === "basalt-rtx40", "remove pin and resolve again")
+            const previous = engine.stack
+            const direct = Object.assign({}, previous.models[0], {runtime:"strata",id:"strata/qwen4-35b-a3b-compact",name:"Qwen4 Compact"})
+            engine.stack = Object.assign({}, previous, {models:[direct]})
+            engine.downloads = [{id:"strata/next",name:"Next",contexts:[8192],family:"next",variant:"Q4",size:5}]
+            choose("model")
+            choose("next")
+            check(studio.primary === "replace" && !studio.actions.includes("benchmark"), "review downloaded Strata model")
+            choose("model")
+            choose("qwen4-35b-a3b")
+            check(studio.modelId === direct.id, "prefer installed model over download")
+            studio.snapshot = Object.assign({},data,{packs:[Object.assign({},data.packs[0],{installed:true})],
+                installed:["basalt-ada"],history:[{id:"kiln-basalt/" + pack,settings:{engine:"basalt-ada"},gpu_id:"gpu",rate:99}]})
+            choose("model")
+            choose("qwen4-35b-a3b")
+            check(studio.engine === "basalt-ada" && studio.detail("engine").includes("99.0"), "choose measured managed build")
+            engine.stack = previous
+            engine.downloads = []
+            studio.snapshot = data
+            choose("engine")
             choose("+basalt-rtx40")
             data.packs.push({name:"local-pack",size:21,installed:true,downloadable:false,context:262144,speculative:false})
             data.profiles = {["gpu/basalt-rtx40/" + pack]:{profile:"custom",cuda:true,context:65536,kv:"int8",spec:8,reserve:1024,ram:8192,port:18091}}

@@ -4,6 +4,7 @@
 
 ### Added
 
+- Pick a model first in Launcher. Auto prefers installed engines and learns from local benchmarks. Pin an engine and variant or browse one engine manually.
 - Refresh Launcher to discover local Basalt packs. Add verified downloads and Strata setup choices through `models.json` without updating Kiln.
 - Try Q4_0 and streamed KV caches for Qwen4 on RTX40.
 - Choose a speculative window for managed Qwen4 on Basalt RTX40 or Ada. Compare runs with the stock engine in Launcher.

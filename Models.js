@@ -430,3 +430,61 @@ function managedCommand(row, action, cli, harness) {
     if (row.external) return action === "remove" ? [cli, "remove", row.id, "--yes"] : [cli, action, row.id]
     return command(row, action)
 }
+
+function modelFamily(name) {
+    const base = name.toLowerCase().replace(/[-_:]+/g, "-")
+        .replace(/-(?:ud-)?(?:i?q[1-8](?:-[01k])?(?:-x{0,2}[sml])?|(?:mx|nv|b)?fp(?:4|8|16)|compact|balanced|ultra)$/, "")
+    return base.replace(/^qwen(\d+(?:\.\d+)?)-fn$/, "qwen$1-flash-next")
+        .replace(/^(?:nemochonk|mistral-5-nano-preview)$/, "mistral-5-nano")
+}
+
+function engineChoices(models, snapshot, pins) {
+    const gpu = snapshot.gpu || {}
+    const active = snapshot.active
+    const installed = snapshot.installed || []
+    const choices = []
+    function add(source, id, label, state, available, build, kind) {
+        const name = build ? id : id.slice(source.length + 1)
+        const family = kind === "openai" ? "@" + id : modelFamily(name)
+        const endpoint = build ? "kiln-basalt/" + name : id
+        const engine = build || (source === "kiln-basalt" && active ? active.engine : "")
+        const key = engine ? "+" + engine + "/" + name : id
+        const runs = (snapshot.history || []).filter(h => h.id === endpoint && Number.isFinite(h.rate) && h.rate > 0
+            && (h.gpu_id ? h.gpu_id === gpu.id : gpu.name && h.gpu === gpu.name)
+            && (!engine || h.settings && h.settings.engine === engine))
+        const profile = engine && (snapshot.profiles || {})[[gpu.id, engine, name].join("/")]
+        const matched = profile && runs.find(h => ["kv", "context", "spec", "ram", "reserve"]
+            .every(k => h.settings[k] === profile[k]))
+        const rate = matched ? matched.rate : runs.length ? runs[0].rate : 0
+        choices.push({source, id, label, family, key, rate, available, state,
+            pinned: pins[family] === key, installed: !build || installed.includes(build)})
+    }
+    for (const m of models) add(m.runtime, m.id, m.name, m.state, true, "", m.kind)
+    for (const pack of snapshot.packs || []) {
+        for (const build of gpu.engines || []) {
+            if (active && active.engine === build && active.model === pack.name
+                && choices.some(c => c.key === "+" + build + "/" + pack.name)) continue
+            add("+" + build, pack.name, pack.name, "setup", pack.installed && installed.includes(build), build)
+        }
+    }
+    return choices
+}
+
+function automaticModels(choices) {
+    const best = new Map()
+    for (const c of choices) {
+        const previous = best.get(c.family)
+        if (!previous || compareEngines(c, previous) > 0)
+            best.set(c.family, c)
+    }
+    return Array.from(best.values())
+}
+
+function compareEngines(a, b) {
+    return Number(a.pinned) - Number(b.pinned)
+        || Number(a.available) - Number(b.available)
+        || a.rate - b.rate
+        || Number(a.state === "loaded") - Number(b.state === "loaded")
+        || Number(a.installed) - Number(b.installed)
+        || Number(a.state !== "setup" && a.state !== "downloaded") - Number(b.state !== "setup" && b.state !== "downloaded")
+}

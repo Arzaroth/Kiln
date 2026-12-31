@@ -373,6 +373,7 @@ class Studio(unittest.TestCase):
         state = self.status()
         self.assertEqual(len(state["history"]), 3)
         best = max(state["history"], key=lambda h: h["rate"])
+        self.assertEqual(best["gpu_id"], "GPU-1")
         self.assertEqual(best["settings"], state["profiles"][f"GPU-1/{ENGINE}/{PACK}"])
         self.assertIsNone(state["active"])
         self.apply("start", **self.settings)

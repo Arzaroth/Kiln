@@ -82,7 +82,9 @@ async fn measure(
     let mut record = samples.remove(1);
     record["id"] = json!(identity);
     record["settings"] = settings.clone();
-    record["gpu"] = gpu().await["name"].clone();
+    let card = gpu().await;
+    record["gpu"] = card["name"].clone();
+    record["gpu_id"] = card["id"].clone();
     record["time"] = json!(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?

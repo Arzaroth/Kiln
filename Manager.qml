@@ -725,6 +725,10 @@ PanelKeyCatcher {
             root.studioOpen = false
             root.forceActiveFocus()
         }
+        onReplaceModel: target => {
+            leave()
+            root.openDownload(target)
+        }
         onSetup: services => {
             leave()
             if (services) root.openServices()

@@ -15,6 +15,7 @@
     "crates/kiln-core/src/services/images.rs"
   ],
   "brain/features/models.md": [
+    "Manager.qml",
     "Models.js",
     "crates/kiln-core/src/catalog.rs",
     "Studio.qml"
