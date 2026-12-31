@@ -14,6 +14,7 @@ PanelKeyCatcher {
     required property Commons.Translations labels
     signal leave()
     signal setup(bool services)
+    signal replaceModel(var target)
     implicitHeight: Style.space(page ? Math.min(640, 205 + choices.length * (page === "history" ? 72 : 42) + (reviewed ? 132 : 0))
         : 230 + 61 * 3 + (actions.length - 3) * 40)
     readonly property color ink: Commons.Color.popups.text
@@ -35,7 +36,30 @@ PanelKeyCatcher {
     property var reviewed: null
     property var tuning: ({})
     property var pendingTuning: null
-    readonly property var models: backend.stack ? backend.stack.models : []
+    property bool automatic: true
+    readonly property var models: backend.stack ? Models.withDownloads(backend.stack.models, backend.downloads) : []
+    readonly property var pins: {
+        const value = preferences.text().trim()
+        if (!value) return {}
+        try {
+            const data = JSON.parse(value)
+            if (Models.object(data)) return data
+        } catch (_) {}
+        return null
+    }
+    FileView {
+        id: preferences
+        path: root.backend.home + "/.config/kiln/engine-pins.json"
+        printErrors: false
+        blockAllReads: true
+        blockWrites: true
+        onSaveFailed: root.problem = root.labels.t("saveFailed")
+    }
+    readonly property var candidates: Models.engineChoices(models, snapshot, pins || {})
+    readonly property var recommended: Models.automaticModels(candidates)
+    readonly property var current: candidates.find(c => c.source === source && c.id === modelId) || null
+    readonly property var winner: current && recommended.find(c => c.family === current.family)
+    readonly property bool downloaded: !!row && row.state === "downloaded"
     readonly property var card: snapshot.gpu || {}
     readonly property var builds: card.engines || []
     readonly property var packs: snapshot.packs || []
@@ -56,10 +80,10 @@ PanelKeyCatcher {
     readonly property string prompt: reviewed ? reviewed.action : ""
     readonly property var routes: ["engine", "model", "frontend"]
     readonly property var choices: menu(page)
-    readonly property string primary: managed ? (!ready ? "install" : "start")
+    readonly property string primary: downloaded ? "replace" : managed ? (!ready ? "install" : "start")
         : client === "custom" ? (link && link.port === Number(port.text) ? "open" : "bookmark")
         : ports[client] ? (linked ? "open" : "connect") : "open"
-    readonly property bool canRun: managed ? !!pack && !active : client === "custom" || (!!row && (!link || linked))
+    readonly property bool canRun: downloaded || (managed ? !!pack && !active : client === "custom" || (!!row && (!link || linked)))
     readonly property var gateway: backend.services.find(s => s.service === "litellm")
     readonly property bool needsRouter: shared || (!source && backend.services.some(s => ["ollama","strata"].includes(s.service)))
     readonly property bool offline: needsRouter && (!gateway || ["stopped","failed"].includes(gateway.state))
@@ -68,7 +92,7 @@ PanelKeyCatcher {
             : managed || source === "kiln-basalt" ? "CUDA 13 · systemd" : tr("direct")
         return !managed && ports[client] && client !== "custom" ? base + " · Docker" + extra(client) : base
     }
-    readonly property string selectedKey: ({engine:source,model:modelId,frontend:client,tune:tuning.profile})[page] || ""
+    readonly property string selectedKey: ({engine:automatic ? "@auto" : source,model:automatic && current ? current.family : modelId,frontend:client,tune:tuning.profile})[page] || ""
     blocked: port.activeFocus
     onMoveRequested: (dx, dy) => move(dy || dx)
     onTabRequested: direction => move(direction)
@@ -99,6 +123,7 @@ PanelKeyCatcher {
         page = ""
         reviewed = null
         source = ""
+        automatic = true
         pendingTuning = null
         modelId = id
         client = backend.preferredHarness
@@ -111,10 +136,27 @@ PanelKeyCatcher {
         backend.refresh()
         run("status", {})
     }
-    function selectEngine(key, id) {
+    function chooseModel(target) {
+        if (!target) return
+        automatic = true
+        selectEngine(target.source, target.id)
+    }
+    function pinModel() {
+        if (!pins || !current) {
+            problem = labels.t("saveFailed")
+            return
+        }
+        const updated = Object.assign({}, pins)
+        if (current.pinned) delete updated[current.family]
+        else updated[current.family] = current.key
+        preferences.setText(JSON.stringify(updated) + "\n")
+        chooseModel(winner)
+    }
+    function selectEngine(key, id, retain = false) {
         source = key
-        const options = menu("model")
-        modelId = options.some(o => o.id === id) ? id : options.length ? options[0].id
+        const options = modelOptions()
+        const keep = (retain && !!id) || options.some(o => o.id === id)
+        modelId = keep ? id : options.length ? options[0].id
             : key === "kiln-basalt" && active ? key + "/" + active.model : ""
         if (client === "console" && (!row || !row.console)) client = backend.preferredHarness
         if (managed) preset("balanced", true)
@@ -128,17 +170,26 @@ PanelKeyCatcher {
             ? {profile:saved.profile, context:saved.context, kv:saved.kv, reserve:saved.reserve, ram:saved.ram, port:saved.port, spec:saved.spec ?? null}
             : {profile:profile, context:p[0], kv:p[1], reserve:p[2], ram:p[3], port:18091, spec:null}
     }
+    function modelOptions() {
+        return managed ? packs.map(p => ({id:p.name, title:p.name, detail:p.installed ? tr("local") : size(p.size)}))
+            : models.filter(m => m.runtime === source).map(m => ({id:m.id, title:m.name, detail:m.context ? context(m.context) : labels.t(m.state)}))
+    }
+    function engineName(c) {
+        const id = c.source === "kiln-basalt" && active ? active.engine : c.source.replace(/^\+/, "")
+        return name(id)
+    }
     function menu(key) {
         const option = (id, title, detail = "") => ({id:id, title:title, detail:detail})
         if (key === "engine") {
             const ids = [...new Set(models.map(m => m.runtime))]
-            return ids.map(id => option(id, name(id), id === "kiln-basalt" && active ? name(active.engine) : name(models.find(m => m.runtime === id).kind)))
+            const modes = [option("@auto", tr("auto"), winner ? engineName(winner) : "")]
+            if (current) modes.push(option("@pin", tr(current.pinned ? "unpin" : "pin"), engineName(current)))
+            return modes.concat(ids.map(id => option(id, name(id), id === "kiln-basalt" && active ? name(active.engine) : name(models.find(m => m.runtime === id).kind))))
                 .concat(builds.map((b, i) => option("+" + b, name(b), i ? tr("configure") : labels.t("recommended"))),
                         [option("services", "+ " + labels.t("addService"), "Ollama · Strata")])
         }
         if (key === "model") {
-            return managed ? packs.map(p => option(p.name, p.name, p.installed ? tr("local") : size(p.size)))
-                : models.filter(m => m.runtime === source).map(m => option(m.id, m.name, m.context ? context(m.context) : labels.t(m.state)))
+            return automatic ? recommended.map(c => option(c.family, c.label, engineName(c))) : modelOptions()
         }
         if (key === "frontend") {
             const ids = ["opencode", "pi"]
@@ -187,12 +238,12 @@ PanelKeyCatcher {
         tuning = next
     }
     readonly property var actions: {
-        const items = ["engine","model", managed ? "tune" : "frontend", primary]
+        const items = ["model","engine", managed ? "tune" : "frontend", primary]
         if (managed && ready && !active) {
             items.push("optimize")
             if (pack.downloadable) items.push("install")
         }
-        if (row) items.push("benchmark")
+        if (row && !downloaded) items.push("benchmark")
         items.push("history")
         if (link && client !== "custom") items.push("disconnect")
         if (active) items.push("stop")
@@ -204,6 +255,7 @@ PanelKeyCatcher {
             const key = actions[index]
             if (!key || (key === primary && !canRun)) return
             if (routes.includes(key) || key === "history" || key === "tune") return go(key)
+            if (key === "replace") return replaceModel(row)
             if (key === "open") {
                 if (!link && client !== "console") return backend.launch(modelId, client)
                 const value = client === "console" ? row.console : link.port
@@ -228,9 +280,20 @@ PanelKeyCatcher {
             if (item.id === "apply") run("apply", request)
         } else if (page === "engine") {
             if (item.id === "services") return setup(true)
-            selectEngine(item.id, "")
-        } else if (page === "model") selectEngine(source, item.id)
-        else if (page === "frontend") {
+            if (item.id === "@auto") chooseModel(winner || recommended[0])
+            else if (item.id === "@pin") {
+                go("")
+                return pinModel()
+            } else {
+                const matches = candidates.filter(c => c.source === item.id && current && c.family === current.family)
+                const match = matches.find(c => c.id === modelId) || Models.automaticModels(matches)[0]
+                automatic = false
+                selectEngine(item.id, match ? match.id : "")
+            }
+        } else if (page === "model") {
+            if (automatic) chooseModel(recommended[index])
+            else selectEngine(source, item.id)
+        } else if (page === "frontend") {
             client = item.id
             port.text = String(link ? link.port : ports[client] || "")
         }
@@ -290,7 +353,10 @@ PanelKeyCatcher {
                 if (response.problem) root.problem = Models.clean(response.problem, 220)
                 const item = root.models.find(m => m.id === root.modelId) || root.models[0]
                 const fallback = item ? item.runtime : root.active ? "kiln-basalt" : root.builds.length ? "+" + root.builds[0] : ""
-                root.selectEngine(root.source || fallback, root.modelId)
+                const selected = root.candidates.find(c => c.id === root.modelId)
+                if (root.automatic && !root.source && root.recommended.length)
+                    root.chooseModel(selected ? root.recommended.find(c => c.family === selected.family) : root.recommended[0])
+                else root.selectEngine(root.source || fallback, root.modelId, !!root.source)
                 if (root.pendingTuning && root.engine === root.pendingTuning.engine && root.modelId === root.pendingTuning.model)
                     root.tuning = root.pendingTuning
                 root.pendingTuning = null
@@ -324,6 +390,7 @@ PanelKeyCatcher {
             ? (plan.replace ? tr("damaged") + "\n" : "") + size(plan.download) + " + uv\n" + plan.build.split("/").pop() : describe(tuning) + " · 127.0.0.1:" + tuning.port)
     }
     function routeTitle(key) {
+        if (key === "replace") return labels.t("replace")
         if (key === "engine") return source === "kiln-basalt" && active ? name(active.engine) : engine ? name(engine) : tr("choose")
         if (key === "model") return managed ? modelId : row ? row.name : source === "kiln-basalt" && active ? active.model : tr("choose")
         if (key === "install" && pack && !pack.downloadable) return tr("engineOnly")
@@ -333,6 +400,9 @@ PanelKeyCatcher {
         return tr(key)
     }
     function detail(key) {
+        if (key === "engine" && current)
+            return [current.pinned ? tr("pinned") : automatic && winner === current ? tr("auto") : tr("manual"),
+                current.rate ? current.rate.toFixed(1) + " tok/s" : ""].filter(Boolean).join(" · ")
         if (key === "engine") return managed ? tr("configure") : source === "kiln-basalt" ? tr("local") : row && row.kind !== engine ? name(row.kind) : ""
         if (key === "model") return managed && pack ? (pack.installed ? tr("local") : size(pack.size)) : row && row.context ? context(row.context) : ""
         if (key === "tune") return context(tuning.context) + " · " + cacheName(tuning.kv)
@@ -432,7 +502,7 @@ PanelKeyCatcher {
                     readonly property string field: root.actions[index]
                     readonly property bool editing: root.page === field
                     Layout.fillWidth: true
-                    Layout.preferredWidth: index === 1 ? 180 : 120
+                    Layout.preferredWidth: index === 0 ? 180 : 120
                     spacing: Style.space(6)
                     Socket { filled: path.editing }
                     Small {

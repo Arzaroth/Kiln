@@ -891,7 +891,7 @@ Item {
             check(studio.row.console === 9000 && studio.client === "pi", "explicit client and console port")
             studio.moveRequested(0,1)
             studio.tabRequested(-1)
-            studio.activateRequested(0)
+            choose("engine")
             choose("+basalt-rtx40")
             data.packs.push({name:"local-pack",size:21,installed:true,downloadable:false,context:262144,speculative:false})
             data.profiles = {["gpu/basalt-rtx40/" + pack]:{profile:"custom",cuda:true,context:65536,kv:"int8",spec:8,reserve:1024,ram:8192,port:18091}}
