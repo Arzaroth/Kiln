@@ -144,11 +144,26 @@ still finish. Models without a load control can load on the first request.
 
 ### Choose an engine, model and client
 
-Open **Launcher** or press **L** in the bar. Pick a running engine and
-model, then choose a frontend. Use the arrow keys and Enter, or click a
+Open **Launcher** or press **L** in the bar. Pick a **Model**, check the
+selected engine and variant, then choose a frontend. Use the arrow keys and Enter, or click a
 row. Escape goes back. The footer shows what this selection needs.
 Private Compose engines use LiteLLM for network access. Standalone servers
 can run without it. Native recipes and Tailnet remain in their own tabs.
+
+**Auto** groups the models your engines report, downloaded Strata variants
+and compatible Basalt packs. No per-model rule is required. Installed choices
+come first. When you use **Run benchmark**, the latest median decode speed
+for that engine and variant on this GPU helps choose the next time you
+pick the model. With no measurements, Auto favors a loaded model. Speeds
+depend on the settings and quantization and say nothing about answer quality.
+
+For a specific variant, pick the engine under **Engine**, then pick its
+**Model**. Open **Engine** again and select **Pin this engine and variant**
+to keep that choice for the family. **Remove pin** restores automatic
+ranking. **Auto** returns from manual browsing and honors saved pins.
+An unknown name remains selectable separately. You can always browse
+one engine directly. Choosing a row never downloads files, runs a
+benchmark or stops a service. Review a proposed change before applying it.
 
 - **OpenCode** and **Pi** apply to this launch only. Use the gear to
   change your default. **Engine console** opens a standalone Basalt or
