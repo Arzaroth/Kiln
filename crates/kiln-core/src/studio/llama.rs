@@ -103,6 +103,7 @@ pub(super) fn list() -> Result<Vec<Value>> {
     let mut rows = vec![];
     for (name, model) in models()? {
         if let Ok(mut info) = model.inventory() {
+            info["downloadable"] = json!(model.parts().any(|(_, f)| CATALOG.files.contains_key(f)));
             info["name"] = json!(name);
             info.as_object_mut().unwrap().remove("files");
             rows.push(info);
@@ -129,7 +130,7 @@ pub(super) async fn plan(r: &Request, card: &Value) -> Result<Value> {
         for (_, name) in model.parts() {
             if let Some(asset) = CATALOG.files.get(name) {
                 let file = directory()?.join(name);
-                if file.try_exists()? {
+                if file.try_exists()? || file.is_symlink() {
                     ensure!(
                         file.is_file() && checksum(&file).await? == asset.2,
                         "Move the damaged GGUF component aside before installing"

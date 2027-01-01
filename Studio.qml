@@ -168,7 +168,7 @@ PanelKeyCatcher {
     function preset(profile, restore = false) {
         const saved = (snapshot.profiles || {})[[card.id, engine, modelId].join("/")]
         if (llama) {
-            tuning = restore && saved ? {profile:"custom", context:saved.context, port:saved.port, spec:saved.spec ?? null}
+            tuning = restore && saved ? {profile:"custom", context:saved.context, port:saved.port, spec:saved.spec === 0 ? 0 : pack && pack.mtp || null}
                 : {profile:"custom", context:32768, port:18091, spec:pack && pack.mtp || null}
             return
         }
@@ -409,7 +409,7 @@ PanelKeyCatcher {
         if (key === "replace") return labels.t("replace")
         if (key === "engine") return active && source === running ? name(active.engine) : engine ? name(engine) : tr("choose")
         if (key === "model") return managed ? modelId : row ? row.name : active && source === running ? active.model : tr("choose")
-        if (key === "install" && pack && !pack.downloadable && pack.installed) return tr("engineOnly")
+        if (key === "install" && pack && !pack.downloadable && (!llama || pack.installed)) return tr("engineOnly")
         if (key === "install" && ready) return tr("verify")
         if (key === "tune") return tr(tuning.profile)
         if (key === "frontend") return clientName(client)
