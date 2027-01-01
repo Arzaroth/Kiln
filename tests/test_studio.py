@@ -410,11 +410,18 @@ class Studio(unittest.TestCase):
     def test_gguf(self):
         self.env["TEST_PACK"] = "Ajax-9B"
         settings = dict(engine="llama.cpp", model="Ajax-9B", context=32768, port=port())
-        self.assertEqual(self.status()["gguf"][0]["mtp"], 3)
+        model = self.status()["gguf"][0]
+        self.assertTrue(model["downloadable"])
+        self.assertEqual(model["mtp"], 3)
         self.preview("start", error=True, **settings)
         expected = sum(a[1] for a in LLAMA["runtime"] + list(LLAMA["files"].values()))
         self.assertEqual(self.preview("install", **settings)["download"], expected)
         self.apply("install", failure="checksum", **settings)
+        component = self.store / "gguf" / LLAMA["models"]["Ajax-9B"]["base"]
+        component.parent.mkdir(exist_ok=True)
+        component.symlink_to("missing")
+        self.preview("install", error=True, **settings)
+        component.unlink()
         self.apply("install", **settings)
         self.assertEqual(self.preview("install", **settings)["download"], 0)
         self.assertIn("llama.cpp", self.status()["installed"])
