@@ -80,6 +80,12 @@ Kiln reads `/v1/models` on demand. A positive reported context takes priority ov
 
 [Pack discovery](../../crates/kiln-core/src/studio/packs.rs) merges the defaults and runtime `models.json` downloads with nonempty regular files in the private root. Symlinks to regular files are supported. Refresh skips individual entries with unreadable metadata, including symlink loops. Install and start check the selected file directly and report its errors without scanning unrelated files. A catalog entry wins a name collision. Only downloads have a pinned length and SHA-256. A local file is user-trusted. Review binds its device, inode, size and change time. The [tests](../../tests/test_studio.py) replace a same-size file between preview and apply and check that no engine starts.
 
+## Managed llama.cpp
+
+The [GGUF loader](../../crates/kiln-core/src/studio/llama.rs) uses a [release manifest](../../crates/kiln-core/src/studio/llama.json) for the CUDA runtime, server and bundled model components. It shares the managed slot, user service lifecycle, gaming lock and readiness checks with Basalt. The [runtime registry](../../crates/kiln-core/src/runtime.rs) exposes the selected alias and context at `kiln-llama`. An external llama.cpp endpoint stays independent.
+
+Refresh scans `studio/gguf` for single files and merges [multi-file definitions](../../README.md#run-ajax-with-llamacpp-and-odysseus). Referenced components, mmproj prefixes and adapter filenames stay out of automatic discovery. Installation checks published hashes and refuses to overwrite a conflicting file. Discovery checks size. Launch confirmation binds local component metadata and the definition. A missing component blocks launch. The operator is responsible for matching local weights, LoRA, projector and MTP support. See [integration tests](../../tests/test_studio.py) and the [decision](../decisions/DEC-20270101-cd8fe0-agent-runtime.md).
+
 ## Qwen4 verification
 
 The [launcher](../../Studio.qml) and [request validator](../../crates/kiln-core/src/studio.rs) offer a speculative window for Qwen4 on RTX40 and Ada. Omitted or null `spec` preserves the engine default, zero passes `--spec 0` and 2, 4 or 8 request that width. The pack supplies the drafter. Basalt controls verification, acceptance and fallback. The exact window can change with prompt lookup. Benchmarks retain the requested settings.

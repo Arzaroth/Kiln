@@ -3,6 +3,7 @@
     "AddService.qml",
     "crates/kiln-core/src/services.rs",
     "crates/kiln-core/src/stack.rs",
+    "crates/kiln-core/src/clients.rs",
     "crates/kiln-core/src/studio/front.rs"
   ],
   "brain/features/add-model.md": [
@@ -24,6 +25,8 @@
     "crates/kiln-core/src/runtime.rs",
     "crates/kiln-core/src/studio.rs",
     "crates/kiln-core/src/studio/bench.rs",
+    "crates/kiln-core/src/studio/llama.rs",
+    "crates/kiln-core/src/studio/llama.json",
     "crates/kiln-core/src/studio/packs.rs",
     "crates/kiln-core/src/studio/assets.json"
   ],
