@@ -410,3 +410,16 @@ test("Auto matches exact endpoint and Basalt build on this GPU, with pins and in
     rows.push({id:"kiln-basalt/" + name, runtime:"kiln-basalt", name, state:"loaded"})
     assert.equal(best({"future-9b":"+basalt-ada/" + name}).source, "kiln-basalt")
 })
+
+test("GGUF setup and the running model share a pin without offering Basalt for an adapter", () => {
+    const snapshot = {gpu:{engines:["basalt"]}, packs:[], installed:["llama.cpp"], gguf:[{name:"Next-9B",installed:true}]}
+    const pins = {"next-9b":"+llama.cpp/Next-9B"}
+    const [setup] = models.engineChoices([], snapshot, pins)
+    assert.equal(setup.source, "+llama.cpp")
+    assert.ok(setup.pinned && setup.available)
+    snapshot.active = {engine:"llama.cpp", model:"Next-9B"}
+    const choices = models.engineChoices([{runtime:"kiln-llama", id:"kiln-llama/Next-9B", name:"Next-9B"}], snapshot, pins)
+    assert.equal(choices.length, 1)
+    assert.equal(choices[0].source, "kiln-llama")
+    assert.ok(choices[0].pinned)
+})
