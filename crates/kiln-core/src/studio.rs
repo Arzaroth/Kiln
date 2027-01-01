@@ -606,7 +606,7 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
     if operation == "preview" {
         println!(
             "{}",
-            json!({"token":expected,"download":plan["download"],"build":plan["build"],"replace":plan["replace"]})
+            json!({"token":expected,"download":plan["download"],"build":plan["build"],"router":plan["router"],"replace":plan["replace"]})
         );
         return Ok(());
     }
