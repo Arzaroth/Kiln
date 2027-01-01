@@ -199,7 +199,12 @@ It receives neither your home directory nor the Docker socket. External
 search services and the optional tool router are separate.
 
 Drop standalone GGUF files into `~/.config/kiln/studio/gguf/` and refresh.
-For several files belonging to one model, put them in the same folder and
+For split weights, keep every numbered shard in that folder. Launcher
+shows one entry under the first shard’s name once the set is complete.
+Use that first file (for example `Example-00001-of-00002.gguf`) as `base`
+when adding a model definition.
+
+For adapters or projectors, put the files in the same folder and
 merge a definition into `~/.config/kiln/models.json`. Use simple filenames.
 Only `base` is required. Set `mtp` from 1 to 8 only for a compatible model.
 
