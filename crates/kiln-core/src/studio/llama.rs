@@ -1,5 +1,6 @@
 use super::*;
 use crate::catalog;
+use regex::Regex;
 use std::collections::BTreeSet;
 
 pub(super) const ENGINE: &str = "llama.cpp";
@@ -23,6 +24,23 @@ struct Model {
     mtp: Option<u8>,
 }
 
+fn component_files(name: &str) -> Result<impl Iterator<Item = String> + '_> {
+    static SPLIT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^(.+)-([0-9]+)-of-([0-9]+)\.gguf$").unwrap());
+    let (prefix, count) = if let Some(parts) = SPLIT.captures(name) {
+        let (_, [prefix, index, total]) = parts.extract();
+        ensure!(
+            index == "00001" && total.len() == 5 && total != "00000",
+            "Select the first shard of a split GGUF"
+        );
+        (prefix, total.parse::<u32>()?)
+    } else {
+        ("", 1)
+    };
+    Ok(std::iter::once(name.to_owned())
+        .chain((2..=count).map(move |n| format!("{prefix}-{n:05}-of-{count:05}.gguf"))))
+}
+
 impl Model {
     fn parts(&self) -> impl Iterator<Item = (&str, &String)> {
         [
@@ -38,15 +56,18 @@ impl Model {
         let mut files = BTreeMap::new();
         let mut size = 0u64;
         let mut installed = true;
-        for (_, name) in self.parts() {
-            let id = file_identity(&directory()?.join(name))?;
-            if let Some(asset) = CATALOG.files.get(name) {
-                size += asset.1;
-                installed &= id.is_some_and(|i| i[2] == asset.1);
-            } else {
-                size += id.context("Missing local GGUF component")?[2];
+        let dir = directory()?;
+        for (_, component) in self.parts() {
+            for name in component_files(component)? {
+                let id = file_identity(&dir.join(&name))?;
+                if let Some(asset) = CATALOG.files.get(&name) {
+                    size += asset.1;
+                    installed &= id.is_some_and(|i| i[2] == asset.1);
+                } else {
+                    size += id.context("Missing local GGUF component")?[2];
+                }
+                files.insert(name, id);
             }
-            files.insert(name, id);
         }
         Ok(json!({"size":size,"installed":installed,"files":files,"mtp":self.mtp}))
     }
