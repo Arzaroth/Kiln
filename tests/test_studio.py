@@ -466,6 +466,46 @@ class Studio(unittest.TestCase):
         (folder / "addon.gguf").unlink()
         self.preview("start", error=True, **args)
 
+    def test_split_gguf(self):
+        folder = self.store / "gguf"
+        folder.mkdir(parents=True)
+        first, second = [folder / f"Example-{i:05}-of-00002.gguf" for i in (1, 2)]
+        first.write_bytes(b"first")
+        second.write_bytes(b"second")
+        (folder / "Empty-00001-of-00000.gguf").write_bytes(b"bad")
+        args = dict(self.settings, engine="llama.cpp", model=first.stem)
+
+        def rows():
+            return {r["name"]: r["size"] for r in self.status()["gguf"] if r["installed"]}
+
+        self.assertEqual(rows(), {first.stem: 11})
+        self.preview("install", error=True, **dict(args, model=second.stem))
+        self.apply("install", **args)
+        token = self.preview("start", **args)["token"]
+        second.unlink()
+        self.assertEqual(rows(), {})
+        self.cli("studio", "apply", "--data", json.dumps(dict(args, action="start", token=token)), error=True)
+        self.assertFalse((self.home / "launch").exists())
+
+        config = self.root / "models.json"
+        config.write_text(json.dumps({"llama.cpp": {PACK: dict(base=first.name), "Later": dict(base=second.name)}}))
+        args["model"] = PACK
+        self.preview("start", error=True, **args)
+        second.write_bytes(b"second")
+        self.assertEqual(rows(), {PACK: 11})
+        self.preview("start", error=True, **dict(args, model="Later"))
+        token = self.preview("start", **args)["token"]
+        replacement = folder / "replacement"
+        replacement.write_bytes(b"edited")
+        replacement.replace(second)
+        self.cli("studio", "apply", "--data", json.dumps(dict(args, action="start", token=token)), error=True)
+        self.assertFalse((self.home / "launch").exists())
+        self.apply("start", **args)
+        launch = json.loads((self.home / "launch").read_text())
+        self.assertEqual(launch[launch.index("-m") + 1], str(first))
+        self.assertNotIn(str(second), launch)
+        self.apply("stop")
+
     def test_router(self):
         class Jeff(BaseHTTPRequestHandler):
             def log_message(self, *args):
