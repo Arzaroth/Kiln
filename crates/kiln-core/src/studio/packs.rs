@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    os::unix::fs::MetadataExt,
 };
 
 #[derive(Deserialize)]
@@ -45,19 +44,7 @@ pub(super) fn downloads() -> Result<BTreeMap<String, Asset>> {
 
 pub(super) fn identity(name: &str) -> Result<Option<[u64; 5]>> {
     let file = root()?.join(format!("{name}.basalt"));
-    if !file.try_exists()? {
-        return Ok(None);
-    }
-    let m = file.metadata()?;
-    Ok((m.is_file() && m.len() > 0).then(|| {
-        [
-            m.dev(),
-            m.ino(),
-            m.len(),
-            m.ctime() as u64,
-            m.ctime_nsec() as u64,
-        ]
-    }))
+    super::file_identity(&file)
 }
 
 pub(super) fn context(name: &str) -> u64 {

@@ -151,7 +151,7 @@ Private Compose engines use LiteLLM for network access. Standalone servers
 can run without it. Native recipes and Tailnet remain in their own tabs.
 
 **Auto** groups the models your engines report, downloaded Strata variants
-and compatible Basalt packs. No per-model rule is required. Installed choices
+and compatible Basalt packs and GGUF models. No per-model rule is required. Installed choices
 come first. When you use **Run benchmark**, the latest median decode speed
 for that engine and variant on this GPU helps choose the next time you
 pick the model. With no measurements, Auto favors a loaded model. Speeds
@@ -170,7 +170,7 @@ benchmark or stops a service. Review a proposed change before applying it.
   Strata API port in your browser if that server provides a page there.
   **Custom** saves a shortcut to a local HTTP port. Configure its provider
   directly in that app.
-- **Open WebUI**, **LibreChat**, **LobeHub** and **AnythingLLM** each get
+- **Open WebUI**, **LibreChat**, **LobeHub**, **Odysseus** and **AnythingLLM** each get
   a dedicated local Compose project and a private link to the model.
   Review the port and required services, confirm setup, then choose
   **Open** and complete any account setup. These projects are separate
@@ -179,6 +179,67 @@ benchmark or stops a service. Review a proposed change before applying it.
 - **Disconnect** stops a dedicated app and its link while keeping data
   volumes. Disconnect before switching its model. If startup fails or a
   session ends, disconnect and set up again.
+
+### Run Ajax with llama.cpp and Odysseus
+
+On Linux x86-64 with an NVIDIA GPU, pick **Ajax-9B** in Launcher. Review
+**Install engine and model** to fetch about 7.3 GiB. Kiln verifies the
+llama.cpp and CUDA 12.8 archives plus the [Ajax Q4_K_M base, LoRA adapter
+and image projector](https://huggingface.co/pewdsiepie/Ajax-9B-GGUF).
+**Performance** starts at 32k context with a three-token MTP window.
+Choose **Off** to compare without drafting. Stop any other managed engine
+before starting. The server binds to loopback and uses a private API key.
+
+Once the model is running, choose **Odysseus** in **Frontend**. Confirm
+the port, then open the app and create the first administrator account
+right away. The default address is `http://127.0.0.1:17011`. Use local
+model discovery in Odysseus. The linked model keeps its real name so
+Odysseus recognizes Ajax. The app has its own data and ChromaDB volumes.
+It receives neither your home directory nor the Docker socket. External
+search services and the optional tool router are separate.
+
+Drop standalone GGUF files into `~/.config/kiln/studio/gguf/` and refresh.
+For split weights, keep every numbered shard in that folder. Launcher
+shows one entry under the first shard’s name once the set is complete.
+Use that first file (for example `Example-00001-of-00002.gguf`) as `base`
+when adding a model definition.
+
+For adapters or projectors, put the files in the same folder and
+merge a definition into `~/.config/kiln/models.json`. Use simple filenames.
+Only `base` is required. Set `mtp` from 1 to 8 only for a compatible model.
+
+```json
+{
+  "llama.cpp": {
+    "Example-9B": {
+      "base": "example.gguf",
+      "adapter": "example-lora.gguf",
+      "projector": "mmproj-example.gguf",
+      "mtp": 3
+    }
+  }
+}
+```
+
+To use an existing [Ajax Router](https://huggingface.co/pewdsiepie/Ajax-Router),
+run its Jeff server on loopback with the tool and thinking adapters loaded.
+Merge the following optional section into the same file before connecting.
+The key is the exact runtime and model shown by `kiln list`. It can name
+another runtime too. Kiln checks both adapters on connection. Disconnect
+and reconnect to apply changes. Omit the entry to use Odysseus without
+this link. Kiln leaves the router process under your control.
+
+```json
+{
+  "routers": {
+    "kiln-llama/Ajax-9B": {
+      "port": 8765,
+      "model": "ajax-router",
+      "think": "ajax-think-router"
+    }
+  }
+}
+```
 
 ### Set up and measure Basalt
 
@@ -269,10 +330,10 @@ alone does not guarantee that a full prompt fits.
 Kiln uses the stock Basalt executable. For a comparison, benchmark
 **Off** first, then change only the window. Stop the engine between runs.
 
-Before playing, disconnect dedicated Basalt clients and use
-`kiln gaming on`. This stops managed Basalt and pauses running Compose
+Before playing, disconnect dedicated engine clients and use
+`kiln gaming on`. This stops managed Basalt or llama.cpp and pauses Compose
 Ollama and Strata services. `kiln gaming off` restores the same Compose
-containers. Start Basalt again in Launcher when needed. External servers
+containers. Start the engine again in Launcher when needed. External servers
 remain under your control. Kiln leaves graphics drivers and clocks alone.
 
 ### Add a model from the bar

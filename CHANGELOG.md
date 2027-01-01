@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Run Ajax-9B and local GGUF models with managed llama.cpp in Launcher. Discover standalone files and complete split models, group adapters and vision projectors, and toggle MTP drafting for compatible models.
+- Connect Odysseus to one selected model and optionally route tool and thinking decisions to a local Jeff server.
+
 ## [1.12.0] - 2026-12-31
 
 ### Added

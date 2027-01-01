@@ -9,11 +9,13 @@ import socket
 import subprocess
 import sys
 import time
+import threading
 import unittest
 
 import test_binary
 
 ASSETS = json.loads((Path(__file__).resolve().parents[1] / "crates/kiln-core/src/studio/assets.json").read_text())
+LLAMA = json.loads((Path(__file__).resolve().parents[1] / "crates/kiln-core/src/studio/llama.json").read_text())
 PACK = os.environ.get("TEST_PACK", "Qwen4-35B-A3B-NVFP4")
 EXTRA = ["https://huggingface.co/example/weights/resolve/main/new-model.basalt", 1234, "a" * 64]
 ENGINE = "basalt-rtx40"
@@ -67,6 +69,8 @@ def simulate():
     args = sys.argv[1:]
     mode = os.getenv("MODE")
     ASSETS["new-model"] = EXTRA
+    ASSETS.update(LLAMA["files"])
+    ASSETS.update({str(i): a for i, a in enumerate(LLAMA["runtime"])})
     if program == "opencode":
         store = home / ".config/kiln/studio"
         cfg = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])["provider"]["kiln"]["options"]
@@ -98,6 +102,9 @@ def simulate():
             damaged = file.read(1) != bytes(1)
         print("wrong" if mode == "checksum" or damaged else next(v[2] for v in ASSETS.values() if v[1] == size))
     elif program == "tar":
+        if "--strip-components=1" in args:
+            (Path(args[-1]) / "llama-server").touch()
+            return
         root = Path(args[-1]) / "release"
         (root / "bin").mkdir(parents=True)
         (root / "bin/basalt").symlink_to(Path(__file__).resolve())
@@ -159,6 +166,16 @@ def simulate():
             assert all("@sha256:" in s["image"] for s in services.values())
             assert services["chat"]["ports"][0].startswith("127.0.0.1:")
             assert "ports" not in services["link"]
+            if "chromadb" in services:
+                env = services["chat"]["environment"]
+                assert env["APP_BIND"] == env["LLM_HOST"] == "127.0.0.1"
+                assert env["AUTH_ENABLED"] == "true" and env["LOCALHOST_BYPASS"] == "false"
+                assert "ports" not in services["chromadb"]
+                assert services["link"]["network_mode"] == "service:chat"
+                assert services["chat"]["depends_on"] == ["chromadb"]
+                if "ODYSSEUS_SPEC_ROUTER_URL" in env:
+                    assert env["ODYSSEUS_SPEC_ROUTER_URL"] == "http://127.0.0.1:8000"
+                    assert env["ODYSSEUS_SPEC_ROUTER_MODEL"] == "ajax-router"
             if "up" in args:
                 (home / "deployment").touch()
                 if mode in ("pull", "cleanup"):
@@ -390,6 +407,142 @@ class Studio(unittest.TestCase):
         self.apply("stop")
         self.assertIsNone(self.status()["active"])
 
+    def test_gguf(self):
+        self.env["TEST_PACK"] = "Ajax-9B"
+        settings = dict(engine="llama.cpp", model="Ajax-9B", context=32768, port=port())
+        model = self.status()["gguf"][0]
+        self.assertTrue(model["downloadable"])
+        self.assertEqual(model["mtp"], 3)
+        self.preview("start", error=True, **settings)
+        expected = sum(a[1] for a in LLAMA["runtime"] + list(LLAMA["files"].values()))
+        self.assertEqual(self.preview("install", **settings)["download"], expected)
+        self.apply("install", failure="checksum", **settings)
+        component = self.store / "gguf" / LLAMA["models"]["Ajax-9B"]["base"]
+        component.parent.mkdir(exist_ok=True)
+        component.symlink_to("missing")
+        self.preview("install", error=True, **settings)
+        component.unlink()
+        self.apply("install", **settings)
+        self.assertEqual(self.preview("install", **settings)["download"], 0)
+        self.assertIn("llama.cpp", self.status()["installed"])
+        self.preview("start", error=True, spec=8, **settings)
+        self.preview("optimize", error=True, **settings)
+        self.apply("start", **settings)
+        args = json.loads((self.home / "launch").read_text())
+        for flag, kind in [("-m", "base"), ("--lora", "adapter"), ("--mmproj", "projector")]:
+            self.assertEqual(Path(args[args.index(flag) + 1]).name, LLAMA["models"]["Ajax-9B"][kind])
+        self.assertEqual(args[args.index("--spec-draft-n-max")+1], "3")
+        self.assertIn("draft-mtp", args)
+        row = json.loads(self.cli("list", "--json"))["models"][0]
+        self.assertEqual((row["id"], row["context"]), ("kiln-llama/Ajax-9B", 32768))
+        self.apply("benchmark", model=row["id"])
+        self.apply("stop")
+        self.assertTrue((self.home / "stopped").read_text().startswith("kiln-llama-"))
+        self.apply("start", spec=0, **settings)
+        self.assertNotIn("--spec-type", json.loads((self.home / "launch").read_text()))
+        self.apply("stop")
+        with (self.store / "gguf" / LLAMA["models"]["Ajax-9B"]["adapter"]).open("r+b") as f:
+            f.write(b"x")
+        self.preview("install", error=True, **settings)
+
+    def test_gguf_discovery(self):
+        folder = self.store / "gguf"
+        folder.mkdir(parents=True)
+        for file in ("custom", "standalone", "mmproj-test", "adapter", "addon"):
+            (folder / (file + ".gguf")).write_bytes(b"test")
+        (folder / "loop.gguf").symlink_to("loop.gguf")
+        config = self.root / "models.json"
+        config.write_text(json.dumps({"llama.cpp": {PACK: dict(base="../bad.gguf")}}))
+        self.assertIn("Invalid", self.status()["problem"])
+        config.write_text(json.dumps({"llama.cpp": {PACK: dict(base="custom.gguf", adapter="addon.gguf")}}))
+        self.assertEqual({r["name"] for r in self.status()["gguf"]}, {"Ajax-9B", PACK, "standalone"})
+        args = dict(self.settings, engine="llama.cpp")
+        self.apply("install", **args)
+        token = self.preview("start", **args)["token"]
+        (folder / "addon.gguf").write_bytes(b"diff")
+        self.cli("studio", "apply", "--data", json.dumps(dict(args, action="start", token=token)), error=True)
+        self.apply("start", **args)
+        self.apply("stop")
+        (folder / "addon.gguf").unlink()
+        self.preview("start", error=True, **args)
+
+    def test_split_gguf(self):
+        folder = self.store / "gguf"
+        folder.mkdir(parents=True)
+        first, second = [folder / f"Example-{i:05}-of-00002.gguf" for i in (1, 2)]
+        first.write_bytes(b"first")
+        second.write_bytes(b"second")
+        (folder / "Empty-00001-of-00000.gguf").write_bytes(b"bad")
+        args = dict(self.settings, engine="llama.cpp", model=first.stem)
+
+        def rows():
+            return {r["name"]: r["size"] for r in self.status()["gguf"] if r["installed"]}
+
+        self.assertEqual(rows(), {first.stem: 11})
+        self.preview("install", error=True, **dict(args, model=second.stem))
+        self.apply("install", **args)
+        token = self.preview("start", **args)["token"]
+        second.unlink()
+        self.assertEqual(rows(), {})
+        self.cli("studio", "apply", "--data", json.dumps(dict(args, action="start", token=token)), error=True)
+        self.assertFalse((self.home / "launch").exists())
+
+        config = self.root / "models.json"
+        config.write_text(json.dumps({"llama.cpp": {PACK: dict(base=first.name), "Later": dict(base=second.name)}}))
+        args["model"] = PACK
+        self.preview("start", error=True, **args)
+        second.write_bytes(b"second")
+        self.assertEqual(rows(), {PACK: 11})
+        self.preview("start", error=True, **dict(args, model="Later"))
+        token = self.preview("start", **args)["token"]
+        replacement = folder / "replacement"
+        replacement.write_bytes(b"edited")
+        replacement.replace(second)
+        self.cli("studio", "apply", "--data", json.dumps(dict(args, action="start", token=token)), error=True)
+        self.assertFalse((self.home / "launch").exists())
+        self.apply("start", **args)
+        launch = json.loads((self.home / "launch").read_text())
+        self.assertEqual(launch[launch.index("-m") + 1], str(first))
+        self.assertNotIn(str(second), launch)
+        self.apply("stop")
+
+    def test_router(self):
+        class Jeff(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                assert self.path == "/v1/models"
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"models":[{"name":"ajax-router"},{"name":"think"}]}')
+
+            def do_POST(self):
+                assert self.path == "/v1/systemone" and "Authorization" not in self.headers
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"answers":{}}')
+
+        with HTTPServer(("127.0.0.1", 0), Jeff) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.shutdown)
+            self.apply("install", **self.settings)
+            self.apply("start", **self.settings)
+            model = f"kiln-basalt/{PACK}"
+            settings = dict(client="odysseus", model=model, port=port())
+            config = self.root / "models.json"
+            for name in ("bad*id", "missing", "ajax-router"):
+                router = dict(port=server.server_port, model=name, think="think")
+                config.write_text(json.dumps({"routers": {model: router}}))
+                if name != "ajax-router":
+                    self.preview("connect", error=True, **settings)
+            self.apply("connect", **settings)
+            self.check_relay("odysseus", PACK, True)
+            self.preview("stop", error=True)
+            config.unlink()
+            self.apply("disconnect", client="odysseus")
+            self.apply("stop")
+
     def test_frontends(self):
         self.preview("disconnect", client="webui", error=True)
         self.preview("connect", client="../bad", error=True)
@@ -408,7 +561,7 @@ class Studio(unittest.TestCase):
         external = {"kind": "strata", "port": self.settings["port"], "key_env": "KILN_KEY"}
         (self.root / "endpoints.json").write_text(json.dumps({"local": external}))
         self.env["KILN_KEY"] = (self.store / "key").read_text()
-        for client in ("librechat", "anythingllm", "lobehub", "webui"):
+        for client in ("librechat", "anythingllm", "lobehub", "odysseus", "webui"):
             settings = dict(client=client, model=f"local/{PACK}", port=port())
             if client == "webui":
                 self.apply("benchmark", model=settings["model"])
@@ -541,21 +694,29 @@ class Studio(unittest.TestCase):
             self.assertIsNone(self.status()["active"])
             self.assertFalse((self.home / "pid").exists())
 
-    def check_relay(self):
-        folder = self.store / "webui"
+    def check_relay(self, client="webui", alias="selected", router=False):
+        folder = self.store / client
         key = json.loads((folder / "session").read_text())["key"]
-        with subprocess.Popen([test_binary.BIN, "studio", "relay", "--data", "webui"], env=self.env) as proc:
+        with subprocess.Popen([test_binary.BIN, "studio", "relay", "--data", client], env=self.env) as proc:
             try:
                 path = folder / "socket/api"
                 for _ in range(100):
                     if path.exists() or proc.poll() is not None:
                         break
                     time.sleep(0.02)
-                for method, route, token, body, expected in [
+                requests = [
                     ("GET", "models", "wrong", "", b"401"),
-                    ("GET", "models", key, "", b"selected"),
+                    ("GET", "models", key, "", alias.encode()),
                     ("POST", "chat/completions", key, '{"model":"other"}', b"400"),
-                    ("POST", "chat/completions", key, '{"model":"selected"}', b'"ok":true')]:
+                    ("POST", "chat/completions", key, json.dumps(dict(model=alias)), b'"ok":true')]
+                if router:
+                    requests.extend([
+                        ("POST", "systemone", "wrong", "{}", b"401"),
+                        ("POST", "systemone", key, "{}", b"400"),
+                        ("POST", "systemone", key, '{"model":"ajax-router"}', b'"answers"')])
+                else:
+                    requests.append(("POST", "systemone", key, "{}", b"404"))
+                for method, route, token, body, expected in requests:
                     with socket.socket(socket.AF_UNIX) as sock:
                         sock.settimeout(3)
                         sock.connect(str(path))

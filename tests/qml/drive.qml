@@ -1006,7 +1006,26 @@ Item {
                 if (view.page) view.activate(view.choices.findIndex(o => o.id === key))
                 else view.activate(view.actions.indexOf(key))
             }
-            for (const choice of ["console","custom","librechat","lobehub","webui","anythingllm"]) {
+            view.snapshot = {gguf:[{name:"New-GGUF",installed:true,mtp:3}],gpu:{engines:[]},installed:["llama.cpp"]}
+            select("engine")
+            select("+llama.cpp")
+            check(view.modelId === "New-GGUF" && view.primary === "start" && !view.actions.includes("optimize"), "GGUF engine selection")
+            select("tune")
+            check(view.choices.length === 3 && view.tuning.spec === 3, "GGUF tuning only")
+            select("spec")
+            select("context")
+            check(view.tuning.spec === 0 && view.tuning.context === 65536, "MTP off")
+            view.back()
+            select("start")
+            done({token:"test"})
+            check(view.summary().includes("New-GGUF") && !view.summary().includes("undefined"), "GGUF review")
+            select("apply")
+            done({stage:"done"})
+            done({active:{engine:"llama.cpp",model:"New-GGUF"}})
+            check(view.source === "kiln-llama" && view.modelId === "kiln-llama/New-GGUF", "GGUF target retained")
+            view.snapshot = {}
+            view.selectEngine("local","local/demo")
+            for (const choice of ["console","custom","librechat","lobehub","webui","odysseus","anythingllm"]) {
                 select("frontend")
                 select(choice)
                 select(view.primary)

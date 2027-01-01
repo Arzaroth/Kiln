@@ -1,0 +1,39 @@
+{
+  "runtime": [
+    [
+      "https://github.com/ggml-org/llama.cpp/releases/download/b13880/cudart-llama-b13880-bin-ubuntu-cuda-12.8-x64.tar.gz",
+      594379622,
+      "678db8c92426e809849e95dc90bd18e1e77906dd65b5e7a8f1e83c038e3196a1"
+    ],
+    [
+      "https://github.com/ggml-org/llama.cpp/releases/download/b13880/llama-b13880-bin-ubuntu-cuda-12.8-x64.tar.gz",
+      245417464,
+      "dfeb2fefaca387a269491794b9226ec448275d13bebbb88bb4e9210805f28491"
+    ]
+  ],
+  "files": {
+    "ajax-adapter-f32.gguf": [
+      "https://huggingface.co/pewdsiepie/Ajax-9B-GGUF/resolve/main/ajax-adapter-f32.gguf",
+      346260896,
+      "9829109f27c7cd01a9ab11e3e9a1a4d8ed1b000d776d373aad05aec43428184f"
+    ],
+    "ajax-base-Q4_K_M.gguf": [
+      "https://huggingface.co/pewdsiepie/Ajax-9B-GGUF/resolve/main/ajax-base-Q4_K_M.gguf",
+      5780098720,
+      "0484bdb9ce47c5ffc3f2bdee86c1a7a6a91ae3b31a1563baf73d707160b63723"
+    ],
+    "mmproj-ajax-f16.gguf": [
+      "https://huggingface.co/pewdsiepie/Ajax-9B-GGUF/resolve/main/mmproj-ajax-f16.gguf",
+      918165440,
+      "c8cdf77cfff9640da21570a7cd9a520eba6385d38f4fd825a3b1a9c6dde16ec9"
+    ]
+  },
+  "models": {
+    "Ajax-9B": {
+      "base": "ajax-base-Q4_K_M.gguf",
+      "adapter": "ajax-adapter-f32.gguf",
+      "projector": "mmproj-ajax-f16.gguf",
+      "mtp": 3
+    }
+  }
+}

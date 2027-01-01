@@ -14,10 +14,52 @@ use tokio::net::UnixListener;
 
 fn check(client: &str) -> Result<()> {
     ensure!(
-        matches!(client, "webui" | "librechat" | "lobehub" | "anythingllm"),
+        matches!(
+            client,
+            "webui" | "odysseus" | "librechat" | "lobehub" | "anythingllm"
+        ),
         "Unknown frontend"
     );
     Ok(())
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToolRouter {
+    port: u16,
+    model: String,
+    think: String,
+}
+
+impl ToolRouter {
+    fn endpoint(&self) -> Endpoint {
+        Endpoint {
+            kind: "openai".into(),
+            port: self.port,
+            key_env: None,
+            managed: None,
+            context: None,
+            container: None,
+            service: None,
+        }
+    }
+
+    async fn validate(&self) -> Result<()> {
+        ensure!(
+            self.port >= 1024
+                && crate::catalog::valid(&self.model, "")
+                && crate::catalog::valid(&self.think, ""),
+            "Invalid tool router"
+        );
+        let models = wire::query(&self.endpoint(), "/v1/models", None).await?;
+        ensure!(
+            [&self.model, &self.think].iter().all(|id| models["models"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|m| m["name"] == **id))),
+            "Start the configured tool router and load its adapters"
+        );
+        Ok(())
+    }
 }
 
 pub(super) async fn plan(r: &Request) -> Result<Value> {
@@ -49,8 +91,16 @@ pub(super) async fn plan(r: &Request) -> Result<Value> {
             || stack::Docker::default().services().await? == daemon.docker.services().await?,
         "Docker target changed"
     );
+    let router = if r.client == "odysseus" {
+        crate::catalog::additions::<ToolRouter>("routers")?.remove(&r.model)
+    } else {
+        None
+    };
+    if let Some(ref spec) = router {
+        spec.validate().await?;
+    }
     Ok(
-        json!({"model":r.model,"port":r.port,"daemon":daemon.id,"endpoint":endpoint,"active":endpoint.managed.as_ref().map(|instance| &instance.id),"context":item["context"]}),
+        json!({"router":router,"model":r.model,"port":r.port,"daemon":daemon.id,"endpoint":endpoint,"active":endpoint.managed.as_ref().map(|instance| &instance.id),"context":item["context"]}),
     )
 }
 
@@ -63,6 +113,42 @@ fn compose(client: &str, dir: &Path, state: &Value, secret: &str, key: &str) -> 
         "volumes":{"data":{}}});
     let services = &mut doc["services"];
     let (image, internal, env, mounts) = match client {
+        "odysseus" => {
+            stack::write(
+                &dir.join("Caddyfile"),
+                r#"{
+    admin off
+    auto_https off
+}
+http://127.0.0.1:8000 {
+    bind 127.0.0.1
+    reverse_proxy unix//run/kiln/api {
+        header_up Authorization "Bearer {$KILN_TOKEN}"
+        flush_interval -1
+    }
+}
+"#,
+            )?;
+            services["link"] = json!({
+                "image":"caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
+                "tmpfs":["/data","/config"],"network_mode":"service:chat","environment":{"KILN_TOKEN":key},
+                "volumes":["./socket:/run/kiln:ro","./Caddyfile:/etc/caddy/Caddyfile:ro"]
+            });
+            services["chromadb"] = json!({"image":"docker.io/chromadb/chroma:1.5.9@sha256:1e0b73a187a28757c572acba508c46f48c9e8b0acaf5c20e6d95cdedce1acdf6","volumes":["chroma:/data"],"environment":{"ANONYMIZED_TELEMETRY":"FALSE"}});
+            let mut env = json!({"APP_BIND":"127.0.0.1","AUTH_ENABLED":"true","LOCALHOST_BYPASS":"false","LLM_HOST":"127.0.0.1","LLM_HOSTS":"127.0.0.1","CHROMADB_HOST":"chromadb","CHROMADB_PORT":"8000"});
+            if !state["router"].is_null() {
+                env["ODYSSEUS_SPEC_ROUTER_URL"] = json!("http://127.0.0.1:8000");
+                env["ODYSSEUS_SPEC_ROUTER_MODEL"] = state["router"]["model"].clone();
+                env["ODYSSEUS_SPEC_THINK_MODEL"] = state["router"]["think"].clone();
+                env["ODYSSEUS_SPEC_ROUTER_TIMEOUT"] = json!("30");
+            }
+            (
+                "ghcr.io/odysseus-dev/odysseus@sha256:075680d14b79e7966ae386d447c620ad7ffe0a1c135a1114179b9aad86ca0a92",
+                7000,
+                env,
+                json!(["data:/app/data"]),
+            )
+        }
         "webui" => (
             "ghcr.io/open-webui/open-webui:v0.13.5@sha256:e0dc5a8bf5c71cadf339d1e7b9408b357da75fb2854f82cad57a1609fadf2a22",
             8080,
@@ -124,9 +210,13 @@ fn compose(client: &str, dir: &Path, state: &Value, secret: &str, key: &str) -> 
         .as_object()
         .unwrap()
         .keys()
+        .filter(|s| client != "odysseus" || *s != "link")
         .cloned()
         .collect::<Vec<_>>();
     services["chat"] = json!({"image":image,"ports":[format!("127.0.0.1:{port}:{internal}")],"environment":env,"depends_on":deps,"volumes":mounts,"restart":"on-failure:5"});
+    if client == "odysseus" {
+        doc["volumes"]["chroma"] = json!({});
+    }
     Ok(doc)
 }
 
@@ -272,24 +362,64 @@ pub(super) async fn relay(client: &str) -> Result<()> {
     ensure!(json!(endpoint) == plan["endpoint"], "Target changed");
     ensure!(
         json!(endpoint.managed.as_ref().map(|instance| &instance.id)) == plan["active"],
-        "Basalt changed"
+        "Managed engine changed"
     );
     let bearer = format!(
         "Bearer {}",
         session["key"].as_str().context("Missing secret")?
     );
     let list = bearer.clone();
-    let app = Router::new()
+    let alias = if client == "odysseus" {
+        item["model"].clone()
+    } else {
+        json!("selected")
+    };
+    let label = alias.clone();
+    let mut app = Router::new()
         .route("/v1/chat/completions", post(complete))
         .route("/v1/models", get(move |headers: HeaderMap| async move {
             if headers.get("authorization").map(|v| v.as_bytes()) != Some(list.as_bytes()) {
                 return Err(StatusCode::UNAUTHORIZED);
             }
-            let models = json!({"object":"list","data":[{"id":"selected","object":"model","owned_by":"kiln"}]});
+            let models = json!({"object":"list","data":[{"id":label,"object":"model","owned_by":"kiln"}]});
             Ok(([("content-type","application/json")], Body::from(models.to_string())))
-        }))
+        }));
+    if client == "odysseus" && !plan["router"].is_null() {
+        let spec: ToolRouter = serde_json::from_value(plan["router"].clone())?;
+        let key = bearer.clone();
+        app = app.route(
+            "/v1/systemone",
+            post(
+                move |headers: HeaderMap, body: axum::body::Bytes| async move {
+                    if headers.get("authorization").map(|v| v.as_bytes()) != Some(key.as_bytes()) {
+                        return Err(StatusCode::UNAUTHORIZED);
+                    }
+                    let data: Value =
+                        serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
+                    if data["model"] != spec.model && data["model"] != spec.think {
+                        return Err(StatusCode::BAD_REQUEST);
+                    }
+                    wire::query(&spec.endpoint(), "/v1/systemone", Some(data))
+                        .await
+                        .map(|v| {
+                            (
+                                [("content-type", "application/json")],
+                                Body::from(v.to_string()),
+                            )
+                        })
+                        .map_err(|_| StatusCode::BAD_GATEWAY)
+                },
+            ),
+        );
+    }
+    let app = app
         .layer(DefaultBodyLimit::max(32 << 20))
-        .with_state(Session { model:item["model"].clone(), bearer, endpoint });
+        .with_state(Session {
+            alias,
+            model: item["model"].clone(),
+            bearer,
+            endpoint,
+        });
     let path = dir.join("socket/api");
     if path.exists() {
         fs::remove_file(&path)?
