@@ -438,6 +438,10 @@ function modelFamily(name) {
         .replace(/^(?:nemochonk|mistral-5-nano-preview)$/, "mistral-5-nano")
 }
 
+function managedRuntime(engine) {
+    return engine === "llama.cpp" ? "kiln-llama" : "kiln-basalt"
+}
+
 function engineChoices(models, snapshot, pins) {
     const gpu = snapshot.gpu || {}
     const active = snapshot.active
@@ -446,8 +450,8 @@ function engineChoices(models, snapshot, pins) {
     function add(source, id, label, state, available, build, kind) {
         const name = build ? id : id.slice(source.length + 1)
         const family = kind === "openai" ? "@" + id : modelFamily(name)
-        const endpoint = build ? "kiln-basalt/" + name : id
-        const engine = build || (source === "kiln-basalt" && active ? active.engine : "")
+        const endpoint = build ? managedRuntime(build) + "/" + name : id
+        const engine = build || (active && source === managedRuntime(active.engine) ? active.engine : "")
         const key = engine ? "+" + engine + "/" + name : id
         const runs = (snapshot.history || []).filter(h => h.id === endpoint && Number.isFinite(h.rate) && h.rate > 0
             && (h.gpu_id ? h.gpu_id === gpu.id : gpu.name && h.gpu === gpu.name)
@@ -460,8 +464,8 @@ function engineChoices(models, snapshot, pins) {
             pinned: pins[family] === key, installed: !build || installed.includes(build)})
     }
     for (const m of models) add(m.runtime, m.id, m.name, m.state, true, "", m.kind)
-    for (const pack of snapshot.packs || []) {
-        for (const build of gpu.engines || []) {
+    for (const [packs, builds] of [[snapshot.packs || [], gpu.engines || []], [snapshot.gguf || [], ["llama.cpp"]]]) {
+        for (const pack of packs) for (const build of builds) {
             if (active && active.engine === build && active.model === pack.name
                 && choices.some(c => c.key === "+" + build + "/" + pack.name)) continue
             add("+" + build, pack.name, pack.name, "setup", pack.installed && installed.includes(build), build)
