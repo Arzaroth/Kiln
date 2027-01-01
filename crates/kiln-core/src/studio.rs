@@ -19,12 +19,19 @@ use tokio::process::Command;
 
 mod bench;
 mod front;
+mod llama;
 mod packs;
 
 type Asset = (String, u64, String);
 static ASSETS: LazyLock<BTreeMap<String, Asset>> =
     LazyLock::new(|| serde_json::from_str(include_str!("studio/assets.json")).unwrap());
-const NAME: &str = "kiln-basalt";
+pub(crate) fn endpoint_name(kind: &str) -> &'static str {
+    if kind == llama::ENGINE {
+        "kiln-llama"
+    } else {
+        "kiln-basalt"
+    }
+}
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(default, deny_unknown_fields)]
@@ -72,7 +79,7 @@ impl Instance {
         let key = fs::read_to_string(root()?.join("key"))?;
         ensure!(
             fingerprint(&key) == self.fingerprint && read("active")?["id"] == self.id,
-            "Basalt session expired"
+            "Engine session expired"
         );
         Ok(key)
     }
@@ -107,11 +114,11 @@ pub(crate) fn managed() -> Result<Option<Endpoint>> {
             .to_owned(),
         None => fingerprint(&fs::read_to_string(root()?.join("key"))?),
     };
-    Ok(Some(endpoint(
-        &r.engine,
-        r.port,
-        Instance { id, fingerprint },
-    )))
+    let mut server = endpoint(&r.engine, r.port, Instance { id, fingerprint });
+    if r.engine == llama::ENGINE {
+        server.context = Some(r.context);
+    }
+    Ok(Some(server))
 }
 
 fn engine_asset(name: &str) -> Result<&'static Asset> {
@@ -160,7 +167,7 @@ async fn gpu() -> Value {
 
 async fn status() -> Result<Value> {
     let card = gpu().await;
-    let (packs, problem) = match packs::list() {
+    let (packs, mut problem) = match packs::list() {
         Ok(rows) => (rows, None),
         Err(error) => (vec![], Some(error.to_string())),
     };
@@ -168,9 +175,20 @@ async fn status() -> Result<Value> {
     for name in ASSETS.keys().filter(|name| name.starts_with("basalt")) {
         let path = engine_dir(name)?;
         if path.join("ready").is_file() && path.join("bin/basalt").is_file() {
-            installed.push(name)
+            installed.push(name.as_str())
         }
     }
+    let gguf = if card["id"].is_string() && cfg!(target_arch = "x86_64") {
+        if llama::bin()?.join("llama-server").is_file() {
+            installed.push(llama::ENGINE);
+        }
+        llama::list().unwrap_or_else(|e| {
+            problem = Some(e.to_string());
+            vec![]
+        })
+    } else {
+        vec![]
+    };
     let mut links = read("frontends")?;
     if let Some(items) = links.as_object_mut() {
         for item in items.values_mut() {
@@ -179,7 +197,7 @@ async fn status() -> Result<Value> {
     }
     let history = read("history")?;
     Ok(
-        json!({"gpu":card,"packs":packs,"problem":problem,"installed":installed,"active":read("active")?["request"],
+        json!({"gpu":card,"packs":packs,"gguf":gguf,"problem":problem,"installed":installed,"active":read("active")?["request"],
         "profiles":read("profiles")?,"history":history,"frontends":links}),
     )
 }
@@ -313,7 +331,11 @@ fn unit_id(active: &Value) -> Result<&str> {
 }
 
 fn unit(active: &Value) -> Result<String> {
-    Ok(format!("kiln-basalt-{}.service", unit_id(active)?))
+    Ok(format!(
+        "{}-{}.service",
+        endpoint_name(active["request"]["engine"].as_str().unwrap_or_default()),
+        unit_id(active)?
+    ))
 }
 async fn stop_unit(name: &str) -> Result<()> {
     let state = output(
@@ -338,7 +360,7 @@ fn check_stop(active: &Value) -> Result<()> {
         !read("frontends")?
             .as_object()
             .is_some_and(|links| links.values().any(|link| link["active"] == active["id"])),
-        "Disconnect the Basalt frontend first"
+        "Disconnect the managed frontend first"
     );
     Ok(())
 }
@@ -348,7 +370,7 @@ pub(crate) async fn pause_for_game() -> Result<()> {
     if !active.is_null() {
         check_stop(&active)?;
         stop().await?;
-        eprintln!("Stopped managed Basalt. Restart it in Launcher after gaming.");
+        eprintln!("Stopped managed engine. Restart it in Launcher after gaming.");
     }
     Ok(())
 }
@@ -393,8 +415,12 @@ fn arguments(r: &Request) -> Result<Vec<String>> {
     Ok(args)
 }
 
-async fn start(r: &Request) -> Result<Endpoint> {
-    let dir = engine_dir(&r.engine)?;
+async fn start(r: &Request, plan: &Value) -> Result<Endpoint> {
+    let (dir, bin, args) = if r.engine == llama::ENGINE {
+        (llama::bin()?, "llama-server", llama::arguments(r, plan)?)
+    } else {
+        (engine_dir(&r.engine)?, "bin/basalt", arguments(r)?)
+    };
     let key = stack::secret()?;
     let fingerprint = fingerprint(&key);
     let id = fingerprint[..32].to_owned();
@@ -415,8 +441,8 @@ async fn start(r: &Request) -> Result<Endpoint> {
                 "--working-directory",
             ])
             .arg(&dir)
-            .arg(dir.join("bin/basalt"))
-            .args(arguments(r)?),
+            .arg(dir.join(bin))
+            .args(args),
         &[],
         30,
     )
@@ -497,6 +523,9 @@ impl Request {
             return front::plan(self).await;
         }
         let card = gpu().await;
+        if self.engine == llama::ENGINE {
+            return llama::plan(self, &card).await;
+        }
         ensure!(
             cfg!(target_arch = "x86_64")
                 && card["engines"]
@@ -546,7 +575,7 @@ impl Request {
             check_space(download).await?;
         } else {
             ensure!(
-                !runtime::endpoints(&Default::default())?.contains_key(NAME),
+                !runtime::endpoints(&Default::default())?.contains_key(endpoint_name(&self.engine)),
                 "Reserved endpoint name in use"
             );
             std::net::TcpListener::bind(("127.0.0.1", self.port)).context("Engine port in use")?;
@@ -587,10 +616,11 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
         .mode(0o700)
         .create(private_dir()?.join("studio"))?;
     match r.action.as_str() {
+        "install" if r.engine == llama::ENGINE => llama::install(&plan).await?,
         "install" => install(&r, &plan).await?,
         "stop" => stop().await?,
         "start" | "optimize" => {
-            r = bench::launch(r).await?;
+            r = bench::launch(r, &plan).await?;
             let mut profiles = read("profiles")?;
             profiles[format!("{}/{}/{}", plan["gpu"].as_str().unwrap(), r.engine, r.model)] =
                 json!(r);

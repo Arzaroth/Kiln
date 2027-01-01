@@ -119,9 +119,10 @@ pub fn endpoints(current: &Services) -> Result<BTreeMap<String, Endpoint>> {
         }
     }
     if let Some(engine) = crate::studio::managed()? {
+        let name = crate::studio::endpoint_name(&engine.kind);
         ensure!(
-            result.insert("kiln-basalt".into(), engine).is_none(),
-            "Endpoint name kiln-basalt already in use"
+            result.insert(name.into(), engine).is_none(),
+            "Endpoint name {name} already in use"
         );
     }
     Ok(result)

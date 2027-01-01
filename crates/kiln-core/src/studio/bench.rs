@@ -132,9 +132,9 @@ async fn ready(server: &Endpoint, model: &str) -> Result<()> {
         .await?;
         ensure!(
             matches!(state.trim(), "active" | "activating"),
-            "Basalt exited before loading the model. Check CUDA and memory settings."
+            "Engine exited before loading the model. Check CUDA and memory settings."
         );
-        if let Ok(rows) = runtime::discover(NAME, server).await
+        if let Ok(rows) = runtime::discover(endpoint_name(&server.kind), server).await
             && rows
                 .iter()
                 .any(|m| m["model"] == model && m["loaded"] != false)
@@ -145,7 +145,7 @@ async fn ready(server: &Endpoint, model: &str) -> Result<()> {
     }
 }
 
-pub(super) async fn launch(r: Request) -> Result<Request> {
+pub(super) async fn launch(r: Request, plan: &Value) -> Result<Request> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     let optimize = r.action == "optimize";
@@ -163,18 +163,18 @@ pub(super) async fn launch(r: Request) -> Result<Request> {
             trial.profile = "custom".into();
             wire::progress(kv, 0, 0);
         }
-        let server = start(&trial).await?;
+        let server = start(&trial, plan).await?;
         let work = async {
             timeout(Duration::from_secs(180), ready(&server, &r.model))
                 .await
-                .context("Timed out loading Basalt")??;
+                .context("Timed out loading engine")??;
             if !optimize {
                 return Ok(None);
             }
             measure(
                 &server,
                 &r.model,
-                &format!("{NAME}/{}", r.model),
+                &format!("{}/{}", endpoint_name(&r.engine), r.model),
                 &json!(trial),
             )
             .await
@@ -190,7 +190,7 @@ pub(super) async fn launch(r: Request) -> Result<Request> {
             return Ok(trial);
         }
         stop().await?;
-        match result.context("Basalt launch interrupted")? {
+        match result.context("Engine launch interrupted")? {
             Ok(Some(rate)) if rate > top => {
                 best = Some(trial);
                 top = rate;
