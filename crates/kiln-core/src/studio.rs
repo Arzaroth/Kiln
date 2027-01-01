@@ -184,6 +184,23 @@ async fn status() -> Result<Value> {
     )
 }
 
+fn file_identity(file: &Path) -> Result<Option<[u64; 5]>> {
+    use std::os::unix::fs::MetadataExt;
+    if !file.try_exists()? {
+        return Ok(None);
+    }
+    let m = file.metadata()?;
+    Ok((m.is_file() && m.len() > 0).then(|| {
+        [
+            m.dev(),
+            m.ino(),
+            m.len(),
+            m.ctime() as u64,
+            m.ctime_nsec() as u64,
+        ]
+    }))
+}
+
 async fn checksum(path: &Path) -> Result<String> {
     let output = output(Command::new("sha256sum").arg(path), &[], 1800).await?;
     Ok(output
@@ -411,6 +428,29 @@ async fn start(r: &Request) -> Result<Endpoint> {
     Ok(endpoint(&r.engine, r.port, Instance { id, fingerprint }))
 }
 
+async fn check_space(download: u64) -> Result<()> {
+    let home = config()?.parent().unwrap().parent().unwrap().to_owned();
+    let free = output(
+        Command::new("df")
+            .arg("-Pk")
+            .arg(if root()?.exists() { root()? } else { home }),
+        &[],
+        10,
+    )
+    .await?;
+    let kib: u64 = free
+        .lines()
+        .last()
+        .and_then(|line| line.split_whitespace().nth(3))
+        .context("Check free disk space")?
+        .parse()?;
+    ensure!(
+        kib >= download.div_ceil(1024) + 2 * 1024 * 1024,
+        "Not enough disk space. Allow at least 2 GiB beyond the download."
+    );
+    Ok(())
+}
+
 impl Request {
     fn validate(&self) -> Result<()> {
         ensure!(
@@ -503,25 +543,7 @@ impl Request {
         }
         let build = &engine_asset(&self.engine)?.0;
         if self.action == "install" {
-            let home = config()?.parent().unwrap().parent().unwrap().to_owned();
-            let free = output(
-                Command::new("df")
-                    .arg("-Pk")
-                    .arg(if root()?.exists() { root()? } else { home }),
-                &[],
-                10,
-            )
-            .await?;
-            let kib: u64 = free
-                .lines()
-                .last()
-                .and_then(|line| line.split_whitespace().nth(3))
-                .context("Check free disk space")?
-                .parse()?;
-            ensure!(
-                kib >= download.div_ceil(1024) + 2 * 1024 * 1024,
-                "Not enough disk space. Allow at least 2 GiB beyond the download."
-            );
+            check_space(download).await?;
         } else {
             ensure!(
                 !runtime::endpoints(&Default::default())?.contains_key(NAME),
