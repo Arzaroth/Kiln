@@ -17,6 +17,7 @@ import test_binary
 
 ASSETS = json.loads((Path(__file__).resolve().parents[1] / "crates/kiln-core/src/studio/assets.json").read_text())
 LLAMA = json.loads((Path(__file__).resolve().parents[1] / "crates/kiln-core/src/studio/llama.json").read_text())
+ABILITIES = json.loads((Path(__file__).resolve().parents[1] / "crates/kiln-core/src/studio/abilities.json").read_text())
 PACK = os.environ.get("TEST_PACK", "Qwen4-35B-A3B-NVFP4")
 EXTRA = ["https://huggingface.co/example/weights/resolve/main/new-model.basalt", 1234, "a" * 64]
 ENGINE = "basalt-rtx40"
@@ -99,6 +100,9 @@ def simulate():
     ASSETS["new-model"] = EXTRA
     ASSETS.update(LLAMA["files"])
     ASSETS.update({str(i): a for i, a in enumerate(LLAMA["runtime"])})
+    for name, ability in ABILITIES.items():
+        ASSETS.update({f"{name}/{part}": asset for part, asset in
+                       dict(ability["parts"], x86_64=ability["x86_64"], aarch64=ability["aarch64"]).items()})
     for repo, files in REPOS.items():
         for item in (f for f in files if "lfs" in f):
             ASSETS[repo + item["rfilename"]] = [f"{HUB}/{repo}/resolve/{COMMIT}/{item['rfilename']}", item["size"], item["lfs"]["sha256"]]
@@ -144,6 +148,16 @@ def simulate():
         with Path(args[0]).open("rb") as file:
             damaged = file.read(1) != bytes(1)
         print("wrong" if mode == "checksum" or damaged else next(v[2] for v in ASSETS.values() if v[1] == size))
+    elif program == "tar" and "-xf" in args:
+        if mode == "unpack":
+            sys.exit(1)
+        folder = Path(args[-1])
+        tests = Path(__file__).resolve().parent
+        (folder / "lib").mkdir()
+        for name in ("llama-server", "whisper-server"):
+            (folder / name).symlink_to(tests / "test_abilities.py")
+        subprocess.run(["cc", "-shared", "-fPIC", "-o", folder / "lib/libsherpa-onnx-c-api.so", tests / "voice.c"],
+                       check=True, env=dict(os.environ, PATH=os.defpath))
     elif program == "tar":
         if "--strip-components=1" in args:
             (Path(args[-1]) / "llama-server").touch()

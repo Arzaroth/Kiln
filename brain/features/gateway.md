@@ -21,6 +21,10 @@ Ollama and Strata load a model on request. **Switch engines when needed** also l
 
 Automatic choice skips endpoints of kind `openai`, because such a port can proxy a remote service. They still answer when an app names them. A service started at login lacks shell variables, so an endpoint with `key_env` needs its variable in the systemd user environment.
 
+## Abilities
+
+[Local abilities](abilities.md) add embeddings, transcription and speech to the same address and key.
+
 ## Stored data
 
 `~/.config/kiln/gateway` holds the key, settings, counts and speeds per model, and the last model with its reason. Messages are neither stored nor logged. Conversation fingerprints stay in memory. `kiln gateway forget` clears what Kiln learned.

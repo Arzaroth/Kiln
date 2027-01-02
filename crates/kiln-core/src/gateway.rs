@@ -32,7 +32,9 @@ use tokio::{
 };
 use tokio_util::io::ReaderStream;
 
+mod abilities;
 pub(crate) mod learn;
+mod voice;
 
 pub const AUTO: &str = "kiln/auto";
 const UNIT: &str = "kiln-gateway.service";
@@ -167,6 +169,7 @@ struct Gateway {
     settings: Settings,
     memory: Mutex<Memory>,
     slot: Arc<RwLock<()>>,
+    abilities: abilities::Abilities,
 }
 
 type Shared = Arc<Gateway>;
@@ -217,6 +220,7 @@ impl Gateway {
                 ..Default::default()
             }),
             slot: Default::default(),
+            abilities: Default::default(),
         })
     }
 
@@ -524,15 +528,20 @@ async fn serve() -> Result<()> {
     let app = Router::new()
         .route("/v1/models", get(models))
         .route("/v1/chat/completions", post(complete))
+        .route("/v1/embeddings", post(abilities::embeddings))
+        .route("/v1/audio/transcriptions", post(abilities::transcriptions))
+        .route("/v1/audio/speech", post(abilities::speech))
         .route("/kiln/feedback", post(feedback))
         .layer(DefaultBodyLimit::max(LIMIT as usize))
-        .with_state(gateway);
+        .with_state(gateway.clone());
     let mut stop = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            stop.recv().await;
-        })
-        .await?;
+    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+        stop.recv().await;
+    });
+    tokio::select! {
+        result = server => result?,
+        () = gateway.abilities.rest() => (),
+    }
     Ok(())
 }
 
@@ -614,6 +623,7 @@ async fn teach(feedback: Feedback) -> Result<()> {
 pub async fn run(operation: &str, data: &str) -> Result<()> {
     match operation {
         "serve" => serve().await?,
+        "voice" => voice::say(&serde_json::from_reader(std::io::stdin())?)?,
         "status" => println!("{}", status()?),
         "key" => println!(
             "{}",

@@ -12,6 +12,13 @@
     "crates/kiln-core/src/acquire.rs",
     "crates/kiln-core/src/studio/library.rs"
   ],
+  "brain/features/abilities.md": [
+    "crates/kiln-core/src/gateway/abilities.rs",
+    "crates/kiln-core/src/gateway/voice.rs",
+    "crates/kiln-core/src/resident.rs",
+    "crates/kiln-core/src/studio/abilities.json",
+    "crates/kiln-core/src/studio/abilities.rs"
+  ],
   "brain/features/gateway.md": [
     "crates/kiln-core/src/gateway.rs",
     "crates/kiln-core/src/gateway/learn.rs"

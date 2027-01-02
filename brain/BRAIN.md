@@ -16,6 +16,7 @@
 | How do I add a service from the bar? | [Service catalog](architecture/deployment.md#service-catalog) |
 | How do I adopt or deploy a stack? | [Deployment](architecture/deployment.md) |
 | How do all my apps share one local API? | [Local gateway](features/gateway.md) |
+| How do apps search by meaning, transcribe or speak? | [Local abilities](features/abilities.md) |
 | How do I open OpenCode, manage weights or pause the GPU? | [Runtimes](features/runtimes.md) |
 | Which component starts commands? | [Runtime](architecture/overview.md) |
 | Why is a model missing or Start unavailable? | [Models](features/models.md) |
