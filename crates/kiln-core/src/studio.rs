@@ -17,6 +17,7 @@ use std::{
 };
 use tokio::process::Command;
 
+mod abilities;
 mod bench;
 mod front;
 pub(crate) mod library;
@@ -24,6 +25,7 @@ mod llama;
 mod packs;
 mod switch;
 mod tune;
+pub(crate) use abilities::installed;
 pub(crate) use switch::{activate, switchable};
 
 type Asset = (String, u64, String);
@@ -228,7 +230,7 @@ async fn status() -> Result<Value> {
     }
     let history = read("history")?;
     Ok(
-        json!({"gateway":gateway::status()?,"gpu":card,"packs":packs,"gguf":gguf,"problem":problem,"installed":installed,"active":active["request"],"memory":usage,
+        json!({"gateway":gateway::status()?,"abilities":abilities::list(),"gpu":card,"packs":packs,"gguf":gguf,"problem":problem,"installed":installed,"active":active["request"],"memory":usage,
         "profiles":read("profiles")?,"history":history,"frontends":links}),
     )
 }
@@ -634,6 +636,9 @@ impl Request {
                 json!({"enabled":state["enabled"],"port":state["port"],"switch":state["switch"]}),
             );
         }
+        if matches!(self.action.as_str(), "enable" | "disable") {
+            return abilities::plan(self).await;
+        }
         if !matches!(
             self.action.as_str(),
             "install" | "start" | "switch" | "optimize"
@@ -798,6 +803,8 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
             .await?
         }
         "ungateway" => gateway::disable().await?,
+        "enable" => abilities::enable(&r).await?,
+        "disable" => abilities::disable(&r)?,
         "start" | "switch" | "optimize" => {
             if r.action == "switch" {
                 r.action = "start".into();

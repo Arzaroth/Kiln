@@ -1,0 +1,59 @@
+{
+  "search": {
+    "x86_64": [
+      "https://github.com/ggml-org/llama.cpp/releases/download/b13880/llama-b13880-bin-ubuntu-x64.tar.gz",
+      24931771,
+      "968a0f3ce8e134d4495c13cbe3eedbbbd3f41e5955024181b2bdbf8d9d5cb2f6"
+    ],
+    "aarch64": [
+      "https://github.com/ggml-org/llama.cpp/releases/download/b13880/llama-b13880-bin-ubuntu-arm64.tar.gz",
+      20363198,
+      "da51e4c1381085255733e5b2fb7b1d240ea63ec28e99ea19f57154dedd96fcb8"
+    ],
+    "parts": {
+      "model.gguf": [
+        "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/370f27d7550e0def9b39c1f16d3fbaa13aa67728/Qwen3-Embedding-0.6B-Q8_0.gguf",
+        639150592,
+        "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439"
+      ]
+    }
+  },
+  "listen": {
+    "x86_64": [
+      "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-x64.tar.gz",
+      10413708,
+      "a6199027fe5b4239c84171d2bca4c0ff44ec86a515494d5a39b237b212d429bd"
+    ],
+    "aarch64": [
+      "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-arm64.tar.gz",
+      4623550,
+      "da2e86ac058e1db0281167355428665b82c0d92e4506d186a3894bec55ceefef"
+    ],
+    "parts": {
+      "model.bin": [
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin",
+        190085487,
+        "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
+      ]
+    }
+  },
+  "speak": {
+    "x86_64": [
+      "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-linux-x64-shared.tar.bz2",
+      45551496,
+      "941e4d2617bd6cc7a57c0b5db13d1066cecaf1972c500e885bbfd754d441f4d0"
+    ],
+    "aarch64": [
+      "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-linux-aarch64-shared-cpu.tar.bz2",
+      43867763,
+      "e17a7c8a8871863f7d6ea5521d33b1ac9700dbf5ee131772834fbe17a1eced4e"
+    ],
+    "parts": {
+      "voice": [
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+        128774318,
+        "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427"
+      ]
+    }
+  }
+}
