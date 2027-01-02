@@ -57,7 +57,9 @@ fn cli() -> Command {
         .subcommand(
             Command::new("studio")
                 .about("Choose a local engine, tune a profile or connect a frontend")
-                .arg(arg!(<operation>).value_parser(["status", "preview", "apply", "relay"]))
+                .arg(
+                    arg!(<operation>).value_parser(["status", "tune", "preview", "apply", "relay"]),
+                )
                 .arg(arg!(--data <JSON>).default_value("{}")),
         )
         .subcommand(Command::new("init").about("Prepare private Compose files"))

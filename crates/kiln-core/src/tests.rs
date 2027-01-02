@@ -1,4 +1,9 @@
-use crate::{catalog::Catalog, fit, reconfigure};
+use crate::{
+    catalog::Catalog,
+    fit,
+    memory::{self, Host},
+    reconfigure,
+};
 use axum::{
     Router,
     http::{HeaderMap, Uri},
@@ -201,4 +206,84 @@ fn gguf_does_not_measure_per_layer_heads_with_a_sliding_window() {
 fn dimensions_survive_oversized_metadata() {
     let item = fit::dimensions(|_| 1 << 32);
     assert!(item["kv"].as_f64().unwrap() > 1e19);
+}
+
+#[test]
+fn memory_reports_limits_stalls_and_ownership() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host {
+        proc: dir.path().join("proc"),
+        cgroup: dir.path().join("cgroup"),
+    };
+    let scope = host.cgroup.join("user.slice/engine-abc.scope");
+    for folder in [
+        host.proc.join("7"),
+        host.proc.join("8"),
+        host.proc.join("pressure"),
+        scope.clone(),
+    ] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let write = |path: std::path::PathBuf, text: &str| std::fs::write(path, text).unwrap();
+    let pressure =
+        |n: &str| format!("some avg10=99.00 avg60=0\nfull avg10={n} avg60=0.00 total=1\n");
+    assert!(host.system().is_err());
+    write(
+        host.proc.join("meminfo"),
+        "MemTotal: 65536000 kB\nMemAvailable: 32768000 kB\nSwapTotal: 2048 kB\nSwapFree: 1024 kB\n",
+    );
+    let calm = host.system().unwrap();
+    assert_eq!(
+        calm,
+        json!({"total":64000,"available":32000,"swap":2,"swapped":1,"stall":null})
+    );
+    write(host.proc.join("pressure/memory"), &pressure("42.50"));
+    let busy = host.system().unwrap();
+    assert_eq!(busy["stall"], 42.5);
+    assert_eq!(
+        memory::warnings(&busy, &[]),
+        vec![json!({"code":"pressure"})]
+    );
+
+    write(
+        host.proc.join("7/cgroup"),
+        "0::/user.slice/engine-abc.scope\n",
+    );
+    write(host.proc.join("8/cgroup"), "0::/../engine-abc.scope\n");
+    write(scope.join("memory.current"), "26843545600\n");
+    write(scope.join("memory.max"), "max\n");
+    write(scope.join("memory.pressure"), &pressure("0.00"));
+    for (marker, pid) in [
+        ("other", "7"),
+        ("abc", "8"),
+        ("abc", "0"),
+        ("abc", "9"),
+        ("abc", ""),
+    ] {
+        assert_eq!(host.group("strata", marker, pid), None);
+    }
+    let row = host.group("strata", "abc", "7\n").unwrap();
+    assert_eq!(
+        row,
+        json!({"name":"strata","used":25600,"swapped":0,"limit":null,"stall":0.0})
+    );
+    assert!(memory::warnings(&calm, &[row]).is_empty());
+
+    let code = || {
+        let row = host.group("strata", "abc", "7").unwrap();
+        memory::warnings(&busy, &[row])[0]["code"].clone()
+    };
+    write(scope.join("memory.swap.current"), "2147483648\n");
+    assert_eq!(code(), "swapped");
+    write(scope.join("memory.pressure"), &pressure("12.00"));
+    assert_eq!(code(), "thrashing");
+    write(host.cgroup.join("user.slice/memory.max"), "26843545600\n");
+    assert_eq!(code(), "capped");
+}
+
+#[test]
+fn placement_prefers_video_memory_then_half_of_system_memory() {
+    for (gib, expected) in [(7, "gpu"), (32, "split"), (58, "tight"), (74, "disk")] {
+        assert_eq!(memory::placement(gib << 30, 16384, 63389), expected);
+    }
 }

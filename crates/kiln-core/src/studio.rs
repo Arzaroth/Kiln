@@ -1,5 +1,5 @@
 use crate::{
-    config, private_dir,
+    config, memory, private_dir,
     runtime::{self, Endpoint},
     stack::{self, output},
     wire,
@@ -21,6 +21,7 @@ mod bench;
 mod front;
 mod llama;
 mod packs;
+mod tune;
 
 type Asset = (String, u64, String);
 static ASSETS: LazyLock<BTreeMap<String, Asset>> =
@@ -96,16 +97,21 @@ fn endpoint(engine: &str, port: u16, instance: Instance) -> Endpoint {
         container: None,
     }
 }
+
+fn request(state: &Value) -> Result<Request> {
+    let mut request = state["request"].clone();
+    if let Some(fields) = request.as_object_mut() {
+        fields.remove("cuda");
+    }
+    Ok(serde_json::from_value(request)?)
+}
+
 pub(crate) fn managed() -> Result<Option<Endpoint>> {
     let state = read("active")?;
     if state.is_null() {
         return Ok(None);
     }
-    let mut request = state["request"].clone();
-    if let Some(fields) = request.as_object_mut() {
-        fields.remove("cuda");
-    }
-    let r: Request = serde_json::from_value(request)?;
+    let r = request(&state)?;
     let id = unit_id(&state)?.to_owned();
     let fingerprint = match state.get("key_fingerprint") {
         Some(value) => value
@@ -167,7 +173,17 @@ async fn gpu() -> Value {
 
 async fn status() -> Result<Value> {
     let card = gpu().await;
-    let (packs, mut problem) = match packs::list() {
+    let active = read("active")?;
+    let unit = if active.is_null() {
+        None
+    } else {
+        let engine = active["request"]["engine"].as_str().unwrap_or_default();
+        Some((endpoint_name(engine), unit(&active)?))
+    };
+    let usage = memory::snapshot(unit, &stack::services().await.unwrap_or_default())
+        .await
+        .unwrap_or_default();
+    let (mut packs, mut problem) = match packs::list() {
         Ok(rows) => (rows, None),
         Err(error) => (vec![], Some(error.to_string())),
     };
@@ -178,7 +194,7 @@ async fn status() -> Result<Value> {
             installed.push(name.as_str())
         }
     }
-    let gguf = if card["id"].is_string() && cfg!(target_arch = "x86_64") {
+    let mut gguf = if card["id"].is_string() && cfg!(target_arch = "x86_64") {
         if llama::bin()?.join("llama-server").is_file() {
             installed.push(llama::ENGINE);
         }
@@ -189,6 +205,15 @@ async fn status() -> Result<Value> {
     } else {
         vec![]
     };
+    if let (Some(vram), Some(ram)) = (card["total"].as_u64(), usage["system"]["total"].as_u64()) {
+        for row in packs.iter_mut().chain(&mut gguf) {
+            row["fit"] = json!(memory::placement(
+                row["size"].as_u64().unwrap_or_default(),
+                vram,
+                ram
+            ));
+        }
+    }
     let mut links = read("frontends")?;
     if let Some(items) = links.as_object_mut() {
         for item in items.values_mut() {
@@ -197,7 +222,7 @@ async fn status() -> Result<Value> {
     }
     let history = read("history")?;
     Ok(
-        json!({"gpu":card,"packs":packs,"gguf":gguf,"problem":problem,"installed":installed,"active":read("active")?["request"],
+        json!({"gpu":card,"packs":packs,"gguf":gguf,"problem":problem,"installed":installed,"active":active["request"],"memory":usage,
         "profiles":read("profiles")?,"history":history,"frontends":links}),
     )
 }
@@ -502,7 +527,7 @@ impl Request {
                 && self.port >= 1024
                 && matches!(
                     self.profile.as_str(),
-                    "speed" | "balanced" | "quality" | "long" | "custom"
+                    "auto" | "speed" | "balanced" | "quality" | "long" | "custom"
                 ),
             "Invalid tuning profile"
         );
@@ -595,6 +620,12 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
         return front::relay(data).await;
     }
     let mut r: Request = serde_json::from_str(data)?;
+    if operation == "tune" {
+        let system = memory::Host::default().system()?;
+        let card = gpu().await;
+        println!("{}", tune::tune(&r, &card, &system, &read("history")?)?);
+        return Ok(());
+    }
     let token = std::mem::take(&mut r.token);
     let _lock = if operation == "apply" {
         Some(stack::install_lock()?)
