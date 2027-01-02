@@ -149,6 +149,10 @@ pub(super) fn fitting(name: &str, limit: u64, vram: u64) -> Result<(u64, Option<
         .and_then(|mut file| fit::gguf(&mut file))
         .unwrap_or_default();
     let supported = header["limit"].as_u64().filter(|n| *n > 0);
+    ensure!(
+        supported.is_none_or(|n| n >= 8192),
+        "This model supports less than the 8192 tokens Kiln needs"
+    );
     let rate = header["kv"].as_f64().unwrap_or_default();
     let free = vram as f64 / 1024.;
     let mut context = limit.min(supported.unwrap_or(limit)).clamp(8192, 262144);

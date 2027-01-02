@@ -362,6 +362,22 @@ fn unit(active: &Value) -> Result<String> {
         unit_id(active)?
     ))
 }
+async fn unit_running(name: &str) -> Result<bool> {
+    let state = output(
+        Command::new("systemctl").args([
+            "--user",
+            "show",
+            "--property=ActiveState",
+            "--value",
+            name,
+        ]),
+        &[],
+        10,
+    )
+    .await?;
+    Ok(matches!(state.trim(), "active" | "activating"))
+}
+
 async fn stop_unit(name: &str) -> Result<()> {
     let state = output(
         Command::new("systemctl").args(["--user", "show", "--property=LoadState", "--value", name]),
@@ -397,6 +413,9 @@ pub(crate) async fn pause_for_game() -> Result<()> {
         return Ok(());
     }
     check_stop(&active)?;
+    if !unit_running(&unit(&active)?).await? {
+        return stop().await;
+    }
     let identity = tune::identity(&request(&active)?).unwrap_or_default();
     save(
         "resume",

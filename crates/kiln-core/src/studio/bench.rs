@@ -118,20 +118,8 @@ pub(super) async fn run(r: &Request, plan: &Value) -> Result<()> {
 async fn ready(server: &Endpoint, model: &str) -> Result<()> {
     let name = unit(&read("active")?)?;
     loop {
-        let state = output(
-            Command::new("systemctl").args([
-                "--user",
-                "show",
-                "--property=ActiveState",
-                "--value",
-                &name,
-            ]),
-            &[],
-            10,
-        )
-        .await?;
         ensure!(
-            matches!(state.trim(), "active" | "activating"),
+            unit_running(&name).await?,
             "Engine exited before loading the model. Check CUDA and memory settings."
         );
         if let Ok(rows) = runtime::discover(endpoint_name(&server.kind), server).await
