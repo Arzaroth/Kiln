@@ -431,6 +431,11 @@ class Studio(unittest.TestCase):
         row = next(p for p in self.status()["packs"] if p["name"] == "Tiny-NVFP4")
         self.assertTrue(row["installed"] and row["downloadable"])
         self.assertEqual(self.catalog("preview", variant=PACK + ".basalt", **kind)["model"], "22222222-" + PACK)
+        prefixed = self.store / f"22222222-{PACK}.basalt"
+        prefixed.write_bytes(b"mine")
+        self.assertIn("did not download", self.catalog("preview", variant=PACK + ".basalt", error=True, **kind))
+        self.assertEqual(prefixed.read_bytes(), b"mine")
+        prefixed.unlink()
         plan = self.preview("delete", engine=ENGINE, model="Tiny-NVFP4")
         self.assertEqual(plan["size"], 5001)
         self.apply("delete", engine=ENGINE, model="Tiny-NVFP4")
@@ -462,6 +467,11 @@ class Studio(unittest.TestCase):
         self.apply("delete", engine="llama.cpp", model="cccccccc-tiny")
         (folder / "other.gguf").write_bytes(b"mine")
         other = dict(tiny, name="three/Other-GGUF", variant="other.gguf")
+        prefixed = folder / "aaaaaaaa-other.gguf"
+        prefixed.write_bytes(b"also mine")
+        self.assertIn("did not download", self.catalog("preview", error=True, **other))
+        self.assertEqual(prefixed.read_bytes(), b"also mine")
+        prefixed.unlink()
         plan = self.acquire(**other)
         self.assertEqual((plan["model"], plan["parts"]), ("aaaaaaaa-other", ["adapter", "projector"]))
         self.assertEqual((folder / "other.gguf").read_bytes(), b"mine")
