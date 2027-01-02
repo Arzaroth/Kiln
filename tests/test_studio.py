@@ -64,7 +64,10 @@ class Server(BaseHTTPRequestHandler):
     def do_GET(self):
         assert self.path == "/v1/models"
         self.begin()
-        self.wfile.write(json.dumps(dict(data=[dict(id=PACK, context_length=8192, status="loaded")])).encode())
+        loading = Path.home() / "loading"
+        state = "loading" if loading.exists() else "loaded"
+        loading.unlink(missing_ok=True)
+        self.wfile.write(json.dumps(dict(data=[dict(id=PACK, context_length=8192, status=state)])).encode())
 
     def do_POST(self):
         (Path.home() / "received").touch()
@@ -338,6 +341,14 @@ class Studio(unittest.TestCase):
         self.assertFalse((self.root / "paused.json").exists())
         self.assertFalse((self.store / "resume").exists())
         self.assertEqual(self.status()["profiles"][f"GPU-1/{ENGINE}/{PACK}"]["profile"], "balanced")
+
+    def test_loading_reports_progress(self):
+        self.apply("install", **self.settings)
+        (self.home / "loading").touch()
+        output = self.apply("start", **self.settings)
+        self.assertIn(json.dumps(dict(stage="load", completed=0, total=ASSETS[PACK][1]), separators=(",", ":"), sort_keys=True),
+                      [json.dumps(json.loads(line), separators=(",", ":"), sort_keys=True) for line in output.splitlines()])
+        self.apply("stop")
 
     def test_gaming_leaves_an_exited_engine_stopped(self):
         self.apply("install", **self.settings)

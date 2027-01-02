@@ -434,3 +434,32 @@ test("GGUF setup and the running model share a pin without offering Basalt for a
     assert.equal(choices[0].source, "kiln-llama")
     assert.ok(choices[0].pinned)
 })
+
+test("Auto names the first difference that decided the engine", () => {
+    const choice = (source, extra = {}) => ({source, id:source, family:"next", key:source, rate:0, available:true, state:"setup",
+        pinned:false, installed:true, fit:"gpu", size:1, ...extra})
+    const why = (...rows) => {
+        const [winner] = models.automaticModels(rows)
+        return [winner.source, models.explainChoice(rows, winner)].join(" ")
+    }
+    const plain = choice("a")
+    assert.equal(why(plain), "a only")
+    assert.equal(why(plain, {...choice("other"), family:"else"}), "a only")
+    assert.equal(why(plain, choice("b", {pinned:true})), "b pinned")
+    assert.equal(why(choice("a", {available:false}), choice("b")), "b ready")
+    assert.equal(why(plain, choice("b", {rate:9})), "b measured")
+    assert.equal(why(choice("a", {rate:5}), choice("b", {rate:9}), choice("c")), "b faster")
+    assert.equal(why(plain, choice("b", {state:"loaded"})), "b loaded")
+    assert.equal(why(choice("a", {installed:false}), choice("b")), "b installed")
+    assert.equal(why(choice("a", {fit:"disk"}), choice("b")), "b fit")
+    assert.equal(why(plain, choice("b")), "a first")
+})
+
+test("favorites and recent models lead without changing the automatic pick", () => {
+    const rows = ["a", "b", "c", "d"].map(family => ({family}))
+    const order = (favorites, recent) => models.arrange(rows, favorites, recent).map(c => c.family).join("")
+    assert.equal(order([], []), "abcd")
+    assert.equal(order(["d"], ["c", "d"]), "dcab")
+    assert.equal(models.shelf("broken").length, 0)
+    assert.equal(models.shelf(["a", 3]).join(), "a")
+})
