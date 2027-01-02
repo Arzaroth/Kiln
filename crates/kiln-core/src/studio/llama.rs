@@ -20,14 +20,14 @@ static CATALOG: LazyLock<Catalog> =
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Model {
-    base: String,
-    adapter: Option<String>,
-    projector: Option<String>,
-    mtp: Option<u8>,
+pub(super) struct Model {
+    pub(super) base: String,
+    pub(super) adapter: Option<String>,
+    pub(super) projector: Option<String>,
+    pub(super) mtp: Option<u8>,
 }
 
-fn component_files(name: &str) -> Result<impl Iterator<Item = String> + '_> {
+pub(super) fn component_files(name: &str) -> Result<impl Iterator<Item = String> + '_> {
     static SPLIT: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^(.+)-([0-9]+)-of-([0-9]+)\.gguf$").unwrap());
     let (prefix, count) = if let Some(parts) = SPLIT.captures(name) {
@@ -55,15 +55,23 @@ impl Model {
         .filter_map(|(flag, file)| Some((flag, file?)))
     }
 
+    pub(super) fn files(&self) -> Vec<String> {
+        self.parts()
+            .filter_map(|(_, file)| component_files(file).ok())
+            .flatten()
+            .collect()
+    }
+
     fn inventory(&self) -> Result<Value> {
         let mut files = BTreeMap::new();
         let mut size = 0u64;
         let mut installed = true;
         let dir = directory()?;
+        let assets = assets()?;
         for (_, component) in self.parts() {
             for name in component_files(component)? {
                 let id = file_identity(&dir.join(&name))?;
-                if let Some(asset) = CATALOG.files.get(&name) {
+                if let Some(asset) = assets.get(&name) {
                     size += asset.1;
                     installed &= id.is_some_and(|i| i[2] == asset.1);
                 } else {
@@ -76,12 +84,29 @@ impl Model {
     }
 }
 
-fn directory() -> Result<PathBuf> {
+pub(super) fn directory() -> Result<PathBuf> {
     Ok(root()?.join("gguf"))
 }
 
 pub(super) fn bin() -> Result<PathBuf> {
     Ok(root()?.join(format!("llama-{}", &CATALOG.runtime[1].2[..12])))
+}
+
+pub(super) fn assets() -> Result<BTreeMap<String, Asset>> {
+    let mut files = library::load()?.files;
+    files.extend(CATALOG.files.clone());
+    Ok(files)
+}
+
+pub(super) fn exclusive(name: &str) -> Result<Vec<String>> {
+    let mut models = models()?;
+    let model = models.remove(name).context("Unknown GGUF")?;
+    let kept: BTreeSet<_> = models.values().flat_map(Model::files).collect();
+    Ok(model
+        .files()
+        .into_iter()
+        .filter(|file| !kept.contains(file))
+        .collect())
 }
 
 fn models() -> Result<BTreeMap<String, Model>> {
@@ -98,10 +123,10 @@ fn models() -> Result<BTreeMap<String, Model>> {
         );
         models.insert(name, model);
     }
-    let used: BTreeSet<_> = models
-        .values()
-        .flat_map(|m| m.parts().map(|(_, f)| f.clone()))
-        .collect();
+    for (name, model) in library::load()?.models {
+        models.entry(name).or_insert(model);
+    }
+    let used: BTreeSet<_> = models.values().flat_map(Model::files).collect();
     if let Ok(entries) = fs::read_dir(directory()?) {
         for entry in entries.flatten() {
             let file = entry.file_name().to_string_lossy().into_owned();
@@ -125,9 +150,10 @@ fn models() -> Result<BTreeMap<String, Model>> {
 
 pub(super) fn list() -> Result<Vec<Value>> {
     let mut rows = vec![];
+    let assets = assets()?;
     for (name, model) in models()? {
         if let Ok(mut info) = model.inventory() {
-            info["downloadable"] = json!(model.parts().any(|(_, f)| CATALOG.files.contains_key(f)));
+            info["downloadable"] = json!(model.parts().any(|(_, f)| assets.contains_key(f)));
             info["name"] = json!(name);
             info.as_object_mut().unwrap().remove("files");
             rows.push(info);
@@ -178,15 +204,16 @@ pub(super) async fn plan(r: &Request, card: &Value) -> Result<Value> {
         CATALOG.runtime.iter().map(|a| a.1).sum::<u64>()
     };
     if r.action == "install" {
-        for (_, name) in model.parts() {
-            if let Some(asset) = CATALOG.files.get(name) {
-                let file = directory()?.join(name);
+        let assets = assets()?;
+        for name in model.files() {
+            if let Some(asset) = assets.get(&name) {
+                let file = directory()?.join(&name);
                 if file.try_exists()? || file.is_symlink() {
                     ensure!(
                         file.is_file() && checksum(&file).await? == asset.2,
                         "Move the damaged GGUF component aside before installing"
                     );
-                } else {
+                } else if library::local_copy(asset)?.is_none() {
                     download += asset.1;
                 }
             }
@@ -237,8 +264,9 @@ pub(super) async fn install(plan: &Value) -> Result<()> {
     }
     fs::create_dir_all(directory()?)?;
     let model: Model = serde_json::from_value(plan["model"].clone())?;
-    for (_, name) in model.parts() {
-        if let Some(asset) = CATALOG.files.get(name) {
+    let assets = assets()?;
+    for name in model.files() {
+        if let Some(asset) = assets.get(&name) {
             fetch(&directory()?.join(name), asset, false, false).await?;
         }
     }

@@ -39,6 +39,9 @@ pub(super) fn downloads() -> Result<BTreeMap<String, Asset>> {
         );
         packs.insert(name, (url, entry.size, entry.sha256.to_ascii_lowercase()));
     }
+    for (name, asset) in super::library::load()?.packs {
+        packs.entry(name).or_insert(asset);
+    }
     Ok(packs)
 }
 

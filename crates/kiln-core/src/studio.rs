@@ -19,6 +19,7 @@ use tokio::process::Command;
 
 mod bench;
 mod front;
+pub(crate) mod library;
 mod llama;
 mod packs;
 mod switch;
@@ -258,8 +259,9 @@ async fn checksum(path: &Path) -> Result<String> {
 async fn download(work: &Path, url: &str, size: u64, hash: &str) -> Result<PathBuf> {
     let file = work.join("download");
     wire::progress("download", 0, size);
-    output(
-        Command::new("curl")
+    let mut command = Command::new("curl");
+    let transfer = output(
+        command
             .args([
                 "-q",
                 "--fail",
@@ -275,8 +277,19 @@ async fn download(work: &Path, url: &str, size: u64, hash: &str) -> Result<PathB
             .arg(url),
         &[],
         43200,
-    )
-    .await?;
+    );
+    tokio::pin!(transfer);
+    loop {
+        tokio::select! {
+            result = &mut transfer => {
+                result?;
+                break;
+            }
+            _ = tokio::time::sleep(std::time::Duration::from_secs(1)) => {
+                wire::progress("download", file.metadata().map_or(0, |m| m.len()), size)
+            }
+        }
+    }
     ensure!(file.metadata()?.len() == size, "Incomplete download");
     ensure!(checksum(&file).await? == hash, "Download checksum mismatch");
     wire::progress("download", size, size);
@@ -289,7 +302,27 @@ async fn fetch(dest: &Path, asset: &Asset, engine: bool, replace: bool) -> Resul
         return Ok(());
     }
     let work = tempfile::tempdir_in(root()?)?;
-    let file = download(work.path(), url, *size, hash).await?;
+    let file = match library::local_copy(asset)? {
+        Some(source) if !engine && source != dest => {
+            let copy = work.path().join("copy");
+            output(
+                Command::new("cp")
+                    .arg("--reflink=auto")
+                    .arg("--")
+                    .arg(source)
+                    .arg(&copy),
+                &[],
+                3600,
+            )
+            .await?;
+            if checksum(&copy).await? == *hash {
+                copy
+            } else {
+                download(work.path(), url, *size, hash).await?
+            }
+        }
+        _ => download(work.path(), url, *size, hash).await?,
+    };
     if engine {
         let unpack = work.path().join("unpack");
         fs::create_dir(&unpack)?;
@@ -521,7 +554,7 @@ async fn start(r: &Request, plan: &Value) -> Result<Endpoint> {
     Ok(endpoint(&r.engine, r.port, Instance { id, fingerprint }))
 }
 
-async fn check_space(download: u64) -> Result<()> {
+async fn free_space() -> Result<u64> {
     let home = config()?.parent().unwrap().parent().unwrap().to_owned();
     let free = output(
         Command::new("df")
@@ -531,14 +564,17 @@ async fn check_space(download: u64) -> Result<()> {
         10,
     )
     .await?;
-    let kib: u64 = free
+    Ok(free
         .lines()
         .last()
         .and_then(|line| line.split_whitespace().nth(3))
         .context("Check free disk space")?
-        .parse()?;
+        .parse()?)
+}
+
+async fn check_space(download: u64) -> Result<()> {
     ensure!(
-        kib >= download.div_ceil(1024) + 2 * 1024 * 1024,
+        free_space().await? >= download.div_ceil(1024) + 2 * 1024 * 1024,
         "Not enough disk space. Allow at least 2 GiB beyond the download."
     );
     Ok(())
@@ -585,6 +621,9 @@ impl Request {
         if self.action == "benchmark" {
             let (endpoint, _) = runtime::target(&self.model, "opencode").await?;
             return Ok(json!({"endpoint":endpoint,"active":active,"gpu":gpu().await["id"]}));
+        }
+        if self.action == "delete" {
+            return library::removal(self, &active);
         }
         if !matches!(
             self.action.as_str(),
@@ -709,7 +748,7 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
         println!(
             "{}",
             json!({"token":expected,"download":plan["download"],"build":plan["build"],"router":plan["router"],"replace":plan["replace"],
-                "loaded":plan["loaded"],"links":plan["previous"]["links"]})
+                "loaded":plan["loaded"],"size":plan["size"],"links":plan["previous"]["links"]})
         );
         return Ok(());
     }
@@ -722,6 +761,7 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
         "install" if r.engine == llama::ENGINE => llama::install(&plan).await?,
         "install" => install(&r, &plan).await?,
         "stop" => stop().await?,
+        "delete" => library::remove(&r, &plan)?,
         "start" | "switch" | "optimize" => {
             r.action = if r.action == "switch" {
                 "start".into()
