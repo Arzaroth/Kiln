@@ -1197,6 +1197,29 @@ Item {
             done({stage:"done"})
             done({active:{engine:"llama.cpp",model:"New-GGUF"}})
             check(view.source === "kiln-llama" && view.modelId === "kiln-llama/New-GGUF", "GGUF target retained")
+            const plain = view.snapshot, target = view.modelId, app = view.client
+            view.snapshot = Object.assign({}, plain, {abilities:[{name:"route",installed:false,size:7516192768}]})
+            view.client = "odysseus"
+            check(!view.actions.includes("route"), "no tool router for other models")
+            view.modelId = "kiln-llama/Ajax-9B"
+            check(view.routeTitle("route") === "studio.ability.route" && view.detail("route") === "7.00 GiB", "offer the tool router")
+            select("route")
+            check(proc.request.action === "enable" && proc.request.engine === "route", "review the tool router")
+            done({token:"test",download:7516192768})
+            check(view.summary().includes("studio.about.route"), "explain the tool router")
+            check(!!find(view, o => o.text === "studio.review.route"), "say what the router downloads")
+            view.back()
+            view.snapshot = Object.assign({}, plain, {abilities:[{name:"route",installed:true,size:7516192768}]})
+            check(view.detail("route") === "studio.on", "tool router state")
+            select("route")
+            check(proc.request.action === "disable", "review removing the tool router")
+            done({token:"test",size:7516192768})
+            view.back()
+            view.client = "webui"
+            check(!view.actions.includes("route"), "tool router needs Odysseus")
+            view.client = app
+            view.modelId = target
+            view.snapshot = plain
             view.snapshot = {}
             view.selectEngine("local","local/demo")
             for (const choice of ["console","custom","librechat","lobehub","webui","odysseus","anythingllm"]) {

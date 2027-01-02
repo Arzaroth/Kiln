@@ -383,5 +383,8 @@
   "studio.review.index": "Kiln lit les fichiers texte, Markdown, HTML et PDF de ce dossier et garde une copie privée de leurs passages sur cet ordinateur. Vos fichiers ne sont pas modifiés.",
   "studio.review.unindex": "Kiln supprime sa copie de ces passages. Vos fichiers restent en place.",
   "studio.review.remember": "Chaque requête à kiln/knowledge contiendra cette ligne.",
-  "studio.review.forget": "kiln/knowledge ne recevra plus cette ligne."
+  "studio.review.forget": "kiln/knowledge ne recevra plus cette ligne.",
+  "studio.ability.route": "Routeur d'outils pour Ajax",
+  "studio.about.route": "Choisit les outils pour Ajax dans Odysseus. Il utilise 2,6 Go de mémoire graphique pendant vos échanges et s'arrête après dix minutes ou en mode jeu. Reconnectez Odysseus après ce changement.",
+  "studio.review.route": "Télécharge le routeur depuis GitHub et Hugging Face, vérifie ses versions figées et l'essaie une fois. Les paquets prennent l'essentiel de l'espace. Comptez quelques minutes."
 }

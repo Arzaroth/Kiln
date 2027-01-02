@@ -55,5 +55,94 @@
         "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427"
       ]
     }
+  },
+  "route": {
+    "x86_64": [
+      "https://github.com/firelex/jeff",
+      5740897491,
+      "3720e7c66d73b79a6e90189f3d5b0d6ecf03ddc0"
+    ],
+    "parts": {
+      "base/chat_template.jinja": [
+        "https://huggingface.co/mstrasser/jeff-base/resolve/3cf045d8a52dc3ac2c6d0c842071235984d5fdf5/chat_template.jinja",
+        7755,
+        "273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80"
+      ],
+      "base/config.json": [
+        "https://huggingface.co/mstrasser/jeff-base/resolve/3cf045d8a52dc3ac2c6d0c842071235984d5fdf5/config.json",
+        2692,
+        "e430598ca8aa6228b9856573dcc0425d0710acad4a19a937da52cde724b34f25"
+      ],
+      "base/decision_config.json": [
+        "https://huggingface.co/mstrasser/jeff-base/resolve/3cf045d8a52dc3ac2c6d0c842071235984d5fdf5/decision_config.json",
+        6620,
+        "109c95dae0ae97466caced45e6c6387770dc1ad80d61ba9ae061be8158bcb045"
+      ],
+      "base/model.safetensors": [
+        "https://huggingface.co/mstrasser/jeff-base/resolve/3cf045d8a52dc3ac2c6d0c842071235984d5fdf5/model.safetensors",
+        1706027688,
+        "d324dd6c9bb61b30af65564135b33f6892c30a9b2bd22667b2e09b9c8118cf77"
+      ],
+      "base/processor_config.json": [
+        "https://huggingface.co/mstrasser/jeff-base/resolve/3cf045d8a52dc3ac2c6d0c842071235984d5fdf5/processor_config.json",
+        1218,
+        "abb488b9a03a53407dc9c8e43c0a2caec9142e5fc7a1203807fdf54b2149cc8f"
+      ],
+      "base/readout.safetensors": [
+        "https://huggingface.co/mstrasser/jeff-base/resolve/3cf045d8a52dc3ac2c6d0c842071235984d5fdf5/readout.safetensors",
+        522320,
+        "b504d7a83a6b72837e6ad99e7da12eab28e5a54f9f637e8c4c8c8997c800c74a"
+      ],
+      "base/tokenizer.json": [
+        "https://huggingface.co/mstrasser/jeff-base/resolve/3cf045d8a52dc3ac2c6d0c842071235984d5fdf5/tokenizer.json",
+        19989492,
+        "6f32ce20dc35f57a7f9ad1eac03525bd7d30f9df8cea6507e958279cc3657706"
+      ],
+      "base/tokenizer_config.json": [
+        "https://huggingface.co/mstrasser/jeff-base/resolve/3cf045d8a52dc3ac2c6d0c842071235984d5fdf5/tokenizer_config.json",
+        1166,
+        "5f7aa0d810000c4a0940b35c8f16e56c3439260fccc13a321826ebc3ccf2501f"
+      ],
+      "adapters/ajax-router/adapter_config.json": [
+        "https://huggingface.co/pewdsiepie/Ajax-Router/resolve/d8881b065c7928a77bbdb8a51b6bcd6ab7440039/ajax-router/adapter_config.json",
+        1329,
+        "b5d6026566d74c17e454ac200e6fcdda0e0927ee2567552ab57bdec15d41f567"
+      ],
+      "adapters/ajax-router/adapter_model.safetensors": [
+        "https://huggingface.co/pewdsiepie/Ajax-Router/resolve/d8881b065c7928a77bbdb8a51b6bcd6ab7440039/ajax-router/adapter_model.safetensors",
+        40937456,
+        "693dbeadcf6b829ba03aebcd9739772ea5331c4ca8f1448597825062afc307eb"
+      ],
+      "adapters/ajax-router/decision_config.json": [
+        "https://huggingface.co/pewdsiepie/Ajax-Router/resolve/d8881b065c7928a77bbdb8a51b6bcd6ab7440039/ajax-router/decision_config.json",
+        24727,
+        "247400f1875765602f69b354a3a6f435bfa73ae3ac44a7e07ee04327cadfe4ba"
+      ],
+      "adapters/ajax-router/readout.safetensors": [
+        "https://huggingface.co/pewdsiepie/Ajax-Router/resolve/d8881b065c7928a77bbdb8a51b6bcd6ab7440039/ajax-router/readout.safetensors",
+        522320,
+        "d599904e8d5db6ae1029ee6520c369e1f36b67b2cdc9ba89d5490a68a617f566"
+      ],
+      "adapters/ajax-think-router/adapter_config.json": [
+        "https://huggingface.co/pewdsiepie/Ajax-Router/resolve/d8881b065c7928a77bbdb8a51b6bcd6ab7440039/ajax-think-router/adapter_config.json",
+        1329,
+        "298c864f8a7a8529d3dc3c91aeab1286ca3b58ad2f1f792f7b103338f98b3a47"
+      ],
+      "adapters/ajax-think-router/adapter_model.safetensors": [
+        "https://huggingface.co/pewdsiepie/Ajax-Router/resolve/d8881b065c7928a77bbdb8a51b6bcd6ab7440039/ajax-think-router/adapter_model.safetensors",
+        40937456,
+        "bf97c6089c38a16f1971a7c479196175953e1034ec288d36bd19f9938add4fe0"
+      ],
+      "adapters/ajax-think-router/decision_config.json": [
+        "https://huggingface.co/pewdsiepie/Ajax-Router/resolve/d8881b065c7928a77bbdb8a51b6bcd6ab7440039/ajax-think-router/decision_config.json",
+        24713,
+        "a0407a9ab9574b313bc0d920876ac976800e03c9f74df6181ac36c66033629bb"
+      ],
+      "adapters/ajax-think-router/readout.safetensors": [
+        "https://huggingface.co/pewdsiepie/Ajax-Router/resolve/d8881b065c7928a77bbdb8a51b6bcd6ab7440039/ajax-think-router/readout.safetensors",
+        522320,
+        "42678d7b657c4b0d4f207377d08fe030483092c1fbf0ce4c787c91f8192fa702"
+      ]
+    }
   }
 }

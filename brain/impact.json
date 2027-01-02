@@ -17,7 +17,8 @@
     "crates/kiln-core/src/gateway/voice.rs",
     "crates/kiln-core/src/resident.rs",
     "crates/kiln-core/src/studio/abilities.json",
-    "crates/kiln-core/src/studio/abilities.rs"
+    "crates/kiln-core/src/studio/abilities.rs",
+    "crates/kiln-core/src/studio/router.rs"
   ],
   "brain/features/gateway.md": [
     "crates/kiln-core/src/gateway.rs",

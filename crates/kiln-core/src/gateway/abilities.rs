@@ -87,8 +87,8 @@ pub(crate) struct Abilities {
 impl Default for Abilities {
     fn default() -> Self {
         Self {
-            embedder: Resident::new(embedder),
-            listener: Resident::new(listener),
+            embedder: Resident::new(embedder, || false),
+            listener: Resident::new(listener, || false),
             jobs: Semaphore::new(2),
         }
     }

@@ -43,6 +43,9 @@ class Embedder(BaseHTTPRequestHandler):
 
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/v1/systemone":
+            assert data["model"] == "ajax-router"
+            return self.reply(200, dict(answers={}))
         texts = [data["input"]] if isinstance(data["input"], str) else data["input"]
         if any(len(text) > 8000 for text in texts):
             return self.reply(400, dict(error="too long"))
@@ -71,14 +74,19 @@ def simulate():
     program = Path(sys.argv[0]).name
     args = sys.argv[1:]
     home = Path.home()
-    if program == "llama-server":
-        assert "--embedding" in args
+    if program in ("llama-server", "python"):
+        router = program == "python"
+        assert args[:4] == ["-I", "-m", "uvicorn", "jeff.server:app"] if router else "--embedding" in args
+        if router:
+            folder = Path(os.environ["JEFF_CHECKPOINT"]).parent
+            assert (folder / "base/model.safetensors").exists() and os.environ["TRITON_CACHE_DIR"] == str(folder / "cache")
+            assert len(list(Path(os.environ["JEFF_ADAPTERS"]).glob("*/adapter_model.safetensors"))) == 2
         with (home / "starts").open("a") as file:
             file.write("x")
         if (home / "broken").exists():
             sys.exit(1)
         signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
-        with socketserver.ThreadingUnixStreamServer(args[args.index("--host") + 1], Embedder) as server:
+        with socketserver.ThreadingUnixStreamServer(args[args.index("--uds" if router else "--host") + 1], Embedder) as server:
             server.serve_forever()
     elif program == "ffmpeg":
         source, dest = Path(args[args.index("-i") + 1]), Path(args[-1])
@@ -96,7 +104,7 @@ def simulate():
             server.serve_forever()
 
 
-if Path(sys.argv[0]).name not in ("llama-server", "ffmpeg", "whisper-server"):
+if Path(sys.argv[0]).name not in ("llama-server", "python", "ffmpeg", "whisper-server"):
     import test_gateway
 
     class Abilities(unittest.TestCase):
@@ -143,6 +151,24 @@ if Path(sys.argv[0]).name not in ("llama-server", "ffmpeg", "whisper-server"):
             self.apply("disable", engine="search")
             self.assertEqual(self.enabled(), [])
             self.assertTrue(mine.exists())
+
+        def test_tool_router_is_tried_before_use(self):
+            listed = lambda **env: [a["name"] for a in json.loads(self.cli("studio", "status", **env))["abilities"]]
+            self.assertNotIn("route", listed(MODE="cpu"))
+            self.assertIn("route", listed())
+            review = json.dumps(dict(action="enable", engine="route"))
+            self.cli("studio", "preview", "--data", review, error=True, FREE="900")
+            self.cli("studio", "preview", "--data", review, error=True, MODE="cpu")
+            self.apply("enable", engine="route", failure="moved")
+            (self.home / "broken").touch()
+            self.apply("enable", engine="route", failure="start")
+            self.assertEqual(self.enabled(), [])
+            (self.home / "broken").unlink()
+            self.apply("enable", engine="route")
+            self.assertEqual(self.enabled(), ["route"])
+            self.assertIn("route", listed(MODE="cpu"))
+            self.apply("disable", engine="route")
+            self.assertEqual(self.enabled(), [])
 
         def test_embeddings_start_on_demand(self):
             self.serve()
