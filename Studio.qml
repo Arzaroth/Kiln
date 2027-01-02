@@ -102,6 +102,8 @@ PanelKeyCatcher {
         : client === "custom" ? (link && link.port === Number(port.text) ? "open" : "bookmark")
         : ports[client] ? (linked ? "open" : "connect") : "open"
     readonly property bool canRun: downloaded || (managed ? !!pack && (!active || ready) : client === "custom" || (!!row && (!link || linked)))
+    readonly property var knowledge: snapshot.knowledge || {}
+    readonly property var notes: ["index","unindex","remember","forget"]
     readonly property var gateway: backend.services.find(s => s.service === "litellm")
     readonly property bool needsRouter: shared || (!source && backend.services.some(s => ["ollama","strata"].includes(s.service)))
     readonly property bool offline: needsRouter && (!gateway || ["stopped","failed"].includes(gateway.state))
@@ -112,7 +114,7 @@ PanelKeyCatcher {
         return !managed && ports[client] && client !== "custom" ? base + " · Docker" + extra(client) : base
     }
     readonly property string selectedKey: ({engine:automatic ? "@auto" : source,model:automatic && current ? current.family : modelId,frontend:client,tune:tuning.profile})[page] || ""
-    blocked: port.activeFocus
+    blocked: port.activeFocus || entry.activeFocus
     onMoveRequested: (dx, dy) => move(dy || dx)
     onTabRequested: direction => move(direction)
     onActivateRequested: activate(cursor)
@@ -189,7 +191,7 @@ PanelKeyCatcher {
         return run ? tr("firstToken").arg((2000 / run.prompt_rate).toFixed(1)) : ""
     }
     function progressNote(value) {
-        const label = ["download","verify","load","unload","reconnect","restore","measure"].includes(value.stage) ? tr("stage." + value.stage) : value.stage
+        const label = ["download","verify","load","unload","reconnect","restore","measure","index"].includes(value.stage) ? tr("stage." + value.stage) : value.stage
         if (!value.total) return label
         return label + "  " + (value.total < 1000 ? value.completed + " / " + value.total
             : Math.floor(100 * value.completed / value.total) + "% · " + size(value.total))
@@ -276,7 +278,12 @@ PanelKeyCatcher {
             if (!api.enabled) return [option("on", tr("gateway.on"), "127.0.0.1:" + (api.port || 18100))]
             return [option("address", tr("gateway.address"), "http://127.0.0.1:" + api.port + "/v1"), option("key", tr("gateway.key"), "••••"),
                 option("switch", tr("gateway.switch"), tr(api.switch ? "on" : "off"))]
-                .concat(abilities.map(a => option(a.name, tr("ability." + a.name), a.installed ? tr("on") : size(a.size))), [option("off", tr("gateway.off"))])
+                .concat(abilities.map(a => option(a.name, tr("ability." + a.name), a.installed ? tr("on") : size(a.size))),
+                    [option("knowledge", tr("knowledge"), String((knowledge.folders || []).length + (knowledge.memories || []).length)), option("off", tr("gateway.off"))])
+        }
+        if (key === "knowledge") {
+            return (knowledge.folders || []).map(f => option("unindex:" + f.path, Models.clean(f.path, 200), tr("files").arg(f.files)))
+                .concat((knowledge.memories || []).map(m => option("forget:" + m, Models.clean(m, 200), tr("memory"))))
         }
         if (key === "review") return [option("cancel",labels.t("cancel")), option("apply", tr(prompt))]
             .concat(crowd.length ? [option("unload", tr("unloadFirst"), crowd.join(", "))] : [])
@@ -291,8 +298,9 @@ PanelKeyCatcher {
     }
     function back() {
         if (page) {
+            const parent = page === "knowledge" ? "gateway" : notes.includes(prompt) ? "knowledge" : ""
             reviewed = null
-            go("")
+            go(parent)
         } else leave()
     }
     function move(step) {
@@ -352,6 +360,10 @@ PanelKeyCatcher {
         if (!item) return
         if (page === "tune") return change(item.id)
         if (page === "gateway") return manageApi(item.id)
+        if (page === "knowledge") {
+            const split = item.id.indexOf(":")
+            return run("preview", {action:item.id.slice(0, split), text:item.id.slice(split + 1)})
+        }
         if (page === "review") {
             const request = Object.assign({}, reviewed)
             delete request.loaded
@@ -382,12 +394,16 @@ PanelKeyCatcher {
     }
     function manageApi(id) {
         const ability = abilities.find(a => a.name === id)
+        if (id === "knowledge") return go(id)
         if (ability) return run("preview", {action:ability.installed ? "disable" : "enable", engine:id})
         if (id === "address") Util.execArgv(["wl-copy", "--", "http://127.0.0.1:" + api.port + "/v1"])
         else if (id === "key") Util.execArgv(["sh", "-c", "\"$1\" gateway key | wl-copy --sensitive --trim-newline", "kiln", backend.cli])
         else return run("preview", id === "off" ? {action:"ungateway"}
             : {action:"gateway", port:api.port || 18100, switch:id === "switch" ? !api.switch : !!api.switch})
         note = tr("copied")
+    }
+    function add(text) {
+        if (text) run("preview", {action:/^~?\//.test(text) ? "index" : "remember", text:text})
     }
     function lastChoice() {
         const last = api.last
@@ -403,7 +419,8 @@ PanelKeyCatcher {
         process.generation = epoch
         process.mode = mode
         process.response = null
-        process.command = [backend.cli,"studio",mode,"--data",JSON.stringify(request)]
+        process.command = [backend.cli,"studio",mode,"--data","-"]
+        process.stdinEnabled = true
         if (mode === "apply") {
             backend.target = tr(request.action)
             backend.pending = "studio"
@@ -416,6 +433,10 @@ PanelKeyCatcher {
         property var request
         property var response
         property string mode
+        onStarted: {
+            write(JSON.stringify(request))
+            stdinEnabled = false
+        }
         stdout: SplitParser {
             onRead: line => {
                 try {
@@ -484,6 +505,10 @@ PanelKeyCatcher {
                     root.modelId = root.active.model
                 }
                 if (["benchmark","optimize"].includes(request.action)) root.go("history")
+                if (root.notes.includes(request.action)) {
+                    entry.text = ""
+                    root.go("knowledge")
+                }
                 root.refresh()
                 root.note = root.tr("done")
             }
@@ -503,6 +528,8 @@ PanelKeyCatcher {
         if (prompt === "ungateway") return "kiln/auto"
         if (prompt === "gateway") return "kiln/auto · http://127.0.0.1:" + reviewed.port + "/v1\n" + tr("gateway.switch") + " · " + tr(reviewed.switch ? "on" : "off")
         const plan = process.response
+        if (notes.includes(prompt))
+            return Models.clean(plan.path || reviewed.text, 500) + (plan.files ? "\n" + tr("files").arg(plan.files) : "")
         if (prompt === "enable" || prompt === "disable")
             return tr("ability." + reviewed.engine) + " · " + size(plan.download || plan.size) + "\n" + tr("about." + reviewed.engine)
         if (prompt === "delete") return modelId + "\n" + size(plan.size)
@@ -689,7 +716,7 @@ PanelKeyCatcher {
             text: root.reviewed ? root.tr(root.llama && ["start","switch","install"].includes(root.prompt) ? "review.llama." + root.prompt
                 : root.prompt === "delete" && root.pack && !root.pack.downloadable ? "review.deleteLocal"
                 : root.prompt === "install" && root.pack && !root.pack.downloadable ? "review.engineOnly" : "review." + root.prompt)
-                : root.page === "gateway" ? root.lastChoice() : root.page === "tune" ? root.describe(root.tuning) : root.page === "history" ? root.tr(root.history.length ? "measured" : "noRuns")
+                : root.page === "gateway" ? root.lastChoice() : root.page === "knowledge" ? root.tr("knowledge.hint") : root.page === "tune" ? root.describe(root.tuning) : root.page === "history" ? root.tr(root.history.length ? "measured" : "noRuns")
                 : root.page === "engine" && !root.builds.length ? root.tr("noGpu")
                 : root.page === "engine" && root.winner ? root.tr("auto") + ": " + root.engineName(root.winner) + ". " + root.tr("because." + Models.explainChoice(root.candidates, root.winner))
                 : root.page === "model" && !root.choices.length ? root.labels.t("noEngines") : ""
@@ -847,6 +874,35 @@ PanelKeyCatcher {
                 Keys.onEscapePressed: root.forceActiveFocus()
             }
             Small { Layout.fillWidth: true; text: root.client === "custom" ? root.tr("external") : "Docker" + root.extra(root.client) }
+        }
+        Rectangle {
+            visible: root.page === "knowledge"
+            Layout.fillWidth: true
+            implicitHeight: Style.space(40)
+            color: "transparent"
+            border.width: 1
+            border.color: entry.activeFocus ? root.accent : Util.alpha(root.ink, 0.3)
+            TextInput {
+                id: entry
+                anchors.fill: parent
+                anchors.margins: Style.space(10)
+                clip: true
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
+                color: root.ink
+                enabled: !root.busy
+                maximumLength: 500
+                selectByMouse: true
+                verticalAlignment: TextInput.AlignVCenter
+                onAccepted: root.add(text.trim())
+                Keys.onEscapePressed: root.forceActiveFocus()
+                Small {
+                    anchors.fill: parent
+                    verticalAlignment: Text.AlignVCenter
+                    visible: !entry.text
+                    text: root.tr("knowledge.add")
+                }
+            }
         }
         Rectangle { Layout.fillWidth: true; height: 1; color: Util.alpha(root.ink, 0.2) }
         RowLayout {

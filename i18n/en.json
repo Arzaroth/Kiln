@@ -368,5 +368,19 @@
   "studio.noGpu": "No supported NVIDIA GPU detected for engine setup.",
   "studio.done": "Done",
   "studio.stopFirst": "Stop the current engine before installing this one.",
-  "studio.inUse": "Disconnect this frontend before switching models."
+  "studio.inUse": "Disconnect this frontend before switching models.",
+  "studio.knowledge": "Documents and memories",
+  "studio.knowledge.hint": "Choose the model kiln/knowledge in an app to use these. Other models never see them.",
+  "studio.knowledge.add": "Folder path, or something to remember",
+  "studio.files": "%1 files",
+  "studio.memory": "Memory",
+  "studio.index": "Add this folder",
+  "studio.unindex": "Remove this folder",
+  "studio.remember": "Remember",
+  "studio.forget": "Forget",
+  "studio.stage.index": "Reading documents",
+  "studio.review.index": "Kiln reads the text, Markdown, HTML and PDF files here and keeps a private copy of their passages on this computer. Your files are not changed.",
+  "studio.review.unindex": "Kiln deletes its copy of these passages. Your files stay in place.",
+  "studio.review.remember": "Every request to kiln/knowledge will include this line.",
+  "studio.review.forget": "kiln/knowledge will no longer receive this line."
 }
