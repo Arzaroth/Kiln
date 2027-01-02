@@ -6,7 +6,7 @@ Only requests that name `kiln/knowledge` change. It then picks a model the way `
 
 ## Indexing
 
-[Indexing](../../crates/kiln-core/src/knowledge.rs) needs the semantic search [ability](abilities.md). It reads text, Markdown, reStructuredText, Org, AsciiDoc, TeX and HTML files up to 4 MiB and PDF files up to 64 MiB. PDF text comes from `pdftotext`. Scanned pages without text are not read. If a file cannot be read, Kiln keeps the passages it had, tries again at the next refresh and counts the file as unreadable in the folder list.
+[Indexing](../../crates/kiln-core/src/knowledge.rs) needs the semantic search [ability](abilities.md). It reads text, Markdown, reStructuredText, Org, AsciiDoc, TeX and HTML files up to 4 MiB and PDF files up to 64 MiB. PDF text comes from `pdftotext`. Scanned pages without text are not read. Once a refresh finds that a file changed, its old passages no longer count, even if the new version cannot be read. Kiln tries an unreadable file again at every refresh and counts it in the folder list.
 
 A folder must be a real path that is not hidden, and cannot be your home folder or a parent of it. Kiln skips hidden files, symbolic links and the folders `node_modules`, `target`, `vendor` and `__pycache__`, and stops at 20,000 files. It checks the real path of every folder and file again right before reading. A folder later replaced by a link gives no passages.
 
