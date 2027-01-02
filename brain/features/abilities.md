@@ -21,6 +21,8 @@ The [endpoints](../../crates/kiln-core/src/gateway/abilities.rs) accept any mode
 
 Audio stays in a private temporary folder for the length of a request. Text never appears in process arguments, which other accounts on the computer can read. Whisper gets recordings and prompts over its socket. For speech, Kiln starts [a second copy of itself](../../crates/kiln-core/src/gateway/voice.rs), sends it the text over standard input and calls the sherpa-onnx library from there. A crash in that library ends one request and leaves the gateway running.
 
+[Documents and memories](knowledge.md) use the same embedding process.
+
 Abilities do not appear in `/v1/models`, because chat apps would offer them as chat models.
 
 ## Sources

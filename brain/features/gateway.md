@@ -25,9 +25,11 @@ Automatic choice skips endpoints of kind `openai`, because such a port can proxy
 
 [Local abilities](abilities.md) add embeddings, transcription and speech to the same address and key.
 
+`kiln/knowledge` makes the same automatic choice after adding [passages and memories](knowledge.md) to the last message. The `x-kiln-passages` header counts the passages.
+
 ## Stored data
 
-`~/.config/kiln/gateway` holds the key, settings, counts and speeds per model, and the last model with its reason. Messages are neither stored nor logged. Conversation fingerprints stay in memory. `kiln gateway forget` clears what Kiln learned.
+`~/.config/kiln/gateway` holds the key, settings, counts and speeds per model, and the last model with its reason. Messages are neither stored nor logged. Indexed passages live in their [own folder](knowledge.md#stored-data). Conversation fingerprints stay in memory. `kiln gateway forget` clears what Kiln learned.
 
 ## Limits
 

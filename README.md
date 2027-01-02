@@ -524,6 +524,23 @@ They need tar and bzip2. Install FFmpeg for MP3 output and for recordings
 from phones and browsers. The voices have an OpenRAIL-M license. See
 [local abilities](brain/features/abilities.md) for formats and limits.
 
+### Ask about your documents
+
+Turn on **Semantic search**, then open **Documents and memories** on the
+same page. Type a folder path to add its text, Markdown, HTML and PDF files,
+or a line for your models to remember. In your app, choose the model
+`kiln/knowledge`. Kiln picks a local model as usual and gives it the passages
+that match your question, with their file names, and your memories. Requests
+to any other model stay as your app wrote them.
+
+```sh
+kiln knowledge search --data - <<< '{"text":"When does the lease end?"}'
+```
+
+Kiln keeps its copy of the passages in `~/.config/kiln/knowledge` and deletes
+it when you remove the folder. PDF files need `pdftotext` from Poppler. See
+[documents and memories](brain/features/knowledge.md) for limits.
+
 ## Omarchy catalog
 
 Select a row to see its recipe ID and available actions. Installed models
