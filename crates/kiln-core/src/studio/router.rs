@@ -25,13 +25,14 @@ pub(super) struct Router(Resident);
 
 impl Default for Router {
     fn default() -> Self {
-        Self(Resident::new(jeff))
+        Self(Resident::new(jeff, || {
+            playing() || abilities::installed(NAME).is_err()
+        }))
     }
 }
 
 impl Router {
     pub(super) async fn decide(&self, folder: PathBuf, data: &Value) -> Result<Value> {
-        ensure!(!playing(), "Gaming mode is on");
         let (status, reply) = self
             .0
             .ask(folder, |client| {
@@ -43,9 +44,7 @@ impl Router {
     }
 
     pub(super) async fn rest(&self) {
-        self.0
-            .rest(|| playing() || abilities::installed(NAME).is_err())
-            .await
+        self.0.rest().await
     }
 }
 
@@ -95,7 +94,7 @@ pub(super) async fn checkout(asset: &Asset, dest: &Path) -> Result<()> {
 pub(super) async fn prove(folder: &Path) -> Result<()> {
     wire::progress("load", 0, 0);
     let question = json!({"type":"choice","criteria":{"search":"Search the web","none":"No tool"}});
-    Router::default()
+    Router(Resident::new(jeff, playing))
         .decide(
             folder.into(),
             &json!({"model":"ajax-router","state":"User: hello","questions":{"tool":question}}),

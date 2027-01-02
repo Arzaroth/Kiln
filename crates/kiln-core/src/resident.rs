@@ -21,10 +21,10 @@ struct Process {
 }
 
 impl Process {
-    async fn start(build: fn(&Path, &Path) -> Command, folder: PathBuf) -> Result<Self> {
+    async fn start(resident: &Resident, folder: PathBuf) -> Result<Self> {
         let dir = tempfile::tempdir()?;
         let socket = dir.path().join("api.sock");
-        let child = build(&folder, &socket)
+        let child = (resident.build)(&folder, &socket)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -43,6 +43,7 @@ impl Process {
             _dir: dir,
         };
         for _ in 0..600 {
+            ensure!(!(resident.unwanted)(), "The local model is paused");
             ensure!(process.running(), "The local model stopped");
             let health = process.client.get("http://kiln/health").send().await;
             if health.is_ok_and(|reply| reply.status().is_success()) {
@@ -69,13 +70,15 @@ impl Process {
 
 pub(crate) struct Resident {
     build: fn(&Path, &Path) -> Command,
+    unwanted: fn() -> bool,
     slot: Mutex<Option<Process>>,
 }
 
 impl Resident {
-    pub(crate) fn new(build: fn(&Path, &Path) -> Command) -> Self {
+    pub(crate) fn new(build: fn(&Path, &Path) -> Command, unwanted: fn() -> bool) -> Self {
         Self {
             build,
+            unwanted,
             slot: Mutex::default(),
         }
     }
@@ -86,6 +89,7 @@ impl Resident {
         request: impl Fn(&Client) -> Result<RequestBuilder>,
     ) -> Result<(StatusCode, Vec<u8>)> {
         let mut slot = self.slot.lock().await;
+        ensure!(!(self.unwanted)(), "The local model is paused");
         if let Some(process) = slot.as_mut()
             && process.folder == folder
             && process.running()
@@ -94,22 +98,55 @@ impl Resident {
             return Ok(reply);
         }
         *slot = None;
-        let mut process = Process::start(self.build, folder).await?;
+        let mut process = Process::start(self, folder).await?;
         let reply = process.ask(&request).await?;
         *slot = Some(process);
         Ok(reply)
     }
 
-    pub(crate) async fn rest(&self, unwanted: fn() -> bool) {
+    pub(crate) async fn rest(&self) {
         loop {
             tokio::time::sleep(Duration::from_secs(5)).await;
             let mut slot = self.slot.lock().await;
             if slot
                 .as_ref()
-                .is_some_and(|process| process.used.elapsed() > IDLE || unwanted())
+                .is_some_and(|process| process.used.elapsed() > IDLE || (self.unwanted)())
             {
                 *slot = None;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+
+    static PAUSED: AtomicBool = AtomicBool::new(false);
+    static STARTS: AtomicUsize = AtomicUsize::new(0);
+
+    fn silent(_: &Path, _: &Path) -> Command {
+        STARTS.fetch_add(1, SeqCst);
+        let mut command = Command::new("sleep");
+        command.arg("30");
+        command
+    }
+
+    #[tokio::test]
+    async fn a_pause_rejects_starting_and_queued_requests() {
+        let resident = Resident::new(silent, || PAUSED.load(SeqCst));
+        let ask = || resident.ask("/".into(), |client| Ok(client.get("http://kiln/")));
+        let pause = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            PAUSED.store(true, SeqCst);
+        };
+        let asked = async { tokio::join!(ask(), ask(), pause) };
+        let (first, second, ()) = tokio::time::timeout(Duration::from_secs(5), asked)
+            .await
+            .unwrap();
+        assert!(first.is_err() && second.is_err());
+        assert_eq!(STARTS.load(SeqCst), 1);
+        assert!(resident.slot.lock().await.is_none());
     }
 }
