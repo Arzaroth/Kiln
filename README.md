@@ -287,6 +287,14 @@ engine again and reloads what it unloaded.
 
 Open requests end during a switch. Reopen OpenCode and Pi sessions after it.
 
+### Find your way in Launcher
+
+Press **F** on a model to add it to your favorites. Favorites and the last
+models you used come first in the list. Performance profiles sit under the
+actions while the engine is stopped. **Engine** explains why Auto chose the
+current one. Reviews estimate the time to the first token once you have run
+a benchmark for that model.
+
 ### Check memory before you launch
 
 Launcher shows free VRAM and RAM, and how much RAM each local engine uses.
