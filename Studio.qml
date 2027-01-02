@@ -17,7 +17,7 @@ PanelKeyCatcher {
     signal replaceModel(var target)
     implicitHeight: Style.space((memory.system ? 32 : 0) + (warning ? 36 : 0)
         + (page ? Math.min(640, 205 + choices.length * (page === "history" ? 72 : 42) + (reviewed ? 132 : 0))
-            : 230 + 61 * 3 + (actions.length - 3) * 40))
+            : 230 + 61 * 3 + (actions.length - 3) * 40 + (presets.length ? 38 : 0)))
     readonly property color ink: Commons.Color.popups.text
     readonly property color accent: Commons.Color.accent
     readonly property color quiet: Util.alpha(ink, 0.76)
@@ -58,6 +58,11 @@ PanelKeyCatcher {
     }
     readonly property var candidates: Models.engineChoices(models, snapshot, pins || {})
     readonly property var recommended: Models.automaticModels(candidates)
+    readonly property var favorites: Models.shelf((pins || {})["@favorites"])
+    readonly property var recent: Models.shelf((pins || {})["@recent"])
+    readonly property var listed: Models.arrange(recommended, favorites, recent)
+    readonly property var presets: managed && !active ? (llama ? ["auto"] : ["auto","balanced","speed","quality","long"]) : []
+    property real loaded: 0
     readonly property var current: candidates.find(c => c.source === source && c.id === modelId) || null
     readonly property var winner: current && recommended.find(c => c.family === current.family)
     readonly property bool downloaded: !!row && row.state === "downloaded"
@@ -111,7 +116,11 @@ PanelKeyCatcher {
     onTabRequested: direction => move(direction)
     onActivateRequested: activate(cursor)
     onCloseRequested: back()
-    onTextKey: key => { if (key === "r" && !busy && !reviewed) refresh() }
+    onTextKey: key => {
+        if (busy || reviewed) return
+        if (key === "r") refresh()
+        else if (key === "f") favorite(page === "model" && automatic ? listed[cursor] : current)
+    }
     onVisibleChanged: if (!visible) { epoch++; reviewed = null }
 
     function tr(key) { return labels.t("studio." + key) }
@@ -158,6 +167,32 @@ PanelKeyCatcher {
         automatic = true
         selectEngine(target.source, target.id)
     }
+    function remember(key, list) {
+        if (!pins) return problem = labels.t("saveFailed")
+        preferences.setText(JSON.stringify(Object.assign({}, pins, {[key]: list})) + "\n")
+    }
+    function favorite(target) {
+        if (!target) return
+        const rest = favorites.filter(f => f !== target.family)
+        remember("@favorites", rest.length < favorites.length ? rest : rest.concat(target.family))
+    }
+    function used() {
+        if (current && pins) remember("@recent", [current.family].concat(recent.filter(f => f !== current.family)).slice(0, 5))
+    }
+    function shelfName(c) {
+        return favorites.includes(c.family) ? "★" : recent.includes(c.family) ? tr("recent") : ""
+    }
+    function firstToken() {
+        const id = managed ? Models.managedRuntime(engine) + "/" + modelId : modelId
+        const run = history.find(h => h.id === id && h.prompt_rate > 0 && (!h.gpu_id || h.gpu_id === card.id))
+        return run ? tr("firstToken").arg((2000 / run.prompt_rate).toFixed(1)) : ""
+    }
+    function progressNote(value) {
+        const label = ["download","verify","load","unload","reconnect","restore","measure"].includes(value.stage) ? tr("stage." + value.stage) : value.stage
+        if (!value.total) return label
+        return label + "  " + (value.total < 1000 ? value.completed + " / " + value.total
+            : Math.floor(100 * value.completed / value.total) + "% · " + size(value.total))
+    }
     function pinModel() {
         if (!pins || !current) {
             problem = labels.t("saveFailed")
@@ -199,6 +234,7 @@ PanelKeyCatcher {
     function fitName(p) {
         return ["gpu","split","tight","disk"].includes(p.fit) ? tr("fit." + p.fit) : ""
     }
+    function engineLabel(e) { return name(e.name === running && active ? active.engine : e.name) }
     function engineName(c) {
         const id = active && c.source === running ? active.engine : c.source.replace(/^\+/, "")
         return name(id)
@@ -209,12 +245,13 @@ PanelKeyCatcher {
             const ids = [...new Set(models.map(m => m.runtime))]
             const modes = [option("@auto", tr("auto"), winner ? engineName(winner) : "")]
             if (current) modes.push(option("@pin", tr(current.pinned ? "unpin" : "pin"), engineName(current)))
+            if (current) modes.push(option("@favorite", tr(favorites.includes(current.family) ? "unfavorite" : "favorite"), "F"))
             return modes.concat(ids.map(id => option(id, name(id), active && id === running ? name(active.engine) : name(models.find(m => m.runtime === id).kind))))
                 .concat(builds.map((b, i) => option("+" + b, name(b), i ? tr("configure") : labels.t("recommended"))),
                         [option("services", "+ " + labels.t("addService"), "Ollama · Strata")])
         }
         if (key === "model") {
-            return automatic ? recommended.map(c => option(c.family, c.label, [engineName(c), fitName(c)].filter(Boolean).join(" · "))) : modelOptions()
+            return automatic ? listed.map(c => option(c.family, c.label, [shelfName(c), engineName(c), fitName(c)].filter(Boolean).join(" · "))) : modelOptions()
         }
         if (key === "frontend") {
             const ids = ["opencode", "pi"]
@@ -294,6 +331,7 @@ PanelKeyCatcher {
             if (routes.includes(key) || key === "history" || key === "tune" || key === "gateway") return go(key)
             if (key === "replace") return replaceModel(row)
             if (key === "open") {
+                used()
                 if (!link && client !== "console") return backend.launch(modelId, client)
                 const value = client === "console" ? row.console : link.port
                 if (Number.isInteger(value) && value > 0 && value <= 65535)
@@ -321,6 +359,7 @@ PanelKeyCatcher {
         } else if (page === "engine") {
             if (item.id === "services") return setup(true)
             if (item.id === "@auto") chooseModel(winner || recommended[0])
+            else if (item.id === "@favorite") favorite(current)
             else if (item.id === "@pin") {
                 go("")
                 return pinModel()
@@ -331,7 +370,7 @@ PanelKeyCatcher {
                 selectEngine(item.id, match ? match.id : "")
             }
         } else if (page === "model") {
-            if (automatic) chooseModel(recommended[index])
+            if (automatic) chooseModel(listed[index])
             else selectEngine(source, item.id)
         } else if (page === "frontend") {
             client = item.id
@@ -378,14 +417,17 @@ PanelKeyCatcher {
                 try {
                     const value = JSON.parse(line)
                     process.response = value
-                    if (value.stage && value.stage !== "done")
-                        root.note = value.stage + (value.total ? "  " + value.completed + " / " + value.total : "")
+                    if (value.stage && value.stage !== "done") {
+                        root.note = root.progressNote(value)
+                        root.loaded = value.total > 0 ? Math.min(1, value.completed / value.total) : 0
+                    }
                 } catch (_) { process.response = null }
             }
         }
         stderr: StdioCollector { id: errors; waitForEnd: true }
         onExited: function(code, status) {
             const applied = mode === "apply"
+            root.loaded = 0
             if (applied) {
                 root.backend.pending = ""
                 root.backend.target = ""
@@ -429,6 +471,7 @@ PanelKeyCatcher {
                 root.go("review")
             } else if (applied) {
                 if (request.action === "install") root.pendingTuning = Object.assign({}, root.tuning, {engine:request.engine, model:request.model})
+                if (["start","switch","connect"].includes(request.action)) root.used()
                 if (["start","switch"].includes(request.action)) {
                     root.source = Models.managedRuntime(request.engine)
                     root.modelId = root.source + "/" + request.model
@@ -457,10 +500,10 @@ PanelKeyCatcher {
         if (prompt === "gateway") return "kiln/auto · http://127.0.0.1:" + reviewed.port + "/v1\n" + tr("gateway.switch") + " · " + tr(reviewed.switch ? "on" : "off")
         const plan = process.response
         if (prompt === "delete") return modelId + "\n" + size(plan.size)
-        if (prompt === "switch") return name(active.engine) + " · " + active.model + "\n→ " + name(engine) + " · " + modelId + "\n" + describe(tuning)
+        if (prompt === "switch") return name(active.engine) + " · " + active.model + "\n→ " + name(engine) + " · " + modelId + "\n" + [describe(tuning), firstToken()].filter(Boolean).join("\n")
             + (plan.links && plan.links.length ? "\n" + tr("relinks").arg(plan.links.map(clientName).join(", ")) : "")
         return name(engine) + " · " + modelId + "\n" + (prompt === "install"
-            ? (plan.replace ? tr("damaged") + "\n" : "") + size(plan.download) + (llama ? "\n" : " + uv\n") + plan.build.split("/").pop() : describe(tuning) + " · 127.0.0.1:" + tuning.port)
+            ? (plan.replace ? tr("damaged") + "\n" : "") + size(plan.download) + (llama ? "\n" : " + uv\n") + plan.build.split("/").pop() : [describe(tuning) + " · 127.0.0.1:" + tuning.port, firstToken()].filter(Boolean).join("\n"))
     }
     function routeTitle(key) {
         if (key === "replace") return labels.t("replace")
@@ -573,7 +616,7 @@ PanelKeyCatcher {
         Meter {
             Layout.fillWidth: true
             visible: !!root.card.total
-            label: root.card.name || ""
+            label: [root.card.name || ""].concat((root.memory.engines || []).filter(e => e.vram > 0).map(e => root.engineLabel(e) + " " + (e.vram / 1024).toFixed(1))).join(" · ")
             free: root.card.free || 0
             total: root.card.total || 0
             amount: Number.isFinite(root.card.free) ? root.labels.t("freeVram").arg((root.card.free / 1024).toFixed(1)) : ""
@@ -581,7 +624,7 @@ PanelKeyCatcher {
         Meter {
             Layout.fillWidth: true
             visible: !!root.memory.system
-            label: ["RAM"].concat((root.memory.engines || []).map(e => root.name(e.name === root.running && root.active ? root.active.engine : e.name)
+            label: ["RAM"].concat((root.memory.engines || []).map(e => root.engineLabel(e)
                 + " " + (e.used / 1024).toFixed(1))).join(" · ")
             free: root.memory.system ? root.memory.system.available : 0
             total: root.memory.system ? root.memory.system.total : 0
@@ -642,6 +685,7 @@ PanelKeyCatcher {
                 : root.prompt === "install" && root.pack && !root.pack.downloadable ? "review.engineOnly" : "review." + root.prompt)
                 : root.page === "gateway" ? root.lastChoice() : root.page === "tune" ? root.describe(root.tuning) : root.page === "history" ? root.tr(root.history.length ? "measured" : "noRuns")
                 : root.page === "engine" && !root.builds.length ? root.tr("noGpu")
+                : root.page === "engine" && root.winner ? root.tr("auto") + ": " + root.engineName(root.winner) + ". " + root.tr("because." + Models.explainChoice(root.candidates, root.winner))
                 : root.page === "model" && !root.choices.length ? root.labels.t("noEngines") : ""
             visible: !!text
         }
@@ -758,6 +802,27 @@ PanelKeyCatcher {
                     color: root.accent
                 }
             }
+        }
+        RowLayout {
+            visible: !root.page && root.presets.length > 0
+            spacing: Style.space(4)
+            Repeater {
+                model: root.presets
+                Tool {
+                    required property string modelData
+                    Layout.fillWidth: true
+                    text: root.tr(modelData)
+                    selected: root.tuning.profile === modelData
+                    enabled: !root.busy
+                    onClicked: root.change(modelData)
+                }
+            }
+        }
+        ProgressTrack {
+            Layout.fillWidth: true
+            opened: root.backend.opened
+            fraction: root.loaded
+            visible: process.running && process.mode === "apply"
         }
         RowLayout {
             visible: !root.page && !root.managed && !!root.ports[root.client] && (!root.link || root.client === "custom")

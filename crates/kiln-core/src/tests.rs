@@ -260,17 +260,20 @@ fn memory_reports_limits_stalls_and_ownership() {
         ("abc", "9"),
         ("abc", ""),
     ] {
-        assert_eq!(host.group("strata", marker, pid), None);
+        assert_eq!(host.group("strata", marker, pid, ""), None);
     }
-    let row = host.group("strata", "abc", "7\n").unwrap();
+    let apps = "7, 9000\n9, 400\n7, 200\nbroken\n8, [N/A]\n";
+    assert_eq!(host.video("abc", apps), Some(9200));
+    assert_eq!(host.video("other", apps), None);
+    let row = host.group("strata", "abc", "7\n", apps).unwrap();
     assert_eq!(
         row,
-        json!({"name":"strata","used":25600,"swapped":0,"limit":null,"stall":0.0})
+        json!({"name":"strata","used":25600,"swapped":0,"limit":null,"stall":0.0,"vram":9200})
     );
     assert!(memory::warnings(&calm, &[row]).is_empty());
 
     let code = || {
-        let row = host.group("strata", "abc", "7").unwrap();
+        let row = host.group("strata", "abc", "7", "").unwrap();
         memory::warnings(&busy, &[row])[0]["code"].clone()
     };
     write(scope.join("memory.swap.current"), "2147483648\n");

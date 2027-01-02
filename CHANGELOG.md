@@ -14,6 +14,9 @@
 
 - **API for apps** gives every app one local address and the model `kiln/auto`. Kiln picks a model for each request from its speed here, its context and your past choices, and explains the last choice.
 
+- Launcher shows VRAM per engine, loading progress, an estimated time to the first token from your benchmarks, and why Auto chose an engine.
+- Mark favorite models with **F**. Favorites and recent models lead the model list. Performance profiles are one click away.
+
 ### Changed
 
 - `kiln gaming off` restarts the managed engine that `kiln gaming on` stopped and reconnects its chat apps. You no longer need to disconnect them first. An engine that had already exited stays stopped.
