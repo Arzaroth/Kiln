@@ -31,6 +31,7 @@ mod fit;
 pub mod gateway;
 mod memory;
 mod reconfigure;
+mod resident;
 pub mod runtime;
 pub mod services;
 pub mod stack;

@@ -1,6 +1,6 @@
 use super::{Failure, Shared};
-use crate::{stack::output, studio::installed};
-use anyhow::{Context, Result, ensure};
+use crate::{resident::Resident, stack::output, studio::installed};
+use anyhow::{Context, Result};
 use axum::{
     body::Bytes,
     extract::{Multipart, State},
@@ -9,19 +9,9 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Stdio,
-    time::Duration,
-};
-use tokio::{
-    process::{Child, Command},
-    sync::{Mutex, Semaphore},
-    time::Instant,
-};
+use std::{fs, path::Path};
+use tokio::{process::Command, sync::Semaphore};
 
-const IDLE: Duration = Duration::from_secs(600);
 const VOICES: [&str; 10] = [
     "alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer",
 ];
@@ -61,77 +51,26 @@ const TONGUES: [(&str, whatlang::Lang); 30] = {
     ]
 };
 
-struct Embedder {
-    child: Child,
-    client: reqwest::Client,
-    folder: PathBuf,
-    used: Instant,
-    _dir: tempfile::TempDir,
-}
-
-impl Embedder {
-    async fn start(folder: PathBuf) -> Result<Self> {
-        let dir = tempfile::tempdir()?;
-        let socket = dir.path().join("api.sock");
-        let child = Command::new(folder.join("bin/llama-server"))
-            .arg("-m")
-            .arg(folder.join("model.gguf"))
-            .args(["--embedding", "-c", "4096", "-np", "2"])
-            .args(["-b", "2048", "-ub", "2048", "--host"])
-            .arg(&socket)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()?;
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .timeout(Duration::from_secs(600))
-            .unix_socket(socket)
-            .build()?;
-        let mut embedder = Self {
-            child,
-            client,
-            folder,
-            used: Instant::now(),
-            _dir: dir,
-        };
-        for _ in 0..600 {
-            ensure!(embedder.running(), "The embedding model stopped");
-            let health = embedder.client.get("http://kiln/health").send().await;
-            if health.is_ok_and(|reply| reply.status().is_success()) {
-                return Ok(embedder);
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        anyhow::bail!("The embedding model did not start")
-    }
-
-    async fn ask(&mut self, body: &Value) -> Result<(StatusCode, Value)> {
-        let reply = self
-            .client
-            .post("http://kiln/v1/embeddings")
-            .json(body)
-            .send()
-            .await?;
-        self.used = Instant::now();
-        Ok((reply.status(), reply.json().await?))
-    }
-
-    fn running(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
-    }
+fn embedder(folder: &Path, socket: &Path) -> Command {
+    let mut command = Command::new(folder.join("bin/llama-server"));
+    command
+        .arg("-m")
+        .arg(folder.join("model.gguf"))
+        .args(["--embedding", "-c", "4096", "-np", "2"])
+        .args(["-b", "2048", "-ub", "2048", "--host"])
+        .arg(socket);
+    command
 }
 
 pub(super) struct Abilities {
-    embedder: Mutex<Option<Embedder>>,
+    embedder: Resident,
     jobs: Semaphore,
 }
 
 impl Default for Abilities {
     fn default() -> Self {
         Self {
-            embedder: Mutex::default(),
+            embedder: Resident::new(embedder),
             jobs: Semaphore::new(2),
         }
     }
@@ -139,30 +78,17 @@ impl Default for Abilities {
 
 impl Abilities {
     pub(super) async fn embed(&self, body: &Value) -> Result<(StatusCode, Value)> {
-        let folder = installed("search")?;
-        let mut slot = self.embedder.lock().await;
-        if let Some(embedder) = slot.as_mut()
-            && embedder.folder == folder
-            && embedder.running()
-            && let Ok(reply) = embedder.ask(body).await
-        {
-            return Ok(reply);
-        }
-        *slot = None;
-        let mut embedder = Embedder::start(folder).await?;
-        let reply = embedder.ask(body).await?;
-        *slot = Some(embedder);
-        Ok(reply)
+        let (status, reply) = self
+            .embedder
+            .ask(installed("search")?, |client| {
+                client.post("http://kiln/v1/embeddings").json(body)
+            })
+            .await?;
+        Ok((status, serde_json::from_slice(&reply)?))
     }
 
     pub(super) async fn rest(&self) {
-        loop {
-            tokio::time::sleep(Duration::from_secs(60)).await;
-            let mut slot = self.embedder.lock().await;
-            if slot.as_ref().is_some_and(|e| e.used.elapsed() > IDLE) {
-                *slot = None;
-            }
-        }
+        self.embedder.rest().await;
     }
 }
 
