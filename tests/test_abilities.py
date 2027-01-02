@@ -16,7 +16,7 @@ import unittest
 
 def vector(text):
     values = [0.0] * 64
-    for word in re.findall(r"\w+", text.lower()):
+    for word in re.findall(r"\w+", text.split("Query: ")[-1].lower()):
         values[hashlib.sha256(word.encode()).digest()[0] % 64] += 1
     size = math.sqrt(sum(v * v for v in values)) or 1
     return [v / size for v in values]
