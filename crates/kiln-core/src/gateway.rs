@@ -34,6 +34,7 @@ use tokio_util::io::ReaderStream;
 
 mod abilities;
 pub(crate) mod learn;
+mod voice;
 
 pub const AUTO: &str = "kiln/auto";
 const UNIT: &str = "kiln-gateway.service";
@@ -622,6 +623,7 @@ async fn teach(feedback: Feedback) -> Result<()> {
 pub async fn run(operation: &str, data: &str) -> Result<()> {
     match operation {
         "serve" => serve().await?,
+        "voice" => voice::say(&serde_json::from_reader(std::io::stdin())?)?,
         "status" => println!("{}", status()?),
         "key" => println!(
             "{}",

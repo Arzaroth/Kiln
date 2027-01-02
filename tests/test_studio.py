@@ -152,9 +152,12 @@ def simulate():
         if mode == "unpack":
             sys.exit(1)
         folder = Path(args[-1])
-        (folder / "bin").mkdir()
-        for name in ("llama-server", "whisper-cli", "bin/sherpa-onnx-offline-tts"):
-            (folder / name).symlink_to(Path(__file__).resolve().with_name("test_abilities.py"))
+        tests = Path(__file__).resolve().parent
+        (folder / "lib").mkdir()
+        for name in ("llama-server", "whisper-server"):
+            (folder / name).symlink_to(tests / "test_abilities.py")
+        subprocess.run(["cc", "-shared", "-fPIC", "-o", folder / "lib/libsherpa-onnx-c-api.so", tests / "voice.c"],
+                       check=True, env=dict(os.environ, PATH=os.defpath))
     elif program == "tar":
         if "--strip-components=1" in args:
             (Path(args[-1]) / "llama-server").touch()

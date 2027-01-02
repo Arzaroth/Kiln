@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 from http.server import BaseHTTPRequestHandler
+import email
 import hashlib
 import http.client
 import json
@@ -29,7 +30,7 @@ class Embedder(BaseHTTPRequestHandler):
         return "local"
 
     def reply(self, status, data):
-        body = json.dumps(data).encode()
+        body = (data if isinstance(data, str) else json.dumps(data)).encode()
         self.send_response(status)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -52,6 +53,20 @@ class Embedder(BaseHTTPRequestHandler):
         self.reply(200, dict(data=[dict(index=i, embedding=vector(t)) for i, t in enumerate(texts)]))
 
 
+class Listener(Embedder):
+    def do_POST(self):
+        head = f"Content-Type: {self.headers['Content-Type']}\r\n\r\n".encode()
+        form = email.message_from_bytes(head + self.rfile.read(int(self.headers["Content-Length"])))
+        data = {p.get_param("name", header="content-disposition"): p.get_payload(decode=True) for p in form.get_payload()}
+        if not data.pop("file").startswith(b"RIFF"):
+            return self.reply(400, dict(error="unreadable"))
+        data = {name: value.decode() for name, value in data.items()}
+        if data["response_format"] != "verbose_json":
+            return self.reply(200, dict(srt="1\n00:00:00,000 --> 00:00:03,000\n Hello\n", vtt="WEBVTT\n")[data["response_format"]])
+        rows = [dict(id=0, start=0, end=1.5, text=" Hello"), dict(id=1, start=1.5, end=3, text=" world" + data["prompt"])]
+        self.reply(200, dict(language=data["language"], duration=4.2, segments=rows))
+
+
 def simulate():
     program = Path(sys.argv[0]).name
     args = sys.argv[1:]
@@ -70,27 +85,14 @@ def simulate():
         if not source.read_bytes().startswith((b"RIFF", b"webm")):
             sys.exit(1)
         dest.write_bytes(b"RIFF " + " ".join(args[args.index("-i") + 2:-1]).encode())
-    elif program == "whisper-cli":
-        audio = Path(args[args.index("-f") + 1]).read_bytes()
-        if not audio.startswith(b"RIFF"):
-            sys.exit(1)
-        out = args[args.index("-of") + 1]
-        language = args[args.index("-l") + 1]
-        hint = args[args.index("--prompt") + 1] if "--prompt" in args else ""
-        rows = [dict(offsets={"from": 0, "to": 1500}, text=" Hello"), dict(offsets={"from": 1500, "to": 3000}, text=f" world{hint}")]
-        Path(out + ".json").write_text(json.dumps(dict(result=dict(language=language), transcription=rows)))
-        Path(out + ".srt").write_text("1\n00:00:00,000 --> 00:00:03,000\n Hello\n")
-        Path(out + ".vtt").write_text("WEBVTT\n")
     else:
-        assert program == "sherpa-onnx-offline-tts" and not args[-1].startswith("-")
-        flags = dict(arg[2:].split("=", 1) for arg in args[:-1])
-        if "unreadable" in args[-1]:
-            sys.exit(1)
-        Path(flags["output-filename"]).write_bytes(
-            b"RIFF" + json.dumps([flags["lang"], flags["sid"], flags["speed"], args[-1]]).encode())
+        assert program == "whisper-server" and "-nlp" in args
+        (home / "listener").write_text(" ".join(args))
+        with socketserver.ThreadingUnixStreamServer(args[args.index("--host") + 1], Listener) as server:
+            server.serve_forever()
 
 
-if Path(sys.argv[0]).name not in ("llama-server", "ffmpeg", "whisper-cli", "sherpa-onnx-offline-tts"):
+if Path(sys.argv[0]).name not in ("llama-server", "ffmpeg", "whisper-server"):
     import test_gateway
 
     class Abilities(unittest.TestCase):
@@ -168,7 +170,8 @@ if Path(sys.argv[0]).name not in ("llama-server", "ffmpeg", "whisper-cli", "sher
             self.assertEqual(self.upload()[0], 404)
             self.apply("enable", engine="listen")
             self.assertEqual(self.upload(key="wrong")[0], 401)
-            self.assertEqual(json.loads(self.upload(prompt="!")[1]), dict(text="Hello world!"))
+            self.assertEqual(json.loads(self.upload(prompt=" Ada")[1]), dict(text="Hello world Ada"))
+            self.assertNotIn("Ada", (self.home / "listener").read_text())
             self.assertEqual(self.upload(b"webm")[0], 400)
             (self.home / "ffmpeg").symlink_to(Path(__file__).resolve())
             self.assertEqual(self.upload(b"webm", response_format="text"), (200, "Hello world\n"))
@@ -176,7 +179,7 @@ if Path(sys.argv[0]).name not in ("llama-server", "ffmpeg", "whisper-cli", "sher
             self.assertIn("-->", self.upload(response_format="srt")[1])
             self.assertEqual(self.upload(response_format="vtt")[1], "WEBVTT\n")
             full = json.loads(self.upload(response_format="verbose_json", language="fr")[1])
-            self.assertEqual((full["language"], full["duration"], len(full["segments"])), ("fr", 3, 2))
+            self.assertEqual((full["language"], full["duration"], len(full["segments"])), ("fr", 4.2, 2))
             self.assertEqual(full["segments"][1]["start"], 1.5)
             for fields in (dict(language="--help"), dict(response_format="exe"), dict(audio=None), dict(audio=b"")):
                 self.assertEqual(self.upload(**fields)[0], 400)
@@ -191,10 +194,12 @@ if Path(sys.argv[0]).name not in ("llama-server", "ffmpeg", "whisper-cli", "sher
             self.assertEqual(say(" ")[0].status, 400)
             reply, body = say("--help")
             self.assertEqual(reply.getheader("content-type"), "audio/wav")
-            self.assertEqual(json.loads(body[4:]), ["en", "0", "1", " --help"])
+            *spoken, command = json.loads(body[4:])
+            self.assertEqual(spoken, [dict(lang="en"), 0, 1, "--help"])
+            self.assertTrue(command.endswith("/kiln gateway voice"))
             body = say("Bonjour, ton assistant fonctionne sans connexion.", voice="nova", speed=1.5, response_format="wav")[1]
-            self.assertEqual(json.loads(body[4:])[:3], ["fr", "6", "1.5"])
-            self.assertEqual(json.loads(say("Hej", language="sv")[1][4:])[0], "sv")
+            self.assertEqual(json.loads(body[4:])[:3], [dict(lang="fr"), 6, 1.5])
+            self.assertEqual(json.loads(say("Hej", language="sv")[1][4:])[0], dict(lang="sv"))
             self.assertEqual(say(response_format="mp3")[0].status, 502)
             (self.home / "ffmpeg").symlink_to(Path(__file__).resolve())
             for name, kind in dict(mp3="mpeg", opus="ogg", aac="aac", flac="flac", pcm="pcm").items():

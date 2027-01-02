@@ -1,12 +1,13 @@
-use super::{Failure, Shared};
+use super::{Failure, Shared, voice::Line};
 use crate::{resident::Resident, stack::output, studio::installed};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use axum::{
     body::Bytes,
     extract::{Multipart, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
+use reqwest::multipart::{Form, Part};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -62,8 +63,19 @@ fn embedder(folder: &Path, socket: &Path) -> Command {
     command
 }
 
+fn listener(folder: &Path, socket: &Path) -> Command {
+    let mut command = Command::new(folder.join("bin/whisper-server"));
+    command
+        .arg("-m")
+        .arg(folder.join("model.bin"))
+        .args(["-l", "auto", "-nlp", "-t", &threads().to_string(), "--host"])
+        .arg(socket);
+    command
+}
+
 pub(super) struct Abilities {
     embedder: Resident,
+    listener: Resident,
     jobs: Semaphore,
 }
 
@@ -71,6 +83,7 @@ impl Default for Abilities {
     fn default() -> Self {
         Self {
             embedder: Resident::new(embedder),
+            listener: Resident::new(listener),
             jobs: Semaphore::new(2),
         }
     }
@@ -88,13 +101,13 @@ impl Abilities {
     }
 
     pub(super) async fn rest(&self) {
-        self.embedder.rest().await;
+        tokio::join!(self.embedder.rest(), self.listener.rest());
     }
 }
 
-fn threads() -> String {
+fn threads() -> i32 {
     let count = std::thread::available_parallelism().map_or(4, |n| n.get());
-    (count / 2).clamp(1, 8).to_string()
+    (count / 2).clamp(1, 8) as i32
 }
 
 fn absent(name: &str) -> Option<Failure> {
@@ -185,33 +198,40 @@ impl Recording {
         (known && !recording.audio.is_empty()).then_some(recording)
     }
 
-    async fn transcribe(&self) -> Result<(&'static str, String)> {
+    async fn transcribe(&self, abilities: &Abilities) -> Result<(&'static str, String)> {
         let folder = installed("listen")?;
         let work = tempfile::tempdir()?;
         let raw = work.path().join("recording");
         fs::write(&raw, &self.audio)?;
         let wav = work.path().join("recording.wav");
-        let ready = convert(&raw, &wav, &["-vn", "-ac", "1", "-ar", "16000"]).await;
-        let out = work.path().join("text");
-        let mut command = Command::new(folder.join("bin/whisper-cli"));
-        command
-            .arg("-m")
-            .arg(folder.join("model.bin"))
-            .arg("-f")
-            .arg(if ready.is_ok() { &wav } else { &raw })
-            .args(["-l", &self.language, "-t", &threads(), "-np"])
-            .args(["-oj", "-osrt", "-ovtt", "-of"])
-            .arg(&out);
-        if !self.prompt.is_empty() {
-            command.args(["--prompt", &self.prompt]);
+        let audio = match convert(&raw, &wav, &["-vn", "-ac", "1", "-ar", "16000"]).await {
+            Ok(()) => Bytes::from(fs::read(wav)?),
+            Err(_) => self.audio.clone(),
+        };
+        let subtitles = matches!(self.format.as_str(), "srt" | "vtt");
+        let format = if subtitles {
+            self.format.as_str()
+        } else {
+            "verbose_json"
+        };
+        let (status, reply) = abilities
+            .listener
+            .ask(folder, |client| {
+                let file = Part::stream(audio.clone()).file_name("recording");
+                let form = Form::new()
+                    .part("file", file)
+                    .text("language", self.language.clone())
+                    .text("prompt", self.prompt.clone())
+                    .text("response_format", format.to_owned());
+                client.post("http://kiln/inference").multipart(form)
+            })
+            .await?;
+        ensure!(status.is_success(), "The recording was refused");
+        if subtitles {
+            return Ok(("text/plain; charset=utf-8", String::from_utf8(reply)?));
         }
-        output(&mut command, &[], 3600).await?;
-        if matches!(self.format.as_str(), "srt" | "vtt") {
-            let text = fs::read_to_string(out.with_extension(&self.format))?;
-            return Ok(("text/plain; charset=utf-8", text));
-        }
-        let data: Value = serde_json::from_slice(&fs::read(out.with_extension("json"))?)?;
-        let rows = data["transcription"]
+        let data: Value = serde_json::from_slice(&reply)?;
+        let rows = data["segments"]
             .as_array()
             .context("Missing transcription")?;
         let text: String = rows.iter().filter_map(|row| row["text"].as_str()).collect();
@@ -221,16 +241,13 @@ impl Recording {
         }
         let mut reply = json!({"text":text});
         if self.format == "verbose_json" {
-            let seconds =
-                |row: &Value, edge: &str| row["offsets"][edge].as_f64().unwrap_or(0.) / 1000.;
             reply["task"] = json!("transcribe");
-            reply["language"] = data["result"]["language"].clone();
-            reply["duration"] = json!(rows.last().map_or(0., |row| seconds(row, "to")));
+            reply["language"] = data["language"].clone();
+            reply["duration"] = data["duration"].clone();
             reply["segments"] = rows
                 .iter()
-                .enumerate()
-                .map(|(id, row)| {
-                    json!({"id":id,"start":seconds(row, "from"),"end":seconds(row, "to"),"text":row["text"]})
+                .map(|row| {
+                    json!({"id":row["id"],"start":row["start"],"end":row["end"],"text":row["text"]})
                 })
                 .collect();
         }
@@ -252,12 +269,15 @@ pub(super) async fn transcriptions(
         "Expected a recording to transcribe",
     ))?;
     let _job = gateway.abilities.jobs.acquire().await;
-    let (kind, text) = recording.transcribe().await.map_err(|_| {
-        (
-            StatusCode::BAD_REQUEST,
-            "Could not read this recording. Install ffmpeg for more formats.",
-        )
-    })?;
+    let (kind, text) = recording
+        .transcribe(&gateway.abilities)
+        .await
+        .map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "Could not read this recording. Install ffmpeg for more formats.",
+            )
+        })?;
     Ok(([("content-type", kind)], text).into_response())
 }
 
@@ -301,7 +321,6 @@ impl Speech {
 
     async fn synthesize(&self) -> Result<(&'static str, Vec<u8>)> {
         let folder = installed("speak")?;
-        let voice = folder.join("voice");
         let work = tempfile::tempdir()?;
         let wav = work.path().join("speech.wav");
         let locale = std::env::var("LANG").unwrap_or_default();
@@ -312,30 +331,21 @@ impl Speech {
         };
         let name = self.voice.as_str().unwrap_or_default();
         let sid = VOICES.iter().position(|v| *v == name).unwrap_or(0);
-        let mut command = Command::new(folder.join("bin/bin/sherpa-onnx-offline-tts"));
-        for (flag, file) in [
-            ("duration-predictor", "duration_predictor.int8.onnx"),
-            ("text-encoder", "text_encoder.int8.onnx"),
-            ("vector-estimator", "vector_estimator.int8.onnx"),
-            ("vocoder", "vocoder.int8.onnx"),
-            ("tts-json", "tts.json"),
-            ("unicode-indexer", "unicode_indexer.bin"),
-            ("voice-style", "voice.bin"),
-        ] {
-            command.arg(format!(
-                "--supertonic-{flag}={}",
-                voice.join(file).display()
-            ));
-        }
-        command
-            .arg(format!("--lang={language}"))
-            .arg(format!("--sid={sid}"))
-            .arg(format!("--speed={}", self.speed.unwrap_or(1.)))
-            .arg(format!("--num-threads={}", threads()))
-            .arg("--num-steps=8")
-            .arg(format!("--output-filename={}", wav.display()))
-            .arg(format!(" {}", self.input));
-        output(&mut command, &[], 1800).await?;
+        let line = Line {
+            folder,
+            wav: wav.clone(),
+            text: self.input.clone(),
+            language: language.into(),
+            sid: sid as i32,
+            speed: self.speed.unwrap_or(1.) as f32,
+            threads: threads(),
+        };
+        output(
+            Command::new(std::env::current_exe()?).args(["gateway", "voice"]),
+            &serde_json::to_vec(&line)?,
+            1800,
+        )
+        .await?;
         let format = self.response_format.as_deref();
         let (kind, options): (_, &[&str]) = match format.unwrap_or("mp3") {
             "wav" => return Ok(("audio/wav", fs::read(wav)?)),

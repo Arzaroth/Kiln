@@ -66,7 +66,7 @@ fn cli() -> Command {
             Command::new("gateway")
                 .about("Run one local API for every app and inspect its choices")
                 .arg(arg!(<operation>).value_parser([
-                    "status", "key", "learned", "prefer", "avoid", "forget", "serve",
+                    "status", "key", "learned", "prefer", "avoid", "forget", "serve", "voice",
                 ]))
                 .arg(arg!(--data <JSON>).default_value("{}")),
         )
