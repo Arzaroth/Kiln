@@ -106,7 +106,7 @@ impl Abilities {
     }
 
     pub(super) async fn rest(&self) {
-        tokio::join!(self.embedder.rest(), self.listener.rest());
+        tokio::join!(self.embedder.rest(|| false), self.listener.rest(|| false));
     }
 }
 

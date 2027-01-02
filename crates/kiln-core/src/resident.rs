@@ -100,11 +100,14 @@ impl Resident {
         Ok(reply)
     }
 
-    pub(crate) async fn rest(&self) {
+    pub(crate) async fn rest(&self, unwanted: fn() -> bool) {
         loop {
-            tokio::time::sleep(Duration::from_secs(60)).await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
             let mut slot = self.slot.lock().await;
-            if slot.as_ref().is_some_and(|p| p.used.elapsed() > IDLE) {
+            if slot
+                .as_ref()
+                .is_some_and(|process| process.used.elapsed() > IDLE || unwanted())
+            {
                 *slot = None;
             }
         }
