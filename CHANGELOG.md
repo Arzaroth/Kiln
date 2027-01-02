@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.13.0] - 2027-01-02
+
 ### Added
 
 - Run Ajax-9B and local GGUF models with managed llama.cpp in Launcher. Discover standalone files and complete split models, group adapters and vision projectors, and toggle MTP drafting for compatible models.
