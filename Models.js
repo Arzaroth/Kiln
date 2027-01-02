@@ -447,7 +447,7 @@ function engineChoices(models, snapshot, pins) {
     const active = snapshot.active
     const installed = snapshot.installed || []
     const choices = []
-    function add(source, id, label, state, available, build, kind) {
+    function add(source, id, label, state, available, build, kind, pack = {}) {
         const name = build ? id : id.slice(source.length + 1)
         const family = kind === "openai" ? "@" + id : modelFamily(name)
         const endpoint = build ? managedRuntime(build) + "/" + name : id
@@ -461,14 +461,14 @@ function engineChoices(models, snapshot, pins) {
             .every(k => h.settings[k] === profile[k]))
         const rate = matched ? matched.rate : runs.length ? runs[0].rate : 0
         choices.push({source, id, label, family, key, rate, available, state,
-            pinned: pins[family] === key, installed: !build || installed.includes(build)})
+            pinned: pins[family] === key, installed: !build || installed.includes(build), fit: pack.fit || "", size: pack.size || 0})
     }
     for (const m of models) add(m.runtime, m.id, m.name, m.state, true, "", m.kind)
     for (const [packs, builds] of [[snapshot.packs || [], gpu.engines || []], [snapshot.gguf || [], ["llama.cpp"]]]) {
         for (const pack of packs) for (const build of builds) {
             if (active && active.engine === build && active.model === pack.name
                 && choices.some(c => c.key === "+" + build + "/" + pack.name)) continue
-            add("+" + build, pack.name, pack.name, "setup", pack.installed && installed.includes(build), build)
+            add("+" + build, pack.name, pack.name, "setup", pack.installed && installed.includes(build), build, "", pack)
         }
     }
     return choices
@@ -484,6 +484,10 @@ function automaticModels(choices) {
     return Array.from(best.values())
 }
 
+function fitRank(c) {
+    return {disk: -2, tight: -1}[c.fit] || 0
+}
+
 function compareEngines(a, b) {
     return Number(a.pinned) - Number(b.pinned)
         || Number(a.available) - Number(b.available)
@@ -491,4 +495,6 @@ function compareEngines(a, b) {
         || Number(a.state === "loaded") - Number(b.state === "loaded")
         || Number(a.installed) - Number(b.installed)
         || Number(a.state !== "setup" && a.state !== "downloaded") - Number(b.state !== "setup" && b.state !== "downloaded")
+        || fitRank(a) - fitRank(b)
+        || (a.fit && b.fit && a.fit !== "disk" ? a.size - b.size : 0)
 }

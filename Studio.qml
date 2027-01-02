@@ -15,8 +15,9 @@ PanelKeyCatcher {
     signal leave()
     signal setup(bool services)
     signal replaceModel(var target)
-    implicitHeight: Style.space(page ? Math.min(640, 205 + choices.length * (page === "history" ? 72 : 42) + (reviewed ? 132 : 0))
-        : 230 + 61 * 3 + (actions.length - 3) * 40)
+    implicitHeight: Style.space((memory.system ? 32 : 0) + (warning ? 36 : 0)
+        + (page ? Math.min(640, 205 + choices.length * (page === "history" ? 72 : 42) + (reviewed ? 132 : 0))
+            : 230 + 61 * 3 + (actions.length - 3) * 40))
     readonly property color ink: Commons.Color.popups.text
     readonly property color accent: Commons.Color.accent
     readonly property color quiet: Util.alpha(ink, 0.76)
@@ -61,6 +62,13 @@ PanelKeyCatcher {
     readonly property var winner: current && recommended.find(c => c.family === current.family)
     readonly property bool downloaded: !!row && row.state === "downloaded"
     readonly property var card: snapshot.gpu || {}
+    readonly property var memory: snapshot.memory || {}
+    readonly property string warning: {
+        const alert = (memory.warnings || [])[0]
+        if (!alert || !["capped","thrashing","swapped","pressure"].includes(alert.code)) return ""
+        const source = alert.engine === running && active ? active.engine : alert.engine || ""
+        return tr("warn." + alert.code).arg(name(source)).arg(((alert.limit || 0) / 1024).toFixed(0))
+    }
     readonly property var builds: (card.engines || []).concat(snapshot.gguf && snapshot.gguf.length ? ["llama.cpp"] : [])
     readonly property bool llama: engine === "llama.cpp" && managed
     readonly property string running: active ? Models.managedRuntime(active.engine) : ""
@@ -112,6 +120,9 @@ PanelKeyCatcher {
     function windowName(value) { return value == null ? tr("auto") : value === 0 ? tr("off") : String(value) }
     function cacheName(value) {
         return value && value.endsWith("-stream") ? value.split("-")[0] + " · " + tr("stream") : value
+    }
+    function autotune() {
+        run("tune", {engine:engine, model:modelId, context:tuning.context})
     }
     function acceleration(t) {
         return t.spec == null ? "" : tr("spec") + " " + windowName(t.spec)
@@ -180,8 +191,11 @@ PanelKeyCatcher {
             : {profile:profile, context:p[0], kv:p[1], reserve:p[2], ram:p[3], port:18091, spec:null}
     }
     function modelOptions() {
-        return managed ? packs.map(p => ({id:p.name, title:p.name, detail:p.installed ? tr("local") : size(p.size)}))
+        return managed ? packs.map(p => ({id:p.name, title:p.name, detail:[p.installed ? tr("local") : size(p.size), fitName(p)].filter(Boolean).join(" · ")}))
             : models.filter(m => m.runtime === source).map(m => ({id:m.id, title:m.name, detail:m.context ? context(m.context) : labels.t(m.state)}))
+    }
+    function fitName(p) {
+        return ["gpu","split","tight","disk"].includes(p.fit) ? tr("fit." + p.fit) : ""
     }
     function engineName(c) {
         const id = active && c.source === running ? active.engine : c.source.replace(/^\+/, "")
@@ -198,7 +212,7 @@ PanelKeyCatcher {
                         [option("services", "+ " + labels.t("addService"), "Ollama · Strata")])
         }
         if (key === "model") {
-            return automatic ? recommended.map(c => option(c.family, c.label, engineName(c))) : modelOptions()
+            return automatic ? recommended.map(c => option(c.family, c.label, [engineName(c), fitName(c)].filter(Boolean).join(" · "))) : modelOptions()
         }
         if (key === "frontend") {
             const ids = ["opencode", "pi"]
@@ -210,10 +224,10 @@ PanelKeyCatcher {
             return history.map(h => option(h.id, h.id, h.rate.toFixed(1) + " tok/s"))
         }
         if (key === "tune") {
-            if (llama) return [option("context", tr("context"), context(tuning.context))]
+            if (llama) return [option("auto", tr("auto")), option("context", tr("context"), context(tuning.context))]
                 .concat(pack && pack.mtp ? [option("spec", tr("spec"), windowName(tuning.spec))] : [])
                 .concat([option("port", tr("port"), String(tuning.port))])
-            return ["balanced","speed","quality","long"].map(id => option(id, tr(id), ""))
+            return ["auto","balanced","speed","quality","long"].map(id => option(id, tr(id), ""))
             .concat(speculative ? [option("spec", tr("spec"), windowName(tuning.spec))] : [])
             .concat(["context","kv","reserve","ram","port"].map(id => option(id, tr(id), id === "context" ? context(tuning.context)
                 : id === "kv" ? cacheName(tuning.kv) : String(tuning[id]) + (["reserve","ram"].includes(id) ? " MiB" : ""))))
@@ -239,6 +253,7 @@ PanelKeyCatcher {
         if (n) cursor = (cursor + n + step) % n
     }
     function change(key) {
+        if (key === "auto") return autotune()
         const options = {context:[8192,16384,32768,65536,131072,262144].concat(pack && pack.context === 1048576 ? [524288,1048576] : []),
             kv:["int8","k8v4","fp16"].concat(!extendedCache ? [] : tuning.context > 32768
                 ? ["q4_0","int8-stream","q4_0-stream"] : ["q4_0"]), reserve:[512,768,1024,1536,2048,4096,8192], ram:[2048,4096,8192,16384,32768],
@@ -369,9 +384,19 @@ PanelKeyCatcher {
                 if (root.automatic && !root.source && root.recommended.length)
                     root.chooseModel(selected ? root.recommended.find(c => c.family === selected.family) : root.recommended[0])
                 else root.selectEngine(root.source || fallback, root.modelId, !!root.source)
+                const untuned = root.ready && root.managed && !root.active && !root.pendingTuning
+                    && !(root.snapshot.profiles || {})[[root.card.id, root.engine, root.modelId].join("/")]
                 if (root.pendingTuning && root.engine === root.pendingTuning.engine && root.modelId === root.pendingTuning.model)
                     root.tuning = root.pendingTuning
                 root.pendingTuning = null
+                if (untuned) root.autotune()
+            } else if (mode === "tune") {
+                const t = response.settings
+                if (t && root.managed && request.engine === root.engine && request.model === root.modelId) {
+                    root.tuning = root.llama ? {profile:"auto", context:t.context, port:t.port, spec:t.spec ?? null}
+                        : {profile:"auto", context:t.context, kv:t.kv, reserve:t.reserve, ram:t.ram, port:t.port, spec:t.spec ?? null}
+                    root.note = root.tr(response.measured ? "tuned.measured" : "tuned.estimated")
+                }
             } else if (mode === "preview" && response.token) {
                 root.reviewed = Object.assign({}, request, {token:response.token})
                 root.go("review")
@@ -420,7 +445,7 @@ PanelKeyCatcher {
             return [current.pinned ? tr("pinned") : automatic && winner === current ? tr("auto") : tr("manual"),
                 current.rate ? current.rate.toFixed(1) + " tok/s" : ""].filter(Boolean).join(" · ")
         if (key === "engine") return managed ? tr("configure") : active && source === running ? tr("local") : row && row.kind !== engine ? name(row.kind) : ""
-        if (key === "model") return managed && pack ? (pack.installed ? tr("local") : size(pack.size)) : row && row.context ? context(row.context) : ""
+        if (key === "model") return managed && pack ? [pack.installed ? tr("local") : size(pack.size), fitName(pack)].filter(Boolean).join(" · ") : row && row.context ? context(row.context) : ""
         if (key === "tune" && llama) return describe(tuning)
         if (key === "tune") return context(tuning.context) + " · " + cacheName(tuning.kv)
         if (key === "frontend") return client === "console" && row ? ":" + row.console : link ? ":" + link.port : ""
@@ -455,6 +480,32 @@ PanelKeyCatcher {
         border.width: Style.space(2)
         color: filled ? root.accent : "transparent"
     }
+    component Meter: ColumnLayout {
+        id: meter
+        required property string label
+        required property string amount
+        required property real free
+        required property real total
+        spacing: Style.space(4)
+        RowLayout {
+            Small { Layout.fillWidth: true; text: meter.label }
+            Small { text: meter.amount }
+        }
+        Row {
+            id: ticks
+            Layout.fillWidth: true
+            spacing: Style.space(2)
+            Repeater {
+                model: 40
+                Rectangle {
+                    required property int index
+                    height: Style.space(5)
+                    width: (ticks.width - 39 * ticks.spacing) / 40
+                    color: meter.total > 0 && index < Math.round(40 * meter.free / meter.total) ? root.accent : Util.alpha(root.ink, 0.18)
+                }
+            }
+        }
+    }
     ColumnLayout {
         anchors.fill: parent
         spacing: Style.space(10)
@@ -486,27 +537,30 @@ PanelKeyCatcher {
                 onClicked: root.refresh()
             }
         }
-        ColumnLayout {
+        Meter {
+            Layout.fillWidth: true
             visible: !!root.card.total
-            spacing: Style.space(7)
-            RowLayout {
-                Small { Layout.fillWidth: true; text: root.card.name || "" }
-                Small { text: Number.isFinite(root.card.free) ? root.labels.t("freeVram").arg((root.card.free / 1024).toFixed(1)) : "" }
-            }
-            Row {
-                id: meter
-                Layout.fillWidth: true
-                spacing: Style.space(2)
-                Repeater {
-                    model: 40
-                    Rectangle {
-                        required property int index
-                        height: Style.space(5)
-                        width: (meter.width - 39 * meter.spacing) / 40
-                        color: root.card.total && index < Math.round(40 * root.card.free / root.card.total) ? root.accent : Util.alpha(root.ink, 0.18)
-                    }
-                }
-            }
+            label: root.card.name || ""
+            free: root.card.free || 0
+            total: root.card.total || 0
+            amount: Number.isFinite(root.card.free) ? root.labels.t("freeVram").arg((root.card.free / 1024).toFixed(1)) : ""
+        }
+        Meter {
+            Layout.fillWidth: true
+            visible: !!root.memory.system
+            label: ["RAM"].concat((root.memory.engines || []).map(e => root.name(e.name === root.running && root.active ? root.active.engine : e.name)
+                + " " + (e.used / 1024).toFixed(1))).join(" · ")
+            free: root.memory.system ? root.memory.system.available : 0
+            total: root.memory.system ? root.memory.system.total : 0
+            amount: root.tr("freeRam").arg((free / 1024).toFixed(1))
+        }
+        Small {
+            Layout.fillWidth: true
+            visible: !!root.warning
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            color: Commons.Color.urgent
+            text: root.warning
         }
         RowLayout {
             visible: !!root.page && !root.reviewed
