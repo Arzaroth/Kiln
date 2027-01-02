@@ -33,6 +33,8 @@ Item {
     readonly property bool direct: contexts.length > 0
     readonly property bool local: source === "gguf" || source === "file"
     readonly property bool strata: runtime === "strata"
+    readonly property bool managed: runtime.startsWith("kiln-")
+    readonly property string warning: strata ? "replaceWarning" : managed ? "managedWarning" : "tagWarning"
     readonly property bool busy: lookup.running || install.running
     readonly property color ink: Commons.Color.popups.text
     readonly property color accent: Commons.Color.accent
@@ -41,9 +43,10 @@ Item {
         : Math.max(Style.space(270), layout.implicitHeight)
 
     function t(key) { return labels.t(key) }
+    function title(engine) { return ({"kiln-basalt":"Basalt", "kiln-llama":"llama.cpp"})[engine] || engine }
     function gib(n) { return Number.isFinite(n) ? Commons.I18n.formatNumber(n, 1) + " GiB" : "?" }
     function request() {
-        return {runtime: runtime, source: strata ? "strata" : source, context: contextSize,
+        return {runtime: runtime, source: strata ? "strata" : managed ? "hf" : source, context: contextSize,
                 name: local ? tag.text.trim() : name, variant: variant, webui: webui,
                 query: local ? "" : field.text.trim(), path: local ? field.text.trim() : ""}
     }
@@ -244,13 +247,13 @@ Item {
             RowLayout {
                 Label { text: root.t("runtime") }
                 Action {
-                    text: root.runtime + (root.engines.length > 1 ? "  ›" : "")
+                    text: root.title(root.runtime) + (root.engines.length > 1 ? "  ›" : "")
                     selected: true
                     onClicked: root.choose(root.engines[(root.engines.indexOf(root.runtime) + 1) % root.engines.length], "ollama")
                 }
             }
             RowLayout {
-                visible: !root.strata
+                visible: !root.strata && !root.managed
                 Repeater {
                     model: ["ollama", "hf", "gguf", "file"]
                     Action {
@@ -264,7 +267,7 @@ Item {
             }
             Label {
                 font.pixelSize: Style.font.bodySmall
-                text: root.t(root.strata ? "strataHint" : root.local ? root.source === "gguf" ? "ggufHint" : "fileHint" : "searchHint")
+                text: root.t(root.strata ? "strataHint" : root.managed ? "managedHint" : root.local ? root.source === "gguf" ? "ggufHint" : "fileHint" : "searchHint")
             }
             Field {
                 id: field
@@ -348,7 +351,7 @@ Item {
         }
         Label {
             visible: !!root.review && !list.visible
-            text: root.review ? root.runtime + " / " + root.review.model : ""
+            text: root.review ? root.title(root.runtime) + " / " + root.review.model : ""
             font.bold: true
         }
         ColumnLayout {
@@ -395,13 +398,17 @@ Item {
                     ]
                     if (r.diskUpperBound && Number.isFinite(r.free.disk) && r.free.disk < r.disk + 0.5) lines.push(root.t("diskWarning"))
                     if (r.limit) lines.push(root.t("contextLimit") + "  " + r.limit)
+                    if (r.reused) lines.push(root.t("reused") + "  " + root.gib(r.reused))
+                    if (r.fit) lines.push(root.t("placement") + "  " + root.t("studio.fit." + r.fit))
+                    if (r.parts && r.parts.length) lines.push(root.t("includes") + "  " + r.parts.map(p => root.t("part." + p)).join(", "))
+                    if (r.similar) lines.push(root.t("similar").arg(r.similar.name).arg(r.similar.rate.toFixed(1)))
                     if (r.quant) lines.push(root.t("quant") + "  " + r.quant)
                     if (r.base) lines.push("FROM " + r.base)
                     if (r.heuristic) lines.push(root.t("roughCache"))
                     return lines.join("\n")
                 }
             }
-            Label { text: root.t(root.strata ? "replaceWarning" : "tagWarning") }
+            Label { text: root.t(root.warning) }
             Action {
                 Layout.fillWidth: true
                 text: root.t(root.strata ? "replace" : "install")
@@ -452,7 +459,7 @@ Item {
         selectedIndex: 0
         message: !root.review ? "" : root.review.model
                  + (root.strata ? " · " + root.contextSize / 1024 + "K\n" + root.t("memoryNeed") + "  " + root.gib(root.review.need) : "")
-                 + "\n" + root.t(root.strata ? "replaceWarning" : "tagWarning")
+                 + "\n" + root.t(root.warning)
                  + (root.webui ? "\n" + root.t("routeWarning") : "")
         cancelText: root.t("cancel")
         confirmText: root.t(root.strata ? "replaceShort" : "install")
