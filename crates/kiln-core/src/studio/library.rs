@@ -439,11 +439,23 @@ async fn plan(query: &Query<'_>) -> Result<(Choice, Value)> {
     let mut missing = 0;
     let mut reused = 0;
     let mut damaged = vec![];
+    let recorded = if basalt {
+        packs::downloads()?
+            .into_iter()
+            .map(|(name, asset)| (format!("{name}.basalt"), asset))
+            .collect()
+    } else {
+        llama::assets()?
+    };
     let mut state = vec![];
     for (name, asset) in &choice.files {
         let identity = file_identity(&target(query.engine, name)?)?;
         let wrong = identity.is_some_and(|id| id[2] != asset.1);
         if wrong {
+            ensure!(
+                recorded.get(name).is_some_and(|known| known.2 == asset.2),
+                "{name} already exists and Kiln did not download it. Move it aside first."
+            );
             damaged.push(name.clone());
         }
         if identity.is_none() || wrong {
@@ -536,7 +548,7 @@ pub(crate) async fn install(query: &Query<'_>, token: &str) -> Result<()> {
                 "{name} does not match its checksum. Move it aside, then add the model again."
             );
         } else {
-            wanted.push((file, asset));
+            wanted.push((file, asset, damaged.contains(name)));
         }
     }
     let mut library = load()?;
@@ -548,7 +560,7 @@ pub(crate) async fn install(query: &Query<'_>, token: &str) -> Result<()> {
         files: if known {
             vec![]
         } else {
-            wanted.iter().map(|(file, _)| file.clone()).collect()
+            wanted.iter().map(|(file, ..)| file.clone()).collect()
         },
     };
     if let Some(model) = choice.model {
@@ -563,8 +575,8 @@ pub(crate) async fn install(query: &Query<'_>, token: &str) -> Result<()> {
         );
     }
     save("library", &json!(library))?;
-    for (file, asset) in &wanted {
-        fetch(file, asset, false, true).await?;
+    for (file, asset, replace) in &wanted {
+        fetch(file, asset, false, *replace).await?;
     }
     entry.files.clear();
     wire::progress("complete", 0, 0);
