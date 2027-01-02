@@ -29,7 +29,7 @@ Abilities do not appear in `/v1/models`, because chat apps would offer them as c
 
 The fourth entry of the catalog is the router that picks tools for Ajax in Odysseus. Launcher offers it next to Odysseus and not under **API for apps**, and the gateway has no endpoint for it. [Installation](../../crates/kiln-core/src/studio/router.rs) fetches one commit of the Jeff server, installs the packages from its lock file, and checks the base model and both adapters by SHA-256. It then asks for one decision, because the first one compiles GPU code for about 30 seconds and Odysseus waits 30 at most. The compiled code stays in the router's folder.
 
-The [Odysseus link](../../crates/kiln-core/src/studio/front.rs) starts the router on a private socket at the first decision. Starting takes about 8 seconds, later decisions about 50 ms. It stops after ten minutes without one, when the link stops and within seconds of gaming mode or of turning it off. An entry under `routers` in `models.json` takes priority.
+The [Odysseus link](../../crates/kiln-core/src/studio/front.rs) starts the router on a private socket at the first decision. Starting takes about 8 seconds, later decisions about 50 ms. It stops after ten minutes without one, when the link stops and within seconds of gaming mode or of turning it off, even while it starts. Decisions that were waiting then fail. An entry under `routers` in `models.json` takes priority.
 
 ## Sources
 
