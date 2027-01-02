@@ -75,6 +75,7 @@ PanelKeyCatcher {
     readonly property var packs: llama ? snapshot.gguf || [] : snapshot.packs || []
     readonly property var history: snapshot.history || []
     readonly property var links: snapshot.frontends || {}
+    readonly property var api: snapshot.gateway || {}
     readonly property var link: links[client] || null
     readonly property var active: snapshot.active || null
     readonly property bool managed: source.startsWith("+")
@@ -233,6 +234,11 @@ PanelKeyCatcher {
             .concat(["context","kv","reserve","ram","port"].map(id => option(id, tr(id), id === "context" ? context(tuning.context)
                 : id === "kv" ? cacheName(tuning.kv) : String(tuning[id]) + (["reserve","ram"].includes(id) ? " MiB" : ""))))
         }
+        if (key === "gateway") {
+            if (!api.enabled) return [option("on", tr("gateway.on"), "127.0.0.1:" + (api.port || 18100))]
+            return [option("address", tr("gateway.address"), "http://127.0.0.1:" + api.port + "/v1"), option("key", tr("gateway.key"), "••••"),
+                option("switch", tr("gateway.switch"), tr(api.switch ? "on" : "off")), option("off", tr("gateway.off"))]
+        }
         if (key === "review") return [option("cancel",labels.t("cancel")), option("apply", tr(prompt))]
             .concat(crowd.length ? [option("unload", tr("unloadFirst"), crowd.join(", "))] : [])
         return []
@@ -274,6 +280,7 @@ PanelKeyCatcher {
         }
         if (row && !downloaded) items.push("benchmark")
         items.push("history")
+        items.push("gateway")
         if (link && client !== "custom") items.push("disconnect")
         if (active) items.push("stop")
         if (managed && pack && pack.installed && !(active && active.model === modelId)) items.push("delete")
@@ -284,7 +291,7 @@ PanelKeyCatcher {
         if (!page) {
             const key = actions[index]
             if (!key || (key === primary && !canRun)) return
-            if (routes.includes(key) || key === "history" || key === "tune") return go(key)
+            if (routes.includes(key) || key === "history" || key === "tune" || key === "gateway") return go(key)
             if (key === "replace") return replaceModel(row)
             if (key === "open") {
                 if (!link && client !== "console") return backend.launch(modelId, client)
@@ -304,6 +311,7 @@ PanelKeyCatcher {
         const item = choices[index]
         if (!item) return
         if (page === "tune") return change(item.id)
+        if (page === "gateway") return manageApi(item.id)
         if (page === "review") {
             const request = Object.assign({}, reviewed)
             delete request.loaded
@@ -330,6 +338,20 @@ PanelKeyCatcher {
             port.text = String(link ? link.port : ports[client] || "")
         }
         go("")
+    }
+    function manageApi(id) {
+        if (id === "address") Util.execArgv(["wl-copy", "--", "http://127.0.0.1:" + api.port + "/v1"])
+        else if (id === "key") Util.execArgv(["sh", "-c", "\"$1\" gateway key | wl-copy --sensitive --trim-newline", "kiln", backend.cli])
+        else return run("preview", id === "off" ? {action:"ungateway"}
+            : {action:"gateway", port:api.port || 18100, switch:id === "switch" ? !api.switch : !!api.switch})
+        note = tr("copied")
+    }
+    function lastChoice() {
+        const last = api.last
+        if (!api.enabled || !last || !last.model) return tr("gateway.hint")
+        const known = (list, key, value) => list.includes(value) ? tr(key + "." + value) : ""
+        return tr("gateway.last").arg(Models.clean(last.model, 80)).arg(known(["chat","code","tools","long","vision"], "task", last.task))
+            .arg(known(["conversation","context","preferred","fastest","ready","available","requested"], "why", last.reason))
     }
     function run(mode, request) {
         problem = ""
@@ -431,6 +453,8 @@ PanelKeyCatcher {
                 + (router ? " · " + router.model + " :" + router.port : "")
         }
         if (prompt === "benchmark") return modelId
+        if (prompt === "ungateway") return "kiln/auto"
+        if (prompt === "gateway") return "kiln/auto · http://127.0.0.1:" + reviewed.port + "/v1\n" + tr("gateway.switch") + " · " + tr(reviewed.switch ? "on" : "off")
         const plan = process.response
         if (prompt === "delete") return modelId + "\n" + size(plan.size)
         if (prompt === "switch") return name(active.engine) + " · " + active.model + "\n→ " + name(engine) + " · " + modelId + "\n" + describe(tuning)
@@ -459,6 +483,7 @@ PanelKeyCatcher {
         if (key === "frontend") return client === "console" && row ? ":" + row.console : link ? ":" + link.port : ""
         if (key === "stop" && active) return active.model
         if (key === "disconnect") return clientName(client)
+        if (key === "gateway") return api.enabled ? ":" + api.port : tr("off")
         if (key === "history") return history.length ? history[0].rate.toFixed(1) + " tok/s" : ""
         return ""
     }
@@ -615,7 +640,7 @@ PanelKeyCatcher {
             text: root.reviewed ? root.tr(root.llama && ["start","switch","install"].includes(root.prompt) ? "review.llama." + root.prompt
                 : root.prompt === "delete" && root.pack && !root.pack.downloadable ? "review.deleteLocal"
                 : root.prompt === "install" && root.pack && !root.pack.downloadable ? "review.engineOnly" : "review." + root.prompt)
-                : root.page === "tune" ? root.describe(root.tuning) : root.page === "history" ? root.tr(root.history.length ? "measured" : "noRuns")
+                : root.page === "gateway" ? root.lastChoice() : root.page === "tune" ? root.describe(root.tuning) : root.page === "history" ? root.tr(root.history.length ? "measured" : "noRuns")
                 : root.page === "engine" && !root.builds.length ? root.tr("noGpu")
                 : root.page === "model" && !root.choices.length ? root.labels.t("noEngines") : ""
             visible: !!text
