@@ -452,6 +452,12 @@ test("Auto names the first difference that decided the engine", () => {
     assert.equal(why(plain, choice("b", {state:"loaded"})), "b loaded")
     assert.equal(why(choice("a", {installed:false}), choice("b")), "b installed")
     assert.equal(why(choice("a", {fit:"disk"}), choice("b")), "b fit")
+    assert.equal(why(plain, choice("b", {state:"ready"})), "b installed")
+    assert.equal(why(choice("a", {fit:"gpu", size:1}), choice("b", {fit:"gpu", size:2})), "b fit")
+    const disks = [choice("a", {fit:"disk", size:8}), choice("b", {fit:"disk", size:4})]
+    assert.equal(why(...disks), "a first")
+    assert.equal(why(...disks.reverse()), "b first")
+    assert.equal(why(choice("a", {fit:""}), choice("b", {fit:"", size:2})), "a first")
     assert.equal(why(plain, choice("b")), "a first")
 })
 

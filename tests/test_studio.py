@@ -119,6 +119,8 @@ def simulate():
         return
     if program == "nvidia-smi" and mode == "cpu":
         return
+    if program == "nvidia-smi" and "compute-apps" in args[0] and (home / "stuck").exists():
+        time.sleep(10)
     if program == "nvidia-smi":
         print(f"RTX 4080 SUPER, {os.getenv('CAP', '8.9')}, GPU-1, 16384, 15000")
     elif program == "df":
@@ -341,6 +343,17 @@ class Studio(unittest.TestCase):
         self.assertFalse((self.root / "paused.json").exists())
         self.assertFalse((self.store / "resume").exists())
         self.assertEqual(self.status()["profiles"][f"GPU-1/{ENGINE}/{PACK}"]["profile"], "balanced")
+
+    def test_slow_memory_query_does_not_delay_readiness(self):
+        self.apply("install", **self.settings)
+        (self.home / "loading").touch()
+        (self.home / "stuck").touch()
+        token = self.preview("start", **self.settings)["token"]
+        start = time.monotonic()
+        self.cli("studio", "apply", "--data", json.dumps(dict(self.settings, action="start", token=token)))
+        self.assertLess(time.monotonic() - start, 6)
+        (self.home / "stuck").unlink()
+        self.apply("stop")
 
     def test_loading_reports_progress(self):
         self.apply("install", **self.settings)
