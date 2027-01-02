@@ -23,6 +23,7 @@ const DIMENSIONS: usize = 512;
 const PASSAGE: usize = 1200;
 const NEAR: f32 = 0.52;
 const FILES: usize = 20_000;
+const ASKED: usize = 2000;
 const QUESTION: &str = "Instruct: Given a question, retrieve passages that answer it\nQuery: ";
 
 #[derive(Default, Serialize, Deserialize)]
@@ -61,6 +62,8 @@ struct Passage {
 struct Document {
     stamp: [u64; 3],
     passages: Vec<Passage>,
+    #[serde(default)]
+    unread: bool,
 }
 
 type Index = BTreeMap<PathBuf, Document>;
@@ -111,20 +114,27 @@ fn readable(path: &Path) -> Option<u64> {
     }
 }
 
+fn direct(path: &Path) -> bool {
+    path.canonicalize().is_ok_and(|real| real == path)
+}
+
 fn walk(folders: &BTreeSet<PathBuf>) -> BTreeMap<PathBuf, [u64; 3]> {
     use std::os::unix::fs::MetadataExt;
     let mut found = BTreeMap::new();
     let mut queue: Vec<_> = folders.iter().cloned().collect();
     while let Some(folder) = queue.pop() {
+        if !direct(&folder) {
+            continue;
+        }
         for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
             let name = entry.file_name();
-            let name = name.to_string_lossy();
+            let Some(name) = name.to_str() else { continue };
             let Ok(info) = entry.metadata() else { continue };
             if name.starts_with('.') || found.len() >= FILES {
                 continue;
             }
             if info.is_dir() {
-                if !matches!(&*name, "node_modules" | "target" | "vendor" | "__pycache__") {
+                if !matches!(name, "node_modules" | "target" | "vendor" | "__pycache__") {
                     queue.push(entry.path());
                 }
             } else if info.is_file()
@@ -143,6 +153,7 @@ async fn scan(folders: BTreeSet<PathBuf>) -> Result<BTreeMap<PathBuf, [u64; 3]>>
 }
 
 async fn contents(file: &Path) -> Result<String> {
+    ensure!(direct(file), "This file moved");
     static HIDDEN: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?is)<script.*?</script>|<style.*?</style>|<!--.*?-->|<[^>]*>").unwrap()
     });
@@ -238,6 +249,7 @@ async fn document(
     Ok(Document {
         stamp,
         passages: found,
+        unread: false,
     })
 }
 
@@ -259,7 +271,17 @@ async fn update(abilities: &Abilities) -> Result<()> {
         wire::progress("index", done as u64, total);
         studio::installed("search")?;
         let Ok(text) = contents(&file).await else {
-            index.remove(&file);
+            if direct(&file) {
+                let doc = index.entry(file).or_insert(Document {
+                    stamp: [0; 3],
+                    passages: vec![],
+                    unread: true,
+                });
+                doc.stamp = [0; 3];
+                doc.unread = true;
+            } else {
+                index.remove(&file);
+            }
             continue;
         };
         match document(abilities, &file, &text, stamp).await {
@@ -283,8 +305,9 @@ pub(crate) fn status() -> Result<Value> {
         .folders
         .iter()
         .map(|folder| {
-            let files = index.keys().filter(|file| file.starts_with(folder)).count();
-            json!({"path":folder,"files":files})
+            let docs = index.iter().filter(|(file, _)| file.starts_with(folder));
+            let (unread, files): (Vec<_>, Vec<_>) = docs.partition(|(_, doc)| doc.unread);
+            json!({"path":folder,"files":files.len(),"unread":unread.len()})
         })
         .collect();
     Ok(json!({"folders":folders,"memories":sources.memories}))
@@ -321,9 +344,21 @@ pub(crate) async fn plan(action: &str, text: &str) -> Result<Value> {
                     .any(|known| folder.starts_with(known)),
                 "This folder is already included"
             );
-            let files = scan([folder.clone()].into()).await?.len();
-            ensure!(files > 0, "No text, Markdown, HTML or PDF files here");
-            Ok(json!({"path":folder,"files":files}))
+            let files = scan([folder.clone()].into()).await?;
+            ensure!(
+                !files.is_empty(),
+                "No text, Markdown, HTML or PDF files here"
+            );
+            let pdf = |file: &PathBuf| {
+                file.extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+            };
+            if files.keys().all(pdf) {
+                output(Command::new("pdftotext").arg("-v"), &[], 10)
+                    .await
+                    .context("Install pdftotext from Poppler to read PDF files")?;
+            }
+            Ok(json!({"path":folder,"files":files.len()}))
         }
         "unindex" => {
             ensure!(sources.folders.contains(Path::new(text)), "Unknown folder");
@@ -424,8 +459,7 @@ impl Reader {
         if index.is_empty() || question.trim().is_empty() {
             return Ok(vec![]);
         }
-        let question: String = question.chars().take(2000).collect();
-        let wanted = embed(abilities, &[format!("{QUESTION}{question}")]).await?;
+        let wanted = embed(abilities, &[format!("{QUESTION}{}", ends(question))]).await?;
         let mut hits: Vec<_> = index
             .iter()
             .flat_map(|(file, doc)| doc.passages.iter().map(move |passage| (file, passage)))
@@ -487,6 +521,16 @@ impl Reader {
         }
         hits.len()
     }
+}
+
+fn ends(text: &str) -> String {
+    let count = text.chars().count();
+    if count <= ASKED {
+        return text.into();
+    }
+    let half = ASKED / 2;
+    let first = text.chars().take(half);
+    first.chain(text.chars().skip(count - half)).collect()
 }
 
 fn plain(content: &Value) -> String {
@@ -575,6 +619,17 @@ mod tests {
             found.iter().map(|text| letters(text)).sum::<usize>(),
             letters(&long)
         );
+    }
+
+    #[test]
+    fn long_questions_keep_both_ends() {
+        assert_eq!(ends("When?"), "When?");
+        let question = ends(&format!(
+            "Lease {}\nWhen is the deadline?",
+            "é".repeat(3000)
+        ));
+        assert_eq!(question.chars().count(), ASKED);
+        assert!(question.starts_with("Lease") && question.ends_with("\nWhen is the deadline?"));
     }
 
     #[test]

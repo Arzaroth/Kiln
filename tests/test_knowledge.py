@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import json
+import os
+from pathlib import Path
 import time
 import unittest
 
@@ -42,6 +44,7 @@ class Knowledge(unittest.TestCase):
         self.write(".hidden.md", "water the tomato plants every second evening")
         self.write("node_modules/a.md", "water the tomato plants every second evening")
         (self.docs / "away.md").symlink_to("/etc/passwd")
+        Path(os.fsdecode(bytes(self.docs) + b"/odd\xff.txt")).write_text("water the tomato plants every second evening")
         (self.home / ".private").mkdir()
         empty = self.home / "Empty"
         empty.mkdir()
@@ -51,7 +54,7 @@ class Knowledge(unittest.TestCase):
         self.assertEqual((plan["path"], plan["files"]), (str(self.docs), 2))
         self.assertEqual(self.known()["folders"], [])
         self.apply("index", text="~/Docs")
-        self.assertEqual(self.known()["folders"], [dict(path=str(self.docs), files=2)])
+        self.assertEqual(self.known()["folders"], [dict(path=str(self.docs), files=2, unread=0)])
         self.preview("index", text=str(self.docs), error=True)
         self.assertEqual(self.search("water the tomato plants every evening"), ["garden.md"])
         self.assertEqual(self.search("repair the bicycle chain"), ["page.html"])
@@ -80,6 +83,40 @@ class Knowledge(unittest.TestCase):
         (self.home / "broken").unlink()
         self.cli("knowledge", "refresh")
         self.assertEqual(self.search("fold the paper crane wings"), ["later.md"])
+
+    def test_a_folder_turned_into_a_link_is_not_followed(self):
+        self.apply("enable", engine="search")
+        self.apply("index", text=str(self.docs))
+        private = self.home / ".private"
+        private.mkdir()
+        (private / "diary.md").write_text("water the tomato plants every second evening")
+        self.docs.rename(self.home / "Old")
+        self.docs.symlink_to(private)
+        self.cli("knowledge", "refresh")
+        self.assertEqual(self.search("water the tomato plants every evening"), [])
+        self.assertEqual(self.known()["folders"], [dict(path=str(self.docs), files=0, unread=0)])
+
+    def test_unreadable_pdfs_are_reported_and_keep_their_passages(self):
+        self.apply("enable", engine="search")
+        (self.docs / "garden.md").unlink()
+        self.write("lease.pdf", "the lease ends on the last day of march")
+        self.assertIn("Poppler", self.preview("index", text=str(self.docs), error=True))
+        reader = self.home / "pdftotext"
+        reader.write_text('#!/bin/sh\n[ "$1" = -v ] || exec /usr/bin/cat "$4"\n')
+        reader.chmod(0o755)
+        self.apply("index", text=str(self.docs))
+        self.assertEqual(self.search("when the lease ends"), ["lease.pdf"])
+        reader.unlink()
+        self.write("lease.pdf", "the lease ends on the first day of april this year")
+        self.write("new.pdf", "the boiler is serviced every autumn")
+        self.cli("knowledge", "refresh")
+        self.assertEqual(self.search("when the lease ends"), ["lease.pdf"])
+        self.assertEqual(self.known()["folders"][0]["unread"], 2)
+        reader.write_text('#!/bin/sh\nexec /usr/bin/cat "$4"\n')
+        reader.chmod(0o755)
+        self.cli("knowledge", "refresh")
+        self.assertEqual(self.search("the boiler is serviced every autumn"), ["new.pdf"])
+        self.assertEqual(self.known()["folders"], [dict(path=str(self.docs), files=2, unread=0)])
 
     def test_only_the_knowledge_model_sees_passages_and_memories(self):
         local = self.runtime("local")
