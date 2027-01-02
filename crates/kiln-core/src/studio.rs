@@ -21,6 +21,7 @@ mod bench;
 mod front;
 mod llama;
 mod packs;
+mod switch;
 mod tune;
 
 type Asset = (String, u64, String);
@@ -49,6 +50,7 @@ struct Request {
     profile: String,
     spec: Option<u8>,
     token: String,
+    unload: bool,
 }
 fn root() -> Result<PathBuf> {
     Ok(config()?.join("studio"))
@@ -412,15 +414,10 @@ pub(crate) async fn pause_for_game() -> Result<()> {
     if active.is_null() {
         return Ok(());
     }
-    check_stop(&active)?;
     if !unit_running(&unit(&active)?).await? {
         return stop().await;
     }
-    let identity = tune::identity(&request(&active)?).unwrap_or_default();
-    save(
-        "resume",
-        &json!({"request":active["request"],"identity":identity}),
-    )?;
+    save("resume", &switch::running(&active)?)?;
     if let Err(error) = stop().await {
         forget("resume")?;
         return Err(error);
@@ -435,15 +432,7 @@ pub(crate) async fn resume_after_game() -> Result<()> {
         return Ok(());
     }
     forget("resume")?;
-    let mut r = request(&saved)?;
-    r.action = "start".into();
-    ensure!(
-        tune::identity(&r)? == saved["identity"],
-        "Model files changed"
-    );
-    let plan = r.plan().await?;
-    bench::launch(r, &plan).await?;
-    Ok(())
+    switch::restore(&saved).await
 }
 
 fn forget(name: &str) -> Result<()> {
@@ -597,13 +586,52 @@ impl Request {
             let (endpoint, _) = runtime::target(&self.model, "opencode").await?;
             return Ok(json!({"endpoint":endpoint,"active":active,"gpu":gpu().await["id"]}));
         }
-        if !matches!(self.action.as_str(), "install" | "start" | "optimize") {
+        if !matches!(
+            self.action.as_str(),
+            "install" | "start" | "switch" | "optimize"
+        ) {
             return front::plan(self).await;
         }
         let card = gpu().await;
-        if self.engine == llama::ENGINE {
-            return llama::plan(self, &card).await;
+        let switching = self.action == "switch";
+        ensure!(
+            switching || active.is_null(),
+            "Stop the managed engine first"
+        );
+        ensure!(!switching || !active.is_null(), "Start an engine first");
+        let mut plan = if self.engine == llama::ENGINE {
+            llama::plan(self, &card).await?
+        } else {
+            self.basalt_plan(&card).await?
+        };
+        if self.action != "install" {
+            self.check_launch(&active)?;
+            plan["loaded"] = json!(switch::loaded().await);
         }
+        if switching {
+            plan["previous"] = switch::running(&active)?;
+        }
+        Ok(plan)
+    }
+
+    fn check_launch(&self, active: &Value) -> Result<()> {
+        ensure!(
+            !config()?.join("paused.json").try_exists()?,
+            "Turn gaming mode off first"
+        );
+        ensure!(
+            runtime::endpoints(&Default::default())?
+                .get(endpoint_name(&self.engine))
+                .is_none_or(|endpoint| endpoint.managed.is_some()),
+            "Reserved endpoint name in use"
+        );
+        if active["request"]["port"] != self.port {
+            std::net::TcpListener::bind(("127.0.0.1", self.port)).context("Engine port in use")?;
+        }
+        Ok(())
+    }
+
+    async fn basalt_plan(&self, card: &Value) -> Result<Value> {
         ensure!(
             cfg!(target_arch = "x86_64")
                 && card["engines"]
@@ -616,7 +644,6 @@ impl Request {
         let dir = engine_dir(&self.engine)?;
         let pack = pack_path(&self.model)?;
         let ready = dir.join("ready").is_file() && dir.join("bin/basalt").is_file();
-        ensure!(active.is_null(), "Stop the managed engine first");
         let asset = packs::downloads()?.remove(&self.model);
         let identity = packs::identity(&self.model)?;
         let size = asset
@@ -641,22 +668,12 @@ impl Request {
             engine_asset(&self.engine)?.1
         } + if present { 0 } else { size };
         if self.action != "install" {
-            ensure!(
-                !config()?.join("paused.json").try_exists()?,
-                "Turn gaming mode off first"
-            );
             self.validate()?;
             ensure!(ready && present, "Install this engine and pack first");
         }
         let build = &engine_asset(&self.engine)?.0;
         if self.action == "install" {
             check_space(download).await?;
-        } else {
-            ensure!(
-                !runtime::endpoints(&Default::default())?.contains_key(endpoint_name(&self.engine)),
-                "Reserved endpoint name in use"
-            );
-            std::net::TcpListener::bind(("127.0.0.1", self.port)).context("Engine port in use")?;
         }
         Ok(
             json!({"gpu":card["id"],"ready":ready,"download":download,"build":build,"pack":asset,"identity":identity,"existing":existing,"replace":replace}),
@@ -680,6 +697,7 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
         return Ok(());
     }
     let token = std::mem::take(&mut r.token);
+    let unload = std::mem::take(&mut r.unload);
     let _lock = if operation == "apply" {
         Some(stack::install_lock()?)
     } else {
@@ -690,7 +708,8 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
     if operation == "preview" {
         println!(
             "{}",
-            json!({"token":expected,"download":plan["download"],"build":plan["build"],"router":plan["router"],"replace":plan["replace"]})
+            json!({"token":expected,"download":plan["download"],"build":plan["build"],"router":plan["router"],"replace":plan["replace"],
+                "loaded":plan["loaded"],"links":plan["previous"]["links"]})
         );
         return Ok(());
     }
@@ -703,8 +722,13 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
         "install" if r.engine == llama::ENGINE => llama::install(&plan).await?,
         "install" => install(&r, &plan).await?,
         "stop" => stop().await?,
-        "start" | "optimize" => {
-            r = bench::launch(r, &plan).await?;
+        "start" | "switch" | "optimize" => {
+            r.action = if r.action == "switch" {
+                "start".into()
+            } else {
+                r.action
+            };
+            r = switch::launch(r, &plan, unload).await?;
             let mut profiles = read("profiles")?;
             profiles[format!("{}/{}/{}", plan["gpu"].as_str().unwrap(), r.engine, r.model)] =
                 json!(r);
