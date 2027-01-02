@@ -160,7 +160,7 @@ def simulate():
         elif args[0] == "context":
             print("unix:///test")
         elif args[0] == "info":
-            print("test")
+            print((home / "daemon").read_text() if (home / "daemon").exists() else "test")
         else:
             assert args[0] == "compose" and "--project-name" in args and "-v" not in args
             doc = json.load(sys.stdin)
@@ -573,8 +573,22 @@ class Studio(unittest.TestCase):
         self.apply("disconnect", client="webui")
         self.apply("stop")
 
+    def test_switch_leaves_a_link_on_another_daemon_alone(self):
+        self.apply("install", **self.settings)
+        self.apply("start", **self.settings)
+        self.apply("connect", client="webui", model=f"kiln-basalt/{PACK}", port=port())
+        before = self.link("webui")
+        (self.home / "daemon").write_text("other")
+        (self.home / "deployment").unlink()
+        self.assertIn("webui did not reconnect", self.apply("switch", failure="daemon-changed", **self.settings))
+        self.assertEqual(self.link("webui"), before)
+        self.assertFalse((self.home / "deployment").exists())
+        (self.home / "daemon").unlink()
+        self.apply("disconnect", client="webui")
+        self.apply("stop")
+
     def test_launch_makes_room_and_reloads_on_failure(self):
-        calls = []
+        calls, refuse = [], []
 
         class Other(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -590,6 +604,8 @@ class Studio(unittest.TestCase):
                 self.reply(data=[dict(id="big", status="loaded" if loaded else "unloaded")])
 
             def do_POST(self):
+                if refuse and self.path.endswith("/load"):
+                    return self.send_error(500)
                 calls.append(self.path.split("/")[-1])
                 self.reply(model="big", loaded=calls[-1] == "load")
 
@@ -606,6 +622,14 @@ class Studio(unittest.TestCase):
             self.cli("studio", "apply", "--data", json.dumps(data))
             self.assertEqual(calls[2:], ["unload"])
             self.assertEqual(self.preview("switch", **self.settings)["loaded"], [])
+            calls.append("load")
+            refuse.append(True)
+            other = self.second_pack()
+            data = dict(other, action="switch", token=self.preview("switch", **other)["token"], unload=True)
+            message = self.cli("studio", "apply", "--data", json.dumps(data), MODE="reject", error=True)
+            self.assertIn("Could not reload local/big", message)
+            self.assertIn("Restored the previous engine", message)
+            self.assertEqual(self.status()["active"]["model"], PACK)
             self.apply("stop")
 
     def test_gguf(self):
