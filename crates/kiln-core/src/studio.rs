@@ -23,6 +23,7 @@ mod front;
 pub(crate) mod library;
 mod llama;
 mod packs;
+mod router;
 mod switch;
 mod tune;
 pub(crate) use abilities::installed;
@@ -232,7 +233,7 @@ async fn status() -> Result<Value> {
     }
     let history = read("history")?;
     Ok(
-        json!({"gateway":gateway::status()?,"abilities":abilities::list(),"knowledge":knowledge::status()?,"gpu":card,"packs":packs,"gguf":gguf,"problem":problem,"installed":installed,"active":active["request"],"memory":usage,
+        json!({"gateway":gateway::status()?,"abilities":abilities::list(&card),"knowledge":knowledge::status()?,"gpu":card,"packs":packs,"gguf":gguf,"problem":problem,"installed":installed,"active":active["request"],"memory":usage,
         "profiles":read("profiles")?,"history":history,"frontends":links}),
     )
 }

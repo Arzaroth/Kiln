@@ -10,6 +10,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
+use std::sync::Arc;
 use tokio::net::UnixListener;
 
 fn check(client: &str) -> Result<()> {
@@ -26,16 +27,32 @@ fn check(client: &str) -> Result<()> {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ToolRouter {
-    port: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    port: Option<u16>,
     model: String,
     think: String,
 }
 
 impl ToolRouter {
-    fn endpoint(&self) -> Endpoint {
+    fn managed() -> Self {
+        Self {
+            port: None,
+            model: "ajax-router".into(),
+            think: "ajax-think-router".into(),
+        }
+    }
+
+    async fn ask(&self, own: &router::Router, data: Value) -> Result<Value> {
+        let Some(port) = self.port else {
+            return own.decide(abilities::installed(router::NAME)?, &data).await;
+        };
+        wire::query(&Self::endpoint(port), "/v1/systemone", Some(data)).await
+    }
+
+    fn endpoint(port: u16) -> Endpoint {
         Endpoint {
             kind: "openai".into(),
-            port: self.port,
+            port,
             key_env: None,
             managed: None,
             context: None,
@@ -45,13 +62,22 @@ impl ToolRouter {
     }
 
     async fn validate(&self) -> Result<()> {
+        let Some(port) = self.port else {
+            let own = Self::managed();
+            ensure!(
+                self.model == own.model && self.think == own.think,
+                "Invalid tool router"
+            );
+            abilities::installed(router::NAME)?;
+            return Ok(());
+        };
         ensure!(
-            self.port >= 1024
+            port >= 1024
                 && crate::catalog::valid(&self.model, "")
                 && crate::catalog::valid(&self.think, ""),
             "Invalid tool router"
         );
-        let models = wire::query(&self.endpoint(), "/v1/models", None).await?;
+        let models = wire::query(&Self::endpoint(port), "/v1/models", None).await?;
         ensure!(
             [&self.model, &self.think].iter().all(|id| models["models"]
                 .as_array()
@@ -93,11 +119,14 @@ pub(super) async fn plan(r: &Request) -> Result<Value> {
 }
 
 fn tool_router(client: &str, model: &str) -> Result<Option<ToolRouter>> {
-    Ok(if client == "odysseus" {
-        crate::catalog::additions::<ToolRouter>("routers")?.remove(model)
-    } else {
-        None
-    })
+    if client != "odysseus" {
+        return Ok(None);
+    }
+    let chosen = crate::catalog::additions::<ToolRouter>("routers")?.remove(model);
+    let name = model.rsplit('/').next().unwrap_or_default();
+    let ajax = name.to_ascii_lowercase().starts_with("ajax");
+    Ok(chosen
+        .or_else(|| (ajax && abilities::installed(router::NAME).is_ok()).then(ToolRouter::managed)))
 }
 
 async fn describe(
@@ -465,6 +494,9 @@ pub(super) async fn relay(client: &str) -> Result<()> {
     if client == "odysseus" && !plan["router"].is_null() {
         let spec: ToolRouter = serde_json::from_value(plan["router"].clone())?;
         let key = bearer.clone();
+        let own = Arc::new(router::Router::default());
+        let idle = own.clone();
+        tokio::spawn(async move { idle.rest().await });
         app = app.route(
             "/v1/systemone",
             post(
@@ -477,7 +509,7 @@ pub(super) async fn relay(client: &str) -> Result<()> {
                     if data["model"] != spec.model && data["model"] != spec.think {
                         return Err(StatusCode::BAD_REQUEST);
                     }
-                    wire::query(&spec.endpoint(), "/v1/systemone", Some(data))
+                    spec.ask(&own, data)
                         .await
                         .map(|v| {
                             (
