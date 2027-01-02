@@ -25,6 +25,12 @@ Audio stays in a private temporary folder for the length of a request. Text neve
 
 Abilities do not appear in `/v1/models`, because chat apps would offer them as chat models.
 
+## Tool router
+
+The fourth entry of the catalog is the router that picks tools for Ajax in Odysseus. Launcher offers it next to Odysseus and not under **API for apps**, and the gateway has no endpoint for it. [Installation](../../crates/kiln-core/src/studio/router.rs) fetches one commit of the Jeff server, installs the packages from its lock file, and checks the base model and both adapters by SHA-256. It then asks for one decision, because the first one compiles GPU code for about 30 seconds and Odysseus waits 30 at most. The compiled code stays in the router's folder.
+
+The [Odysseus link](../../crates/kiln-core/src/studio/front.rs) starts the router on a private socket at the first decision. Starting takes about 8 seconds, later decisions about 50 ms. It stops after ten minutes without one, when the link stops and within seconds of gaming mode or of turning it off. An entry under `routers` in `models.json` takes priority.
+
 ## Sources
 
-[Endpoints](../../crates/kiln-core/src/gateway/abilities.rs), [speech process](../../crates/kiln-core/src/gateway/voice.rs), [background processes](../../crates/kiln-core/src/resident.rs), [installation](../../crates/kiln-core/src/studio/abilities.rs), [tests](../../tests/test_abilities.py), [decision](../decisions/DEC-20270102-5e64a8-local-abilities.md)
+[Endpoints](../../crates/kiln-core/src/gateway/abilities.rs), [speech process](../../crates/kiln-core/src/gateway/voice.rs), [background processes](../../crates/kiln-core/src/resident.rs), [installation](../../crates/kiln-core/src/studio/abilities.rs), [tests](../../tests/test_abilities.py), [abilities decision](../decisions/DEC-20270102-5e64a8-local-abilities.md), [router decision](../decisions/DEC-20270102-af2528-managed-tool-router.md)

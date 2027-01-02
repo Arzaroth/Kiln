@@ -196,7 +196,7 @@ right away. The default address is `http://127.0.0.1:17011`. Use local
 model discovery in Odysseus. The linked model keeps its real name so
 Odysseus recognizes Ajax. The app has its own data and ChromaDB volumes.
 It receives neither your home directory nor the Docker socket. External
-search services and the optional tool router are separate.
+search services are separate.
 
 Drop standalone GGUF files into `~/.config/kiln/studio/gguf/` and refresh.
 For split weights, keep every numbered shard in that folder. Launcher
@@ -221,13 +221,22 @@ Only `base` is required. Set `mtp` from 1 to 8 only for a compatible model.
 }
 ```
 
-To use an existing [Ajax Router](https://huggingface.co/pewdsiepie/Ajax-Router),
-run its Jeff server on loopback with the tool and thinking adapters loaded.
-Merge the following optional section into the same file before connecting.
+Ajax works best with its [tool router](https://huggingface.co/pewdsiepie/Ajax-Router),
+a small model that decides which tools to use and when to think. With an
+Ajax model and **Odysseus** selected, choose **Tool router for Ajax** in
+Launcher, then connect or reconnect Odysseus. It needs an NVIDIA GPU, git,
+uv 0.12.19 or later and about 7 GiB of disk. It uses 2.6 GB of GPU memory
+while you chat and stops after ten minutes, or at once in gaming mode.
+
+To use a router you run yourself, start its Jeff server on loopback with
+the tool and thinking adapters loaded. Merge the following optional section
+into the same file before connecting. It takes priority over the one above.
 The key is the exact runtime and model shown by `kiln list`. It can name
 another runtime too. Kiln checks both adapters on connection. Disconnect
 and reconnect to apply changes. Omit the entry to use Odysseus without
-this link. Kiln leaves the router process under your control.
+this link. Kiln leaves that router process under your control. Leave out
+`port` to use the router Kiln installed with a model whose name does not
+start with Ajax.
 
 ```json
 {
