@@ -17,7 +17,7 @@ The [gateway](../../crates/kiln-core/src/gateway.rs) gives every app on this com
 
 Unknown speeds use the median of known ones. The reply carries `x-kiln-model` and `x-kiln-reason`. Launcher explains the last choice.
 
-Ollama and Strata load a model on request. **Switch engines when needed** also lets a request replace the managed engine through the [switch path](../architecture/deployment.md#switching-engines). It waits for gateway answers in progress. It cannot see coding sessions, which end. Gaming mode blocks it.
+Ollama and Strata load a model on request. **Switch engines when needed** also lets a request replace the managed engine through the [switch path](../architecture/deployment.md#switching-engines). It waits for gateway answers in progress. The model it starts stays in place until its answer is done, so two requests cannot replace each other's model. A stopped model counts with the context from its saved or tuned profile, the same one it will start with. It cannot see coding sessions, which end. Gaming mode blocks it.
 
 Automatic choice skips endpoints of kind `openai`, because such a port can proxy a remote service. They still answer when an app names them. A service started at login lacks shell variables, so an endpoint with `key_env` needs its variable in the systemd user environment.
 
