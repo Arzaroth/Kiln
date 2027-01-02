@@ -241,7 +241,7 @@ impl Gateway {
         let inventory = runtime::inventory().await?;
         let mut rows = inventory["models"].as_array().cloned().unwrap_or_default();
         if self.settings.switch {
-            rows.extend(studio::switchable()?);
+            rows.extend(studio::switchable().await?);
         }
         self.memory().rows = Some((Instant::now(), rows.clone()));
         Ok(rows)
@@ -256,7 +256,7 @@ impl Gateway {
     async fn prepare(&self, row: &Value) -> Result<Option<OwnedRwLockReadGuard<()>>> {
         let id = row["id"].as_str().context("Missing model")?;
         if row["switch"] == true {
-            let _slot = self.slot.write().await;
+            let slot = self.slot.clone().write_owned().await;
             let start = Instant::now();
             if runtime::target(id, "opencode").await.is_err() {
                 self.memory().rows = None;
@@ -264,6 +264,7 @@ impl Gateway {
                 let seconds = start.elapsed().as_secs_f64();
                 self.learn(|l| l.pace(id).load = blend(l.pace(id).load, seconds));
             }
+            return Ok(Some(slot.downgrade()));
         } else if row["loaded"] == false && row["kind"] != "ollama" {
             let start = Instant::now();
             runtime::manage("load", id, None, None).await?;
@@ -310,13 +311,16 @@ impl Meter {
 
 impl Drop for Meter {
     fn drop(&mut self) {
-        let Some(first) = self.first.filter(|_| self.finished) else {
+        if !self.finished {
             return;
-        };
-        let wait = (first - self.start).as_secs_f64();
-        let span = (self.last - first).as_secs_f64();
+        }
         self.gateway.clone().learn(|learned| {
             learned.tally(self.task, &self.id).ok += 1.;
+            let Some(first) = self.first else {
+                return;
+            };
+            let wait = (first - self.start).as_secs_f64();
+            let span = (self.last - first).as_secs_f64();
             let pace = learned.pace(&self.id);
             if self.chunks >= 16 && span > 0. {
                 pace.rate = blend(pace.rate, self.chunks as f64 / span);
@@ -460,15 +464,18 @@ async fn complete(
         if !streaming {
             let mut bytes = vec![];
             if (&mut reply)
-                .take(LIMIT)
+                .take(LIMIT + 1)
                 .read_to_end(&mut bytes)
                 .await
                 .is_err()
+                || bytes.len() as u64 > LIMIT
             {
                 return Err((StatusCode::BAD_GATEWAY, "The model stopped answering"));
             }
-            meter.first = Some(Instant::now());
-            meter.finished = meter.input < 256;
+            if meter.input < 256 {
+                meter.first = Some(Instant::now());
+            }
+            meter.finish();
             return Ok((named, [("content-type", "application/json")], bytes).into_response());
         }
         let stream = futures_util::stream::unfold(
@@ -568,6 +575,9 @@ async fn feedback(
         .ok()
         .filter(|f| f.check().is_ok())
         .ok_or((StatusCode::BAD_REQUEST, "Choose a task and a model"))?;
+    if feedback.operation == "forget" {
+        gateway.memory().talks.clear();
+    }
     gateway.learn(|learned| feedback.apply(learned));
     Ok(StatusCode::NO_CONTENT)
 }

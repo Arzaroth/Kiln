@@ -137,37 +137,9 @@ fn builds(card: &Value) -> Result<Vec<String>> {
     Ok(names)
 }
 
-pub(crate) fn switchable() -> Result<Vec<Value>> {
-    let active = read("active")?;
-    let ready = ASSETS.keys().any(|name| {
-        name.starts_with("basalt") && engine_dir(name).is_ok_and(|dir| dir.join("ready").is_file())
-    });
-    let mut rows = vec![];
-    if ready {
-        rows.extend(packs::list()?.into_iter().map(|row| ("basalt", row)));
-    }
-    if llama::bin()?.join("llama-server").is_file() {
-        rows.extend(llama::list()?.into_iter().map(|row| (llama::ENGINE, row)));
-    }
-    Ok(rows
-        .into_iter()
-        .filter(|(engine, row)| {
-            row["installed"] == true
-                && !(active["request"]["model"] == row["name"]
-                    && endpoint_name(active["request"]["engine"].as_str().unwrap_or_default())
-                        == endpoint_name(engine))
-        })
-        .map(|(engine, row)| {
-            json!({"id":format!("{}/{}", endpoint_name(engine), row["name"].as_str().unwrap_or_default()),
-                "loaded":false,"switch":true,"size":row["size"],"context":row["context"]})
-        })
-        .collect())
-}
-
-pub(crate) async fn activate(id: &str) -> Result<()> {
-    let _lock = stack::install_lock()?;
+async fn settings(id: &str) -> Result<Request> {
     let (source, model) = id.split_once('/').context("Unknown model")?;
-    let card = gpu().await;
+    let mut card = gpu().await;
     let engine = if source == endpoint_name(llama::ENGINE) {
         llama::ENGINE.to_owned()
     } else {
@@ -176,20 +148,58 @@ pub(crate) async fn activate(id: &str) -> Result<()> {
             .next()
             .context("Unknown engine")?
     };
-    let active = read("active")?;
-    let mut r = Request {
+    let r = Request {
         engine,
         model: model.into(),
         ..Default::default()
     };
     let saved = read("profiles")?[profile(&card["id"], &r)].clone();
-    if saved.is_null() {
-        let system = memory::Host::default().system()?;
-        let plan = tune::tune(&r, &card, &system, &read("history")?)?;
-        r = serde_json::from_value(plan["settings"].clone())?;
-    } else {
-        r = serde_json::from_value(saved)?;
+    if !saved.is_null() {
+        return Ok(serde_json::from_value(saved)?);
     }
+    if !read("active")?.is_null() {
+        card["free"] = json!(card["total"].as_u64().unwrap_or_default() * 9 / 10);
+    }
+    let system = memory::Host::default().system()?;
+    let plan = tune::tune(&r, &card, &system, &read("history")?)?;
+    Ok(serde_json::from_value(plan["settings"].clone())?)
+}
+
+pub(crate) async fn switchable() -> Result<Vec<Value>> {
+    let active = read("active")?;
+    let ready = ASSETS.keys().any(|name| {
+        name.starts_with("basalt") && engine_dir(name).is_ok_and(|dir| dir.join("ready").is_file())
+    });
+    let mut found = vec![];
+    if ready {
+        found.extend(packs::list()?.into_iter().map(|row| ("basalt", row)));
+    }
+    if llama::bin()?.join("llama-server").is_file() {
+        found.extend(llama::list()?.into_iter().map(|row| (llama::ENGINE, row)));
+    }
+    let running = endpoint_name(active["request"]["engine"].as_str().unwrap_or_default());
+    let mut rows = vec![];
+    for (engine, row) in found {
+        let source = endpoint_name(engine);
+        if row["installed"] != true
+            || active["request"]["model"] == row["name"] && running == source
+        {
+            continue;
+        }
+        let id = format!("{source}/{}", row["name"].as_str().unwrap_or_default());
+        if let Ok(r) = settings(&id).await {
+            rows.push(
+                json!({"id":id,"loaded":false,"switch":true,"size":row["size"],"context":r.context}),
+            );
+        }
+    }
+    Ok(rows)
+}
+
+pub(crate) async fn activate(id: &str) -> Result<()> {
+    let _lock = stack::install_lock()?;
+    let active = read("active")?;
+    let mut r = settings(id).await?;
     r.action = "start".into();
     if !active.is_null() {
         r.action = "switch".into();

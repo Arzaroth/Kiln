@@ -629,7 +629,10 @@ impl Request {
             return library::removal(self, &active);
         }
         if matches!(self.action.as_str(), "gateway" | "ungateway") {
-            return gateway::status();
+            let state = gateway::status()?;
+            return Ok(
+                json!({"enabled":state["enabled"],"port":state["port"],"switch":state["switch"]}),
+            );
         }
         if !matches!(
             self.action.as_str(),
