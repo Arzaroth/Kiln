@@ -12,6 +12,10 @@ Open Kiln and choose **+ Add model** or press **+**. The runtime button cycles t
 
 Public searches send your query to the selected provider. Selecting a variant fetches public metadata and sometimes the start of the weight file, which the provider can serve from its storage host. Local imports and browsing Strata use no public catalog requests from Kiln. Install requires a separate confirmation with Cancel selected first. A tag can replace an existing model of the same name.
 
+- **Basalt** and **llama.cpp** download for the managed engines in Launcher. The [library](../../crates/kiln-core/src/studio/library.rs) filters public Hugging Face repositories by their `basalt` or `gguf` tag and skips gated ones. Only files with a size and SHA-256 in the repository manifest appear, and downloads pin the repository commit. A split GGUF needs every part. Kiln adds the only adapter and the F16 projector of that repository, and leaves draft and calibration files out of the list. Entries live in `~/.config/kiln/studio/library`.
+
+Before a managed download, Kiln looks for the same SHA-256 among its own models, the Hugging Face cache and Ollama blobs. It copies a match with a reflink where the filesystem supports one and verifies the copy. A projector is named after its digest, so repositories that publish the same file share it. If a local file already has the name of a new model, the new one gets a digest prefix. The review quotes the speed of a local benchmark only for a model of similar size and placement on the same GPU. It never predicts one.
+
 ### Qwen4 35B
 
 Select **Qwen4 35B** when [adding Strata](../architecture/deployment.md#service-catalog) to start with Compact. For a running Compose service search for `qwen4` and choose a variant offered by the container. The picker goes up to 1,048,576 tokens. Strata must list the selected context for that exact build. Reduce it if the estimated cache leaves too little room for weights. With Ollama the context only changes the estimate.

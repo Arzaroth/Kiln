@@ -8,6 +8,10 @@
 - **Auto** under Performance picks settings from your fastest matching benchmark or your hardware. New installs start with it.
 - **Switch engine** replaces the running model in one step. Linked chat apps reconnect with their conversations, and the previous engine comes back if the new one does not load.
 
+- **Add model** searches Hugging Face for Basalt packs and GGUF models for Launcher. It groups split files, adapters and vision projectors, and shows where the model would fit and the closest speed you have measured.
+- Kiln reuses matching files from your Hugging Face cache, Ollama or other models instead of downloading them again.
+- **Delete model files** in Launcher frees disk space and keeps files that another model uses.
+
 ### Changed
 
 - `kiln gaming off` restarts the managed engine that `kiln gaming on` stopped and reconnects its chat apps. You no longer need to disconnect them first. An engine that had already exited stays stopped.

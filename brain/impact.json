@@ -9,7 +9,8 @@
   ],
   "brain/features/add-model.md": [
     "AddModel.qml",
-    "crates/kiln-core/src/acquire.rs"
+    "crates/kiln-core/src/acquire.rs",
+    "crates/kiln-core/src/studio/library.rs"
   ],
   "brain/features/images.md": [
     "ImageUpdates.qml",
