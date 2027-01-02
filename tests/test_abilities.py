@@ -166,6 +166,7 @@ if Path(sys.argv[0]).name not in ("llama-server", "python", "ffmpeg", "whisper-s
             (self.home / "broken").unlink()
             self.apply("enable", engine="route")
             self.assertEqual(self.enabled(), ["route"])
+            self.assertIn("route", listed(MODE="cpu"))
             self.apply("disable", engine="route")
             self.assertEqual(self.enabled(), [])
 

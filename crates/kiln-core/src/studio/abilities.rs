@@ -45,7 +45,8 @@ pub(super) fn list(card: &Value) -> Vec<Value> {
     CATALOG
         .iter()
         .filter(|(name, ability)| {
-            ability.program().is_some() && (*name != router::NAME || !card["id"].is_null())
+            let usable = *name != router::NAME || !card["id"].is_null();
+            ability.program().is_some() && (usable || installed(name).is_ok())
         })
         .map(|(name, ability)| {
             json!({"name":name,"size":ability.size(),"installed":installed(name).is_ok()})
