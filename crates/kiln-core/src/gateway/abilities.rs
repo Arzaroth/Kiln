@@ -78,7 +78,7 @@ fn listener(folder: &Path, socket: &Path) -> Command {
     command
 }
 
-pub(super) struct Abilities {
+pub(crate) struct Abilities {
     embedder: Resident,
     listener: Resident,
     jobs: Semaphore,
@@ -95,7 +95,7 @@ impl Default for Abilities {
 }
 
 impl Abilities {
-    pub(super) async fn embed(&self, body: &Value) -> Result<(StatusCode, Value)> {
+    pub(crate) async fn embed(&self, body: &Value) -> Result<(StatusCode, Value)> {
         let (status, reply) = self
             .embedder
             .ask(installed("search")?, |client| {
