@@ -484,6 +484,28 @@ function automaticModels(choices) {
     return Array.from(best.values())
 }
 
+function explainChoice(choices, winner) {
+    const rivals = choices.filter(c => c.family === winner.family && c !== winner)
+    if (winner.pinned) return "pinned"
+    if (!rivals.length) return "only"
+    const next = rivals.reduce((best, c) => compareEngines(c, best) > 0 ? c : best)
+    if (winner.available !== next.available) return "ready"
+    if (winner.rate !== next.rate) return next.rate ? "faster" : "measured"
+    if ((winner.state === "loaded") !== (next.state === "loaded")) return "loaded"
+    if (winner.installed !== next.installed) return "installed"
+    return fitRank(winner) !== fitRank(next) || winner.size !== next.size ? "fit" : "first"
+}
+
+function shelf(value) {
+    return Array.isArray(value) ? value.filter(v => typeof v === "string").slice(0, 50) : []
+}
+
+function arrange(choices, favorites, recent) {
+    const place = c => favorites.includes(c.family) ? favorites.indexOf(c.family) - 100
+        : recent.includes(c.family) ? recent.indexOf(c.family) - 50 : 0
+    return choices.map((c, i) => [c, i]).sort((a, b) => place(a[0]) - place(b[0]) || a[1] - b[1]).map(p => p[0])
+}
+
 function fitRank(c) {
     return {disk: -2, tight: -1}[c.fit] || 0
 }
