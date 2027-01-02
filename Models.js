@@ -489,11 +489,8 @@ function explainChoice(choices, winner) {
     if (winner.pinned) return "pinned"
     if (!rivals.length) return "only"
     const next = rivals.reduce((best, c) => compareEngines(c, best) > 0 ? c : best)
-    if (winner.available !== next.available) return "ready"
-    if (winner.rate !== next.rate) return next.rate ? "faster" : "measured"
-    if ((winner.state === "loaded") !== (next.state === "loaded")) return "loaded"
-    if (winner.installed !== next.installed) return "installed"
-    return fitRank(winner) !== fitRank(next) || winner.size !== next.size ? "fit" : "first"
+    const reason = (criteria(winner, next).find(c => c[0]) || [0, "first"])[1]
+    return reason === "faster" && !next.rate ? "measured" : reason
 }
 
 function shelf(value) {
@@ -510,13 +507,19 @@ function fitRank(c) {
     return {disk: -2, tight: -1}[c.fit] || 0
 }
 
+function criteria(a, b) {
+    return [
+        [Number(a.pinned) - Number(b.pinned), "pinned"],
+        [Number(a.available) - Number(b.available), "ready"],
+        [a.rate - b.rate, "faster"],
+        [Number(a.state === "loaded") - Number(b.state === "loaded"), "loaded"],
+        [Number(a.installed) - Number(b.installed), "installed"],
+        [Number(a.state !== "setup" && a.state !== "downloaded") - Number(b.state !== "setup" && b.state !== "downloaded"), "installed"],
+        [fitRank(a) - fitRank(b), "fit"],
+        [a.fit && b.fit && a.fit !== "disk" ? a.size - b.size : 0, "fit"]
+    ]
+}
+
 function compareEngines(a, b) {
-    return Number(a.pinned) - Number(b.pinned)
-        || Number(a.available) - Number(b.available)
-        || a.rate - b.rate
-        || Number(a.state === "loaded") - Number(b.state === "loaded")
-        || Number(a.installed) - Number(b.installed)
-        || Number(a.state !== "setup" && a.state !== "downloaded") - Number(b.state !== "setup" && b.state !== "downloaded")
-        || fitRank(a) - fitRank(b)
-        || (a.fit && b.fit && a.fit !== "disk" ? a.size - b.size : 0)
+    return (criteria(a, b).find(c => c[0]) || [0])[0]
 }

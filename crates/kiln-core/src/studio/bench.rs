@@ -129,11 +129,16 @@ async fn ready(server: &Endpoint, model: &str, size: u64) -> Result<()> {
         {
             return Ok(());
         }
-        if size > 0 {
-            let held = memory::held(&name).await.unwrap_or_default();
-            wire::progress("load", held.min(size / 100 * 99), size);
-        }
-        sleep(Duration::from_secs(2)).await;
+        let pause = Duration::from_secs(2);
+        let sample = async {
+            if size > 0
+                && let Ok(held) = timeout(pause, memory::held(&name)).await
+            {
+                let held = held.unwrap_or_default();
+                wire::progress("load", held.min(size / 100 * 99), size);
+            }
+        };
+        tokio::join!(sleep(pause), sample);
     }
 }
 
