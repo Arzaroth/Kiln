@@ -126,9 +126,9 @@ def simulate():
         if mode == "dead":
             return
         (home / "launch").write_text(json.dumps(args))
-        assert args[args.index("--alias") + 1] == PACK
+        assert mode in ("reject", "start") or args[args.index("--alias") + 1] == PACK
         assert args[args.index("--host") + 1] == "127.0.0.1"
-        if mode == "start":
+        if mode == "start" or mode == "reject" and "other-pack" in args:
             sys.exit(1)
         with socket.socket() as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -140,7 +140,7 @@ def simulate():
             (home / "pid").write_text(str(child.pid))
     elif program == "systemctl":
         if "show" in args:
-            print("failed" if mode == "dead" else "active" if "--property=ActiveState" in args else "loaded")
+            print("failed" if mode == "dead" or (home / "exited").exists() else "active" if "--property=ActiveState" in args else "loaded")
         elif "-link.service" in args[-1]:
             (home / "link").unlink(missing_ok=True)
         elif (home / "pid").exists():
@@ -160,7 +160,7 @@ def simulate():
         elif args[0] == "context":
             print("unix:///test")
         elif args[0] == "info":
-            print("test")
+            print((home / "daemon").read_text() if (home / "daemon").exists() else "test")
         else:
             assert args[0] == "compose" and "--project-name" in args and "-v" not in args
             doc = json.load(sys.stdin)
@@ -492,11 +492,145 @@ class Studio(unittest.TestCase):
         self.assertEqual(self.status()["history"][0]["tokens"], 8)
         self.apply("connect", client="webui", model=row["id"], port=port())
         self.preview("stop", error=True)
-        self.cli("gaming", "on", error=True)
-        self.assertFalse((self.root / "paused.json").exists())
+        before = self.link("webui")
+        self.cli("gaming", "on")
+        self.cli("gaming", "off")
+        after = self.link("webui")
+        self.assertNotEqual(before["active"], after["active"])
+        self.check_relay()
         self.apply("disconnect", client="webui")
         self.apply("stop")
         self.assertIsNone(self.status()["active"])
+
+    def link(self, client):
+        return json.loads((self.store / "frontends").read_text())[client]
+
+    def second_pack(self):
+        name = "other-pack"
+        (self.store / (name + ".basalt")).write_bytes(b"weights")
+        return dict(self.settings, model=name, port=port())
+
+    def test_switch_keeps_frontends(self):
+        self.apply("install", **self.settings)
+        self.preview("switch", error=True, **self.settings)
+        self.apply("start", **self.settings)
+        other = self.second_pack()
+        self.preview("start", error=True, **other)
+        self.preview("install", error=True, **self.settings)
+        model = f"kiln-basalt/{PACK}"
+        for client in ("webui", "odysseus"):
+            self.apply("connect", client=client, model=model, port=port())
+        keys = [json.loads((self.store / c / "session").read_text())["key"] for c in ("webui", "odysseus")]
+        plan = self.preview("switch", **other)
+        self.assertEqual(plan["links"], ["odysseus", "webui"])
+        self.env["TEST_PACK"] = other["model"]
+        self.apply("switch", **other)
+        self.assertEqual(self.status()["active"]["model"], other["model"])
+        self.assertEqual(self.status()["active"]["action"], "start")
+        for client, key in zip(("webui", "odysseus"), keys):
+            self.assertEqual(self.link(client)["model"], "kiln-basalt/" + other["model"])
+            self.assertFalse(self.link(client)["pending"])
+            self.assertEqual(json.loads((self.store / client / "session").read_text())["key"], key)
+        self.check_relay("odysseus", other["model"])
+        self.check_relay("odysseus", PACK, listed=other["model"])
+        self.check_relay()
+        for client in ("webui", "odysseus"):
+            self.apply("disconnect", client=client)
+        self.env["TEST_PACK"] = PACK
+        self.apply("switch", **self.settings)
+        self.apply("switch", **dict(self.settings, context=16384))
+        self.assertEqual(self.status()["active"]["context"], 16384)
+        self.apply("stop")
+
+    def test_switch_rolls_back(self):
+        self.apply("install", **self.settings)
+        self.apply("start", **self.settings)
+        self.apply("connect", client="webui", model=f"kiln-basalt/{PACK}", port=port())
+        other = self.second_pack()
+        message = self.apply("switch", failure="reject", **other)
+        self.assertIn("Restored the previous engine", message)
+        self.assertEqual(self.status()["active"]["model"], PACK)
+        self.assertFalse(self.link("webui")["pending"])
+        self.check_relay()
+        self.assertIn("did not restart", self.apply("switch", failure="start", **other))
+        self.assertIsNone(self.status()["active"])
+        self.assertTrue((self.home / "deployment").exists())
+        self.apply("disconnect", client="webui")
+        self.apply("start", **self.settings)
+        (self.home / "exited").touch()
+        self.assertNotIn("Restored", self.apply("switch", failure="reject", **other))
+        self.assertIsNone(self.status()["active"])
+
+    def test_switch_reports_a_broken_link(self):
+        self.apply("install", **self.settings)
+        self.apply("start", **self.settings)
+        self.apply("connect", client="webui", model=f"kiln-basalt/{PACK}", port=port())
+        (self.store / "webui/session").write_text("{}")
+        message = self.apply("switch", failure="link", **self.settings)
+        self.assertIn("webui did not reconnect", message)
+        self.assertEqual(self.status()["active"]["model"], PACK)
+        self.assertTrue(self.link("webui")["pending"])
+        self.apply("disconnect", client="webui")
+        self.apply("stop")
+
+    def test_switch_leaves_a_link_on_another_daemon_alone(self):
+        self.apply("install", **self.settings)
+        self.apply("start", **self.settings)
+        self.apply("connect", client="webui", model=f"kiln-basalt/{PACK}", port=port())
+        before = self.link("webui")
+        (self.home / "daemon").write_text("other")
+        (self.home / "deployment").unlink()
+        self.assertIn("webui did not reconnect", self.apply("switch", failure="daemon-changed", **self.settings))
+        self.assertEqual(self.link("webui"), before)
+        self.assertFalse((self.home / "deployment").exists())
+        (self.home / "daemon").unlink()
+        self.apply("disconnect", client="webui")
+        self.apply("stop")
+
+    def test_launch_makes_room_and_reloads_on_failure(self):
+        calls, refuse = [], []
+
+        class Other(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def reply(self, **data):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(data).encode())
+
+            def do_GET(self):
+                loaded = not calls or calls[-1] == "load"
+                self.reply(data=[dict(id="big", status="loaded" if loaded else "unloaded")])
+
+            def do_POST(self):
+                if refuse and self.path.endswith("/load"):
+                    return self.send_error(500)
+                calls.append(self.path.split("/")[-1])
+                self.reply(model="big", loaded=calls[-1] == "load")
+
+        with HTTPServer(("127.0.0.1", 0), Other) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.shutdown)
+            self.apply("install", **self.settings)
+            (self.root / "endpoints.json").write_text(json.dumps({"local": {"kind": "strata", "port": server.server_port}}))
+            plan = self.preview("start", **self.settings)
+            self.assertEqual(plan["loaded"], ["local/big"])
+            data = dict(self.settings, action="start", token=plan["token"], unload=True)
+            self.cli("studio", "apply", "--data", json.dumps(data), MODE="start", error=True)
+            self.assertEqual(calls, ["unload", "load"])
+            self.cli("studio", "apply", "--data", json.dumps(data))
+            self.assertEqual(calls[2:], ["unload"])
+            self.assertEqual(self.preview("switch", **self.settings)["loaded"], [])
+            calls.append("load")
+            refuse.append(True)
+            other = self.second_pack()
+            data = dict(other, action="switch", token=self.preview("switch", **other)["token"], unload=True)
+            message = self.cli("studio", "apply", "--data", json.dumps(data), MODE="reject", error=True)
+            self.assertIn("Could not reload local/big", message)
+            self.assertIn("Restored the previous engine", message)
+            self.assertEqual(self.status()["active"]["model"], PACK)
+            self.apply("stop")
 
     def test_gguf(self):
         self.env["TEST_PACK"] = "Ajax-9B"
@@ -785,7 +919,7 @@ class Studio(unittest.TestCase):
             self.assertIsNone(self.status()["active"])
             self.assertFalse((self.home / "pid").exists())
 
-    def check_relay(self, client="webui", alias="selected", router=False):
+    def check_relay(self, client="webui", alias="selected", router=False, listed=None):
         folder = self.store / client
         key = json.loads((folder / "session").read_text())["key"]
         with subprocess.Popen([test_binary.BIN, "studio", "relay", "--data", client], env=self.env) as proc:
@@ -797,7 +931,7 @@ class Studio(unittest.TestCase):
                     time.sleep(0.02)
                 requests = [
                     ("GET", "models", "wrong", "", b"401"),
-                    ("GET", "models", key, "", alias.encode()),
+                    ("GET", "models", key, "", (listed or alias).encode()),
                     ("POST", "chat/completions", key, '{"model":"other"}', b"400"),
                     ("POST", "chat/completions", key, json.dumps(dict(model=alias)), b'"ok":true')]
                 if router:

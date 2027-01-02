@@ -19,7 +19,7 @@ use tokio_util::io::ReaderStream;
 #[derive(Clone)]
 pub(crate) struct Session {
     pub(crate) bearer: String,
-    pub(crate) alias: Value,
+    pub(crate) aliases: Vec<Value>,
     pub(crate) model: Value,
     pub(crate) endpoint: Endpoint,
 }
@@ -33,7 +33,7 @@ pub(crate) async fn complete(
         return Err(StatusCode::UNAUTHORIZED);
     }
     let mut data: Value = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
-    if data["model"] != session.alias {
+    if !session.aliases.contains(&data["model"]) {
         return Err(StatusCode::BAD_REQUEST);
     }
     data["model"] = session.model;
@@ -114,7 +114,7 @@ pub async fn launch(client: &str, identity: &str) -> Result<i32> {
     let token = stack::secret()?;
     let session = Session {
         model: item["model"].clone(),
-        alias: json!("selected"),
+        aliases: vec![json!("selected")],
         bearer: format!("Bearer {token}"),
         endpoint,
     };

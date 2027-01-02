@@ -165,8 +165,8 @@ pub(super) fn fitting(name: &str, limit: u64, vram: u64) -> Result<(u64, Option<
 
 pub(super) async fn plan(r: &Request, card: &Value) -> Result<Value> {
     ensure!(
-        cfg!(target_arch = "x86_64") && card["id"].is_string() && read("active")?.is_null(),
-        "Choose an NVIDIA GPU and stop the managed engine first"
+        cfg!(target_arch = "x86_64") && card["id"].is_string(),
+        "Choose an NVIDIA GPU"
     );
     let model = models()?.remove(&r.model).context("Unknown GGUF")?;
     let info = model.inventory()?;
@@ -194,7 +194,7 @@ pub(super) async fn plan(r: &Request, card: &Value) -> Result<Value> {
         check_space(download).await?;
     } else {
         ensure!(
-            r.action == "start" && ready && info["installed"] == true,
+            matches!(r.action.as_str(), "start" | "switch") && ready && info["installed"] == true,
             "Install llama.cpp and the GGUF components first"
         );
         ensure!(
@@ -204,15 +204,6 @@ pub(super) async fn plan(r: &Request, card: &Value) -> Result<Value> {
                 && (r.spec.unwrap_or(0) == 0 || r.spec == model.mtp),
             "Invalid llama.cpp tuning"
         );
-        ensure!(
-            !config()?.join("paused.json").try_exists()?,
-            "Turn gaming mode off first"
-        );
-        ensure!(
-            !runtime::endpoints(&Default::default())?.contains_key("kiln-llama"),
-            "Reserved endpoint name in use"
-        );
-        std::net::TcpListener::bind(("127.0.0.1", r.port)).context("Engine port in use")?;
     }
     Ok(
         json!({"gpu":card["id"],"download":download,"build":CATALOG.runtime[1].0,"model":model,"inventory":info,"ready":ready}),

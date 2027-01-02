@@ -4,7 +4,8 @@
     "crates/kiln-core/src/services.rs",
     "crates/kiln-core/src/stack.rs",
     "crates/kiln-core/src/clients.rs",
-    "crates/kiln-core/src/studio/front.rs"
+    "crates/kiln-core/src/studio/front.rs",
+    "crates/kiln-core/src/studio/switch.rs"
   ],
   "brain/features/add-model.md": [
     "AddModel.qml",

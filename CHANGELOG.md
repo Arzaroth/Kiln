@@ -6,10 +6,11 @@
 
 - Launcher shows free RAM next to VRAM, labels each download by where it fits and warns when an engine hits its RAM limit, stalls on memory or is swapped out.
 - **Auto** under Performance picks settings from your fastest matching benchmark or your hardware. New installs start with it.
+- **Switch engine** replaces the running model in one step. Linked chat apps reconnect with their conversations, and the previous engine comes back if the new one does not load.
 
 ### Changed
 
-- `kiln gaming off` restarts the managed engine that `kiln gaming on` stopped. An engine that had already exited stays stopped.
+- `kiln gaming off` restarts the managed engine that `kiln gaming on` stopped and reconnects its chat apps. You no longer need to disconnect them first. An engine that had already exited stays stopped.
 - Auto now prefers the largest download that leaves enough memory free.
 
 ## [1.13.0] - 2027-01-02

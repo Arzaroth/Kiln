@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     clients::{Session, complete},
-    services::local_daemon,
+    services::{Daemon, local_daemon},
 };
 use axum::{
     Router,
@@ -85,22 +85,35 @@ pub(super) async fn plan(r: &Request) -> Result<Value> {
         "Stop the current frontend before reconnecting"
     );
     std::net::TcpListener::bind(("127.0.0.1", r.port)).context("Frontend port in use")?;
-    let (endpoint, item) = runtime::target(&r.model, "opencode").await?;
+    let router = tool_router(&r.client, &r.model)?;
+    if let Some(ref spec) = router {
+        spec.validate().await?;
+    }
+    describe(&r.model, r.port, router, &daemon).await
+}
+
+fn tool_router(client: &str, model: &str) -> Result<Option<ToolRouter>> {
+    Ok(if client == "odysseus" {
+        crate::catalog::additions::<ToolRouter>("routers")?.remove(model)
+    } else {
+        None
+    })
+}
+
+async fn describe(
+    model: &str,
+    port: u16,
+    router: Option<ToolRouter>,
+    daemon: &Daemon,
+) -> Result<Value> {
+    let (endpoint, item) = runtime::target(model, "opencode").await?;
     ensure!(
         endpoint.container.is_none()
             || stack::Docker::default().services().await? == daemon.docker.services().await?,
         "Docker target changed"
     );
-    let router = if r.client == "odysseus" {
-        crate::catalog::additions::<ToolRouter>("routers")?.remove(&r.model)
-    } else {
-        None
-    };
-    if let Some(ref spec) = router {
-        spec.validate().await?;
-    }
     Ok(
-        json!({"router":router,"model":r.model,"port":r.port,"daemon":daemon.id,"endpoint":endpoint,"active":endpoint.managed.as_ref().map(|instance| &instance.id),"context":item["context"]}),
+        json!({"router":router,"model":model,"port":port,"daemon":daemon.id,"endpoint":endpoint,"active":endpoint.managed.as_ref().map(|instance| &instance.id),"context":item["context"]}),
     )
 }
 
@@ -225,50 +238,67 @@ fn folder(client: &str) -> Result<PathBuf> {
     Ok(root()?.join(client))
 }
 
-pub(super) async fn apply(r: &Request, plan: &Value) -> Result<()> {
-    let mut current = read("frontends")?;
-    let client = &r.client;
-    if r.action == "bookmark" {
-        current[client] = json!({"port":r.port});
-        return save("frontends", &current);
+struct Deployment {
+    client: String,
+    name: String,
+    dir: PathBuf,
+    daemon: Daemon,
+    doc: Vec<u8>,
+    key: String,
+}
+
+impl Deployment {
+    async fn open(client: &str, plan: &Value, key: String, create: bool) -> Result<Self> {
+        let dir = folder(client)?;
+        let daemon = local_daemon().await?;
+        ensure!(plan["daemon"] == daemon.id, "Docker daemon changed");
+        fs::create_dir_all(dir.join("socket"))?;
+        if !dir.join("secret").exists() {
+            ensure!(create, "Missing frontend identity");
+            stack::write(&dir.join("secret"), stack::secret()?)?
+        }
+        let secret = fs::read_to_string(dir.join("secret"))?;
+        ensure!(
+            secret.len() == 64 && secret.bytes().all(|c| c.is_ascii_hexdigit()),
+            "Invalid frontend secret"
+        );
+        let fingerprint = format!("{:x}", Sha256::digest(&secret));
+        let name = format!("kiln-{client}-{}", &fingerprint[..16]);
+        ensure!(
+            create || plan["project"] == name,
+            "Frontend identity changed"
+        );
+        Ok(Self {
+            client: client.into(),
+            doc: serde_json::to_vec(&compose(client, &dir, plan, &secret, &key)?)?,
+            name,
+            dir,
+            daemon,
+            key,
+        })
     }
-    let dir = folder(client)?;
-    let daemon = local_daemon().await?;
-    ensure!(plan["daemon"] == daemon.id, "Docker daemon changed");
-    fs::create_dir_all(dir.join("socket"))?;
-    if !dir.join("secret").exists() {
-        ensure!(r.action == "connect", "Missing frontend identity");
-        stack::write(&dir.join("secret"), stack::secret()?)?
+
+    fn unit(&self) -> String {
+        format!("{}-link.service", self.name)
     }
-    let secret = fs::read_to_string(dir.join("secret"))?;
-    ensure!(
-        secret.len() == 64 && secret.bytes().all(|c| c.is_ascii_hexdigit()),
-        "Invalid frontend secret"
-    );
-    let fingerprint = format!("{:x}", Sha256::digest(&secret));
-    let name = format!("kiln-{client}-{}", &fingerprint[..16]);
-    let key = stack::secret()?;
-    let doc = serde_json::to_vec(&compose(client, &dir, plan, &secret, &key)?)?;
-    let command = || {
-        let mut cmd = daemon.docker.command();
-        cmd.current_dir(&dir).args([
+
+    fn command(&self) -> Command {
+        let mut cmd = self.daemon.docker.command();
+        cmd.current_dir(&self.dir).args([
             "compose",
             "--project-name",
-            &name,
+            &self.name,
             "--env-file",
             "/dev/null",
             "-f",
             "-",
         ]);
         cmd
-    };
-    let unit = format!("{name}-link.service");
-    if r.action == "disconnect" {
-        ensure!(plan["project"] == name, "Frontend identity changed");
-        cleanup(Some(command()), &doc, &unit, &dir).await?;
-        current.as_object_mut().unwrap().remove(client);
-    } else {
-        let (endpoint, _) = runtime::target(&r.model, "opencode").await?;
+    }
+
+    async fn connect(&self, plan: &Value, attempted: &mut bool) -> Result<()> {
+        let id = plan["model"].as_str().context("Missing model")?;
+        let (endpoint, _) = runtime::target(id, "opencode").await?;
         ensure!(json!(endpoint) == plan["endpoint"], "Endpoint changed");
         let mut start = Command::new("systemd-run");
         start.args([
@@ -276,7 +306,7 @@ pub(super) async fn apply(r: &Request, plan: &Value) -> Result<()> {
             "--collect",
             "--service-type=exec",
             "--unit",
-            &unit,
+            &self.unit(),
             "--property=StandardOutput=null",
             "--property=StandardError=null",
         ]);
@@ -284,7 +314,7 @@ pub(super) async fn apply(r: &Request, plan: &Value) -> Result<()> {
             start
                 .arg(format!(
                     "--setenv=DOCKER_HOST={}",
-                    daemon.docker.0.as_ref().unwrap()
+                    self.daemon.docker.0.as_ref().unwrap()
                 ))
                 .arg("--property=UnsetEnvironment=DOCKER_CONTEXT");
         }
@@ -296,61 +326,109 @@ pub(super) async fn apply(r: &Request, plan: &Value) -> Result<()> {
             );
             start.arg(format!("--setenv={var}"));
         }
-        current[client] = plan.clone();
-        current[client]["project"] = json!(name);
-        current[client]["pending"] = json!(true);
+        let mut current = read("frontends")?;
+        current[&self.client] = plan.clone();
+        current[&self.client]["project"] = json!(self.name);
+        current[&self.client]["pending"] = json!(true);
         save("frontends", &current)?;
-        let mut attempted = false;
-        let result = async {
-            stack::write(
-                &dir.join("session"),
-                serde_json::to_vec(&json!({"plan":plan,"key":key}))?,
-            )?;
-            output(
-                start
-                    .arg(std::env::current_exe()?)
-                    .args(["studio", "relay", "--data", client]),
-                &[],
-                30,
-            )
-            .await?;
-            attempted = true;
-            output(
-                command().args(["up", "-d", "--wait", "--wait-timeout", "120"]),
-                &doc,
-                3600,
-            )
-            .await?;
-            current[client]["pending"] = json!(false);
-            save("frontends", &current)
-        }
-        .await;
-        if let Err(error) = result {
-            cleanup(attempted.then(command), &doc, &unit, &dir)
-                .await
-                .context("Setup failed and cleanup is incomplete. Disconnect to retry cleanup.")?;
-            current.as_object_mut().unwrap().remove(client);
-            save("frontends", &current)?;
-            return Err(error);
-        }
-        return Ok(());
+        stack::write(
+            &self.dir.join("session"),
+            serde_json::to_vec(&json!({"plan":plan,"key":self.key}))?,
+        )?;
+        output(
+            start
+                .arg(std::env::current_exe()?)
+                .args(["studio", "relay", "--data", &self.client]),
+            &[],
+            30,
+        )
+        .await?;
+        *attempted = true;
+        output(
+            self.command()
+                .args(["up", "-d", "--wait", "--wait-timeout", "120"]),
+            &self.doc,
+            3600,
+        )
+        .await?;
+        current[&self.client]["pending"] = json!(false);
+        save("frontends", &current)
     }
-    save("frontends", &current)
+
+    async fn cleanup(&self, deployed: bool) -> Result<()> {
+        let down = if deployed {
+            output(self.command().arg("down"), &self.doc, 180)
+                .await
+                .map(|_| ())
+        } else {
+            Ok(())
+        };
+        stop_unit(&self.unit()).await?;
+        if let Err(error) = fs::remove_file(self.dir.join("session"))
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(error.into());
+        }
+        down?;
+        let mut current = read("frontends")?;
+        if let Some(links) = current.as_object_mut() {
+            links.remove(&self.client);
+        }
+        save("frontends", &current)
+    }
 }
 
-async fn cleanup(command: Option<Command>, doc: &[u8], unit: &str, dir: &Path) -> Result<()> {
-    let down = if let Some(mut cmd) = command {
-        output(cmd.arg("down"), doc, 180).await.map(|_| ())
-    } else {
-        Ok(())
-    };
-    stop_unit(unit).await?;
-    if let Err(error) = fs::remove_file(dir.join("session"))
-        && error.kind() != std::io::ErrorKind::NotFound
-    {
-        return Err(error.into());
+pub(super) async fn apply(r: &Request, plan: &Value) -> Result<()> {
+    if r.action == "bookmark" {
+        let mut current = read("frontends")?;
+        current[&r.client] = json!({"port":r.port});
+        return save("frontends", &current);
     }
-    down
+    let connecting = r.action == "connect";
+    let site = Deployment::open(&r.client, plan, stack::secret()?, connecting).await?;
+    if !connecting {
+        return site.cleanup(true).await;
+    }
+    let mut attempted = false;
+    if let Err(error) = site.connect(plan, &mut attempted).await {
+        site.cleanup(attempted)
+            .await
+            .context("Setup failed and cleanup is incomplete. Disconnect to retry cleanup.")?;
+        return Err(error);
+    }
+    Ok(())
+}
+
+pub(super) async fn reconnect(client: &str, model: &str) -> Result<()> {
+    let mut current = read("frontends")?;
+    let old = current[client].clone();
+    let Some(id) = old["model"].as_str() else {
+        return Ok(());
+    };
+    let daemon = local_daemon().await?;
+    ensure!(old["daemon"] == daemon.id, "Docker daemon changed");
+    current[client]["pending"] = json!(true);
+    save("frontends", &current)?;
+    let session: Value = serde_json::from_slice(&fs::read(folder(client)?.join("session"))?)?;
+    let key = session["key"].as_str().context("Missing secret")?;
+    let mut router = tool_router(client, model)?;
+    if let Some(spec) = &router
+        && spec.validate().await.is_err()
+    {
+        router = None;
+    }
+    let port = serde_json::from_value(old["port"].clone())?;
+    let mut plan = describe(model, port, router, &daemon).await?;
+    let mut aliases = old["aliases"].as_array().cloned().unwrap_or_default();
+    let name = json!(id.split_once('/').map_or(id, |(_, name)| name));
+    if client == "odysseus" && !aliases.contains(&name) {
+        aliases.push(name);
+    }
+    plan["aliases"] = json!(aliases);
+    plan["project"] = old["project"].clone();
+    let site = Deployment::open(client, &plan, key.into(), false).await?;
+    stop_unit(&site.unit()).await?;
+    site.connect(&plan, &mut false).await
 }
 
 pub(super) async fn relay(client: &str) -> Result<()> {
@@ -415,7 +493,9 @@ pub(super) async fn relay(client: &str) -> Result<()> {
     let app = app
         .layer(DefaultBodyLimit::max(32 << 20))
         .with_state(Session {
-            alias,
+            aliases: std::iter::once(alias)
+                .chain(plan["aliases"].as_array().into_iter().flatten().cloned())
+                .collect(),
             model: item["model"].clone(),
             bearer,
             endpoint,
