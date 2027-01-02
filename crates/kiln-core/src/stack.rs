@@ -410,6 +410,9 @@ pub async fn gaming(on: bool, current: &Services) -> Result<()> {
             }
         }
         fs::remove_file(path)?;
+        crate::studio::resume_after_game()
+            .await
+            .context("Gaming mode is off but the managed engine did not restart. Open Launcher")?;
     }
     Ok(())
 }

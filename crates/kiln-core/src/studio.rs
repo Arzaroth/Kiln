@@ -391,13 +391,47 @@ fn check_stop(active: &Value) -> Result<()> {
 }
 
 pub(crate) async fn pause_for_game() -> Result<()> {
+    forget("resume")?;
     let active = read("active")?;
-    if !active.is_null() {
-        check_stop(&active)?;
-        stop().await?;
-        eprintln!("Stopped managed engine. Restart it in Launcher after gaming.");
+    if active.is_null() {
+        return Ok(());
     }
+    check_stop(&active)?;
+    let identity = tune::identity(&request(&active)?).unwrap_or_default();
+    save(
+        "resume",
+        &json!({"request":active["request"],"identity":identity}),
+    )?;
+    if let Err(error) = stop().await {
+        forget("resume")?;
+        return Err(error);
+    }
+    eprintln!("Stopped managed engine. Gaming off restarts it.");
     Ok(())
+}
+
+pub(crate) async fn resume_after_game() -> Result<()> {
+    let saved = read("resume")?;
+    if saved.is_null() {
+        return Ok(());
+    }
+    forget("resume")?;
+    let mut r = request(&saved)?;
+    r.action = "start".into();
+    ensure!(
+        tune::identity(&r)? == saved["identity"],
+        "Model files changed"
+    );
+    let plan = r.plan().await?;
+    bench::launch(r, &plan).await?;
+    Ok(())
+}
+
+fn forget(name: &str) -> Result<()> {
+    match fs::remove_file(root()?.join(name)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
 }
 
 async fn stop() -> Result<()> {

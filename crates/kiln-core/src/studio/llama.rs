@@ -136,6 +136,10 @@ pub(super) fn list() -> Result<Vec<Value>> {
     Ok(rows)
 }
 
+pub(super) fn identity(name: &str) -> Result<Value> {
+    models()?.remove(name).context("Unknown GGUF")?.inventory()
+}
+
 pub(super) fn fitting(name: &str, limit: u64, vram: u64) -> Result<(u64, Option<u8>)> {
     let model = models()?.remove(name).context("Unknown GGUF")?;
     let size = model.inventory()?["size"].as_u64().unwrap_or_default() as f64 / GIB;

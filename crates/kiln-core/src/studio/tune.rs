@@ -1,5 +1,12 @@
 use super::*;
 
+pub(super) fn identity(r: &Request) -> Result<Value> {
+    if r.engine == llama::ENGINE {
+        return llama::identity(&r.model);
+    }
+    Ok(json!(packs::identity(&r.model)?))
+}
+
 fn measured(r: &Request, gpu: &Value, history: &Value) -> Option<Request> {
     let id = format!("{}/{}", endpoint_name(&r.engine), r.model);
     history
