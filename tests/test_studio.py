@@ -140,7 +140,7 @@ def simulate():
             (home / "pid").write_text(str(child.pid))
     elif program == "systemctl":
         if "show" in args:
-            print("failed" if mode == "dead" else "active" if "--property=ActiveState" in args else "loaded")
+            print("failed" if mode == "dead" or (home / "exited").exists() else "active" if "--property=ActiveState" in args else "loaded")
         elif "-link.service" in args[-1]:
             (home / "link").unlink(missing_ok=True)
         elif (home / "pid").exists():
@@ -556,6 +556,10 @@ class Studio(unittest.TestCase):
         self.assertIsNone(self.status()["active"])
         self.assertTrue((self.home / "deployment").exists())
         self.apply("disconnect", client="webui")
+        self.apply("start", **self.settings)
+        (self.home / "exited").touch()
+        self.assertNotIn("Restored", self.apply("switch", failure="reject", **other))
+        self.assertIsNone(self.status()["active"])
 
     def test_switch_reports_a_broken_link(self):
         self.apply("install", **self.settings)
