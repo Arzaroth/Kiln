@@ -305,6 +305,10 @@ when you open or refresh Launcher. `kiln studio status` prints them.
 
 ### Change models without a Kiln release
 
+Use **+ Add model** to find new Basalt packs and GGUF models on Hugging
+Face. See [Add a model from the bar](#add-a-model-from-the-bar). The steps
+below cover files you already have or publish elsewhere.
+
 Running engines report their models on refresh. For a managed Basalt
 engine, put a trusted, complete `.basalt` file in `~/.config/kiln/studio/`
 or symlink it there. Press **R** in Launcher, choose the suggested
@@ -373,6 +377,14 @@ Ollama or Hugging Face, pick a variant and review memory and disk estimates
 before installing. For example, search for `gemma` and select a size or
 quantization tag. Search contacts the selected public catalog. You can also
 import a local GGUF or a trusted Modelfile.
+
+Choose **Basalt** or **llama.cpp** to download for Launcher. Kiln searches
+public Hugging Face repositories and groups split files with their adapter
+and vision projector. The review shows the download size, where the model
+fits and the closest speed you have measured here. Kiln copies matching
+files from your Hugging Face cache, Ollama or another model instead of
+downloading them again. In Launcher, **Delete model files** removes a model
+and keeps files that another model uses.
 
 The estimate uses the selected weights, context cache and available hardware.
 An asterisk marks a rough cache estimate. No extra package is required.

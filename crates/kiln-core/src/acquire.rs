@@ -5,6 +5,7 @@ use crate::{
     reconfigure::{self, Edit},
     runtime::{self, Endpoint},
     stack,
+    studio::library,
     wire::{self, progress},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -113,6 +114,18 @@ impl Selection {
             .filter(Endpoint::has_catalog)
             .context("Choose a running Ollama or Compose Strata runtime")
     }
+    fn managed(&self) -> bool {
+        matches!(self.runtime.as_str(), "kiln-basalt" | "kiln-llama")
+    }
+    fn library(&self) -> library::Query<'_> {
+        library::Query {
+            engine: &self.runtime,
+            text: &self.query,
+            repo: &self.name,
+            variant: &self.variant,
+            context: self.context,
+        }
+    }
     fn family(&self) -> &str {
         self.name.split(" · ").next().unwrap()
     }
@@ -129,7 +142,11 @@ impl Selection {
                 .into_iter()
                 .filter(|(_, e)| e.has_catalog())
                 .map(|(k, _)| k)
+                .chain(library::engines().await.into_iter().map(str::to_owned))
                 .collect());
+        }
+        if self.managed() {
+            return library::browse(op, &self.library()).await;
         }
         let spec = self.endpoint().await?;
         if spec.kind != "strata" {
@@ -352,6 +369,13 @@ impl Selection {
             }
             notify.cancel();
         });
+        if self.managed() {
+            let query = self.library();
+            return tokio::select! {
+                result = library::install(&query, &self.token) => result,
+                _ = cancel.cancelled() => bail!("Installation canceled"),
+            };
+        }
         let Plan {
             spec,
             summary,
@@ -400,6 +424,9 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
     match operation {
         "install" => selection.install().await?,
         "installed" => println!("{}", serde_json::to_string(&selection.installed().await?)?),
+        "preview" if selection.managed() => {
+            println!("{}", library::preview(&selection.library()).await?)
+        }
         "preview" => println!("{}", selection.plan().await?.summary),
         _ => println!(
             "{}",

@@ -4,6 +4,7 @@ import http.client
 import json
 import signal
 import os
+import shutil
 from pathlib import Path
 import socket
 import subprocess
@@ -19,6 +20,30 @@ LLAMA = json.loads((Path(__file__).resolve().parents[1] / "crates/kiln-core/src/
 PACK = os.environ.get("TEST_PACK", "Qwen4-35B-A3B-NVFP4")
 EXTRA = ["https://huggingface.co/example/weights/resolve/main/new-model.basalt", 1234, "a" * 64]
 ENGINE = "basalt-rtx40"
+HUB = "https://huggingface.co"
+COMMIT = "c" * 40
+
+
+def blob(path, size, digit):
+    return dict(rfilename=path, size=size, lfs=dict(sha256=digit * 64))
+
+
+REPOS = {
+    "one/Packs-Basalt": [blob("Tiny-NVFP4.basalt", 5001, "1"), blob(PACK + ".basalt", 5002, "2"), dict(rfilename="README.md", size=3)],
+    "two/Tiny-GGUF": [blob("Q4/tiny-00001-of-00002.gguf", 6001, "3"), blob("Q4/tiny-00002-of-00002.gguf", 6002, "4"),
+                      blob("Q8/half-00001-of-00002.gguf", 6003, "5"), blob("mmproj-BF16.gguf", 6005, "6"),
+                      blob("mmproj-F16.gguf", 6004, "7"), blob("imatrix.gguf", 6006, "8"), blob("../evil.gguf", 6007, "9")],
+    "four/Plain-GGUF": [blob("tiny.gguf", 8001, "c")],
+    "three/Other-GGUF": [blob("other.gguf", 7001, "a"), blob("mmproj-other.gguf", 6004, "7"), blob("lora.gguf", 7002, "b")],
+}
+ROWS = [dict(id=name, gated=False) for name in REPOS] + [dict(id="locked/model", gated="manual"), dict(id="bad name")]
+
+
+def header(**changes):
+    fields = dict({"block_count": 32, "attention.head_count": 32, "attention.head_count_kv": 16,
+                   "embedding_length": 4096, "context_length": 131072}, **changes)
+    return b"GGUF" + b"".join(b"test." + name.encode() + b"\x04\0\0\0" + value.to_bytes(4, "little")
+                              for name, value in fields.items())
 
 
 def port():
@@ -71,6 +96,9 @@ def simulate():
     ASSETS["new-model"] = EXTRA
     ASSETS.update(LLAMA["files"])
     ASSETS.update({str(i): a for i, a in enumerate(LLAMA["runtime"])})
+    for repo, files in REPOS.items():
+        for item in (f for f in files if "lfs" in f):
+            ASSETS[repo + item["rfilename"]] = [f"{HUB}/{repo}/resolve/{COMMIT}/{item['rfilename']}", item["size"], item["lfs"]["sha256"]]
     if program == "opencode":
         store = home / ".config/kiln/studio"
         cfg = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])["provider"]["kiln"]["options"]
@@ -92,6 +120,16 @@ def simulate():
         print(f"RTX 4080 SUPER, {os.getenv('CAP', '8.9')}, GPU-1, 16384, 15000")
     elif program == "df":
         print("fs 1 1", 42 if mode == "full" else 123456789, "1% /")
+    elif program == "curl" and args[-1].startswith(HUB + "/api/models"):
+        path = args[-1].removeprefix(HUB + "/api/models")
+        if mode == "offline":
+            sys.exit(6)
+        repo = path[1:].removesuffix("?blobs=true")
+        if "NEAR" in os.environ:
+            REPOS["one/Packs-Basalt"][0]["size"] = int(os.environ["NEAR"])
+        print(json.dumps(dict(sha=COMMIT, siblings=REPOS[repo]) if repo in REPOS else ROWS))
+    elif program == "curl" and "--range" in args:
+        Path(args[args.index("--output") + 1]).write_bytes(header())
     elif program == "curl":
         size = next(v[1] for v in ASSETS.values() if v[0] == args[-1])
         with open(args[args.index("--output") + 1], "wb") as file:
@@ -207,6 +245,9 @@ class Studio(unittest.TestCase):
             path = self.home / cmd
             path.unlink(missing_ok=True)
             path.symlink_to(Path(__file__).resolve())
+        (self.home / "cp").symlink_to(shutil.which("cp"))
+        for key in ("HF_HOME", "HF_HUB_CACHE"):
+            self.env.pop(key, None)
         self.store = self.root / "studio"
         self.settings = dict(engine=ENGINE, model=PACK, profile="balanced", port=port(), context=8192,
                              kv="int8", reserve=1024, ram=4096)
@@ -338,20 +379,116 @@ class Studio(unittest.TestCase):
     def test_tuning_fits_gguf_context_in_video_memory(self):
         folder = self.store / "gguf"
         folder.mkdir(parents=True)
-        fields = [("block_count", 32), ("attention.head_count", 32), ("attention.head_count_kv", 16),
-                  ("embedding_length", 4096), ("context_length", 131072)]
-        header = b"GGUF" + b"".join(b"test." + name.encode() + b"\x04\0\0\0" + value.to_bytes(4, "little")
-                                     for name, value in fields)
         with (folder / "large.gguf").open("wb") as file:
-            file.write(header)
+            file.write(header())
             file.truncate(6 << 30)
         for asked, expected in [(0, 16384), (262144, 16384), (8192, 8192)]:
             settings = self.tune(engine="llama.cpp", model="large", context=asked)["settings"]
             self.assertEqual(settings["context"], expected)
         self.tune(engine="llama.cpp", model="missing", error=True)
-        small = header.replace((131072).to_bytes(4, "little"), (4096).to_bytes(4, "little"))
-        (folder / "small.gguf").write_bytes(small)
+        (folder / "small.gguf").write_bytes(header(context_length=4096))
         self.assertIn("8192", self.tune(engine="llama.cpp", model="small", context=0, error=True))
+
+    def catalog(self, operation, error=False, mode="", **data):
+        raw = self.cli("catalog", operation, "--data", json.dumps(data), error=error, MODE=mode)
+        return raw if error or operation == "install" else json.loads(raw)
+
+    def acquire(self, **choice):
+        plan = self.catalog("preview", **choice)
+        self.assertIn('"stage":"complete"', self.catalog("install", token=plan["token"], **choice))
+        return plan
+
+    def test_library_finds_basalt_packs(self):
+        self.assertEqual(self.catalog("engines")[-2:], ["kiln-basalt", "kiln-llama"])
+        self.assertNotIn("kiln-llama", self.catalog("engines", mode="cpu"))
+        kind = dict(runtime="kiln-basalt", context=8192)
+        self.assertEqual(self.catalog("search", query="tiny", **kind), list(REPOS))
+        self.catalog("search", query="a&b", error=True, **kind)
+        self.assertIn("unavailable", self.catalog("search", query="", error=True, mode="offline", **kind))
+        kind["name"] = "one/Packs-Basalt"
+        self.assertEqual(self.catalog("variants", **kind), ["Tiny-NVFP4.basalt", PACK + ".basalt"])
+        self.catalog("preview", variant="absent.basalt", error=True, **kind)
+        choice = dict(kind, variant="Tiny-NVFP4.basalt")
+        token = self.catalog("preview", **choice)["token"]
+        self.catalog("install", token=token, error=True, **dict(choice, context=16384))
+        self.assertIn("disk space", self.catalog("install", token=token, error=True, mode="full", **choice))
+        self.assertIn("checksum", self.catalog("install", token=token, error=True, mode="checksum", **choice))
+        self.assertNotIn("Tiny-NVFP4", (self.store / "library").read_text())
+        self.acquire(**choice)
+        pack = self.store / "Tiny-NVFP4.basalt"
+        self.assertEqual(pack.stat().st_size, 5001)
+        self.assertEqual(self.catalog("preview", **choice)["disk"], 0)
+        pack.write_bytes(b"x")
+        self.assertEqual(self.acquire(**choice)["damaged"], ["Tiny-NVFP4.basalt"])
+        self.assertEqual(pack.stat().st_size, 5001)
+        with pack.open("r+b") as file:
+            file.write(b"x")
+        plan = self.catalog("preview", **choice)
+        self.assertIn("does not match", self.catalog("install", token=plan["token"], error=True, **choice))
+        self.assertEqual(pack.read_bytes()[:1], b"x")
+        pack.unlink()
+        self.acquire(**choice)
+        row = next(p for p in self.status()["packs"] if p["name"] == "Tiny-NVFP4")
+        self.assertTrue(row["installed"] and row["downloadable"])
+        self.assertEqual(self.catalog("preview", variant=PACK + ".basalt", **kind)["model"], "22222222-" + PACK)
+        prefixed = self.store / f"22222222-{PACK}.basalt"
+        prefixed.write_bytes(b"mine")
+        self.assertIn("did not download", self.catalog("preview", variant=PACK + ".basalt", error=True, **kind))
+        self.assertEqual(prefixed.read_bytes(), b"mine")
+        prefixed.unlink()
+        plan = self.preview("delete", engine=ENGINE, model="Tiny-NVFP4")
+        self.assertEqual(plan["size"], 5001)
+        self.apply("delete", engine=ENGINE, model="Tiny-NVFP4")
+        self.assertFalse(pack.exists())
+        self.assertNotIn("Tiny-NVFP4", [p["name"] for p in self.status()["packs"]])
+        self.preview("delete", engine=ENGINE, model="Tiny-NVFP4", error=True)
+
+    def test_library_groups_gguf_files_and_shares_projectors(self):
+        tiny = dict(runtime="kiln-llama", context=8192, name="two/Tiny-GGUF")
+        self.assertEqual(self.catalog("variants", **tiny), ["Q4/tiny-00001-of-00002.gguf"])
+        self.catalog("preview", variant="Q8/half-00001-of-00002.gguf", error=True, **tiny)
+        cache = self.home / ".cache/huggingface/hub/models--two--Tiny-GGUF/blobs"
+        cache.mkdir(parents=True)
+        with (cache / ("4" * 64)).open("wb") as file:
+            file.truncate(6002)
+        plan = self.acquire(variant="Q4/tiny-00001-of-00002.gguf", **tiny)
+        self.assertEqual(plan["parts"], ["projector"])
+        self.assertEqual(plan["fit"], "gpu")
+        self.assertFalse(plan["heuristic"])
+        self.assertAlmostEqual(plan["reused"] * 2**30, 6002, 3)
+        self.assertAlmostEqual(plan["disk"] * 2**30, 6001 + 6002 + 6004, 3)
+        projector = "mmproj-" + "7" * 12 + ".gguf"
+        folder = self.store / "gguf"
+        files = {"tiny-00001-of-00002.gguf", "tiny-00002-of-00002.gguf", projector}
+        self.assertEqual({f.name for f in folder.iterdir()}, files)
+        plain = self.acquire(**dict(tiny, name="four/Plain-GGUF", variant="tiny.gguf"))
+        self.assertEqual(plain["model"], "cccccccc-tiny")
+        self.assertEqual(self.acquire(variant="Q4/tiny-00001-of-00002.gguf", **tiny)["model"], "tiny")
+        self.apply("delete", engine="llama.cpp", model="cccccccc-tiny")
+        (folder / "other.gguf").write_bytes(b"mine")
+        other = dict(tiny, name="three/Other-GGUF", variant="other.gguf")
+        prefixed = folder / "aaaaaaaa-other.gguf"
+        prefixed.write_bytes(b"also mine")
+        self.assertIn("did not download", self.catalog("preview", error=True, **other))
+        self.assertEqual(prefixed.read_bytes(), b"also mine")
+        prefixed.unlink()
+        plan = self.acquire(**other)
+        self.assertEqual((plan["model"], plan["parts"]), ("aaaaaaaa-other", ["adapter", "projector"]))
+        self.assertEqual((folder / "other.gguf").read_bytes(), b"mine")
+        rows = {row["name"]: row for row in self.status()["gguf"]}
+        self.assertTrue(rows["tiny"]["installed"] and rows["aaaaaaaa-other"]["installed"])
+        self.apply("delete", engine="llama.cpp", model="tiny")
+        self.assertEqual({f.name for f in folder.iterdir()},
+                         {projector, "other.gguf", "aaaaaaaa-other.gguf", "adapter-" + "b" * 12 + ".gguf"})
+
+    def test_library_cites_the_closest_measurement(self):
+        self.apply("install", **self.settings)
+        runs = [dict(id="kiln-basalt/" + PACK, gpu_id="GPU-1", rate=41.5), dict(id="kiln-basalt/gone", gpu_id="GPU-1", rate=90)]
+        (self.store / "history").write_text(json.dumps(runs))
+        choice = dict(runtime="kiln-basalt", context=8192, name="one/Packs-Basalt", variant="Tiny-NVFP4.basalt")
+        self.assertIsNone(self.catalog("preview", **choice)["similar"])
+        self.env["NEAR"] = str(ASSETS[PACK][1])
+        self.assertEqual(self.catalog("preview", **choice)["similar"], dict(name=PACK, rate=41.5))
 
     def test_memory_status(self):
         self.stack.mkdir(parents=True)

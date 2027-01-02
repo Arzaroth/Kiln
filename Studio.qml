@@ -276,6 +276,7 @@ PanelKeyCatcher {
         items.push("history")
         if (link && client !== "custom") items.push("disconnect")
         if (active) items.push("stop")
+        if (managed && pack && pack.installed && !(active && active.model === modelId)) items.push("delete")
         return items
     }
     function activate(index) {
@@ -431,6 +432,7 @@ PanelKeyCatcher {
         }
         if (prompt === "benchmark") return modelId
         const plan = process.response
+        if (prompt === "delete") return modelId + "\n" + size(plan.size)
         if (prompt === "switch") return name(active.engine) + " · " + active.model + "\n→ " + name(engine) + " · " + modelId + "\n" + describe(tuning)
             + (plan.links && plan.links.length ? "\n" + tr("relinks").arg(plan.links.map(clientName).join(", ")) : "")
         return name(engine) + " · " + modelId + "\n" + (prompt === "install"
@@ -611,6 +613,7 @@ PanelKeyCatcher {
             wrapMode: Text.Wrap
             maximumLineCount: 5
             text: root.reviewed ? root.tr(root.llama && ["start","switch","install"].includes(root.prompt) ? "review.llama." + root.prompt
+                : root.prompt === "delete" && root.pack && !root.pack.downloadable ? "review.deleteLocal"
                 : root.prompt === "install" && root.pack && !root.pack.downloadable ? "review.engineOnly" : "review." + root.prompt)
                 : root.page === "tune" ? root.describe(root.tuning) : root.page === "history" ? root.tr(root.history.length ? "measured" : "noRuns")
                 : root.page === "engine" && !root.builds.length ? root.tr("noGpu")

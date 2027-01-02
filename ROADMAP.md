@@ -42,4 +42,4 @@ Consider more translations and expanded hardware diagnostics when supported by O
 
 ## Not planned
 
-Running an inference server, maintaining a separate model catalog, tracking subscriptions or managing Tailscale credentials.
+Running an inference server, maintaining a separate model catalog, tracking subscriptions or managing Tailscale credentials. Kiln stores only the source, size and digest of the models you add.
