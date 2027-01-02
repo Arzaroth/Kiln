@@ -287,3 +287,76 @@ fn placement_prefers_video_memory_then_half_of_system_memory() {
         assert_eq!(memory::placement(gib << 30, 16384, 63389), expected);
     }
 }
+
+fn candidate(id: &str, ready: bool, context: u64) -> crate::gateway::learn::Candidate {
+    crate::gateway::learn::Candidate {
+        id: id.into(),
+        ready,
+        context: Some(context),
+        size: Some(20_000_000_000),
+    }
+}
+
+#[test]
+fn routing_weighs_speed_loading_and_learned_choices() {
+    use crate::gateway::learn::Learned;
+    let pool = [
+        candidate("a/fast", true, 32768),
+        candidate("b/big", false, 131072),
+    ];
+    let mut learned = Learned::default();
+    let first = |learned: &Learned, input, previous| {
+        learned.rank("code", input, 1000, previous, &pool)[0].clone()
+    };
+    assert_eq!(first(&learned, 100, None).reason, "ready");
+    learned.pace("a/fast").rate = Some(60.);
+    learned.pace("b/big").rate = Some(50.);
+    assert_eq!(first(&learned, 100, None).id, "a/fast");
+    assert_eq!(first(&learned, 100, None).reason, "fastest");
+    let long = first(&learned, 60000, None);
+    assert_eq!((long.id.as_str(), long.reason), ("b/big", "context"));
+    assert_eq!(first(&learned, 500000, None).id, "b/big");
+    learned.prefer("code", "b/big", 5.);
+    let chosen = first(&learned, 100, None);
+    assert_eq!((chosen.id.as_str(), chosen.reason), ("b/big", "preferred"));
+    assert!(chosen.seconds > 20.);
+    assert_eq!(learned.rank("chat", 100, 1000, None, &pool)[0].id, "a/fast");
+    learned.prefer("code", "b/big", -12.);
+    assert_eq!(first(&learned, 100, None).id, "a/fast");
+}
+
+#[test]
+fn routing_keeps_a_conversation_and_drops_failing_models() {
+    use crate::gateway::learn::Learned;
+    let pool = [
+        candidate("a/one", true, 32768),
+        candidate("b/two", true, 32768),
+    ];
+    let mut learned = Learned::default();
+    let pick =
+        |learned: &Learned, previous| learned.rank("chat", 100, 500, previous, &pool)[0].clone();
+    assert_eq!(pick(&learned, Some("b/two")).reason, "conversation");
+    assert_eq!(pick(&learned, Some("b/two")).id, "b/two");
+    learned.tally("chat", "b/two").failed = 3.;
+    assert_eq!(pick(&learned, Some("b/two")).id, "a/one");
+    assert!(learned.rank("chat", 100, 500, None, &[]).is_empty());
+}
+
+#[test]
+fn requests_are_sorted_by_shape() {
+    use crate::gateway::learn::{task, tokens};
+    let ask = |content: serde_json::Value| json!({"messages":[{"role":"user","content":content}]});
+    assert_eq!(task(&ask(json!("Bonjour"))), "chat");
+    assert_eq!(task(&ask(json!("Fix ```x = 1```"))), "code");
+    assert_eq!(task(&ask(json!("word ".repeat(20000)))), "long");
+    assert_eq!(
+        task(&ask(
+            json!([{"type":"image_url"},{"type":"text","text":"What is it?"}])
+        )),
+        "vision"
+    );
+    let mut tools = ask(json!("Weather?"));
+    tools["tools"] = json!([{"type":"function"}]);
+    assert_eq!(task(&tools), "tools");
+    assert!(tokens(&tools) > tokens(&ask(json!("Weather?"))));
+}
