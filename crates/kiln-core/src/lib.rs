@@ -28,6 +28,7 @@ pub mod acquire;
 mod catalog;
 pub mod clients;
 mod fit;
+pub mod gateway;
 mod memory;
 mod reconfigure;
 pub mod runtime;

@@ -11,7 +11,7 @@ rust-version = "1.89"
 [workspace.dependencies]
 anyhow = "1"
 serde_json = "1"
-tokio = { version = "1", features = ["rt", "net", "io-util", "process", "signal", "time", "macros", "fs"] }
+tokio = { version = "1", features = ["rt", "net", "sync", "io-util", "process", "signal", "time", "macros", "fs"] }
 selvedge = { git = "https://github.com/Arzaroth/selvedge", tag = "v0.21.0", default-features = false }
 
 [profile.release]

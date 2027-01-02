@@ -2,6 +2,7 @@
 
 - [Add a model](add-model.md) covers catalogs, capacity estimates, imports and service replacements.
 - [Image updates](images.md) covers registry checks, versions, skipping and recovery.
+- [Local gateway](gateway.md) covers one API for every app and automatic model choice.
 - [Models](models.md) covers discovery, memory, lifecycle actions and Pi.
 - [Sharing](sharing.md) covers tailnet discovery, trust and peer identity.
 

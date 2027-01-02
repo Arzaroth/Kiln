@@ -1,5 +1,5 @@
 use crate::{
-    config, memory, private_dir,
+    config, gateway, memory, private_dir,
     runtime::{self, Endpoint},
     stack::{self, output},
     wire,
@@ -24,6 +24,7 @@ mod llama;
 mod packs;
 mod switch;
 mod tune;
+pub(crate) use switch::{activate, switchable};
 
 type Asset = (String, u64, String);
 static ASSETS: LazyLock<BTreeMap<String, Asset>> =
@@ -52,6 +53,8 @@ struct Request {
     spec: Option<u8>,
     token: String,
     unload: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    switch: bool,
 }
 fn root() -> Result<PathBuf> {
     Ok(config()?.join("studio"))
@@ -225,7 +228,7 @@ async fn status() -> Result<Value> {
     }
     let history = read("history")?;
     Ok(
-        json!({"gpu":card,"packs":packs,"gguf":gguf,"problem":problem,"installed":installed,"active":active["request"],"memory":usage,
+        json!({"gateway":gateway::status()?,"gpu":card,"packs":packs,"gguf":gguf,"problem":problem,"installed":installed,"active":active["request"],"memory":usage,
         "profiles":read("profiles")?,"history":history,"frontends":links}),
     )
 }
@@ -625,6 +628,12 @@ impl Request {
         if self.action == "delete" {
             return library::removal(self, &active);
         }
+        if matches!(self.action.as_str(), "gateway" | "ungateway") {
+            let state = gateway::status()?;
+            return Ok(
+                json!({"enabled":state["enabled"],"port":state["port"],"switch":state["switch"]}),
+            );
+        }
         if !matches!(
             self.action.as_str(),
             "install" | "start" | "switch" | "optimize"
@@ -720,6 +729,25 @@ impl Request {
     }
 }
 
+fn profile(card: &Value, r: &Request) -> String {
+    format!(
+        "{}/{}/{}",
+        card.as_str().unwrap_or_default(),
+        r.engine,
+        r.model
+    )
+}
+
+fn remember(r: &Request, plan: &Value) -> Result<()> {
+    let mut profiles = read("profiles")?;
+    profiles[profile(&plan["gpu"], r)] = json!(r);
+    save("profiles", &profiles)
+}
+
+pub(crate) fn measurements() -> Result<Vec<Value>> {
+    Ok(read("history")?.as_array().cloned().unwrap_or_default())
+}
+
 pub async fn run(operation: &str, data: &str) -> Result<()> {
     if operation == "status" {
         println!("{}", status().await?);
@@ -762,17 +790,19 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
         "install" => install(&r, &plan).await?,
         "stop" => stop().await?,
         "delete" => library::remove(&r, &plan)?,
+        "gateway" => {
+            gateway::enable(&gateway::Settings {
+                port: r.port,
+                switch: r.switch,
+            })
+            .await?
+        }
+        "ungateway" => gateway::disable().await?,
         "start" | "switch" | "optimize" => {
-            r.action = if r.action == "switch" {
-                "start".into()
-            } else {
-                r.action
-            };
-            r = switch::launch(r, &plan, unload).await?;
-            let mut profiles = read("profiles")?;
-            profiles[format!("{}/{}/{}", plan["gpu"].as_str().unwrap(), r.engine, r.model)] =
-                json!(r);
-            save("profiles", &profiles)?;
+            if r.action == "switch" {
+                r.action = "start".into();
+            }
+            remember(&switch::launch(r, &plan, unload).await?, &plan)?;
         }
         "benchmark" => bench::run(&r, &plan).await?,
         _ => front::apply(&r, &plan).await?,

@@ -478,6 +478,25 @@ then run, for example, `kiln opencode ada/qwen4` if the server advertises
 The [runtime guide](brain/features/runtimes.md) covers custom models,
 GPU sharing, clients and limitations.
 
+### Use one address for every app
+
+In Launcher, open **API for apps** and choose **Turn on**. Copy the address
+and key into any app that accepts an OpenAI-compatible server and use the
+model `kiln/auto`. Kiln picks one of your local models for each request from
+its speed here, its context and your past choices. To pick yourself, use an
+ID from `kiln list`.
+
+```sh
+curl "http://127.0.0.1:18100/v1/chat/completions" \
+  -H "Authorization: Bearer $(kiln gateway key)" \
+  -d '{"model":"kiln/auto","messages":[{"role":"user","content":"Hello"}]}'
+kiln gateway prefer --data '{"task":"code","model":"ollama/my-coder"}'
+```
+
+Tasks are `chat`, `code`, `tools`, `long` and `vision`. The service answers
+only on this computer and stores no messages. See the
+[gateway guide](brain/features/gateway.md) for how it learns and its limits.
+
 ## Omarchy catalog
 
 Select a row to see its recipe ID and available actions. Installed models
@@ -550,7 +569,8 @@ catalog and network caches. The widget keeps no separate model database.
 
 ## Disable or uninstall
 
-For a script installation, run `scripts/install.sh --uninstall`. It disables
+If you use **API for apps**, turn it off in Launcher first. For a script
+installation, run `scripts/install.sh --uninstall`. It disables
 the widget and prints the path to its backup. To disable the widget alone
 or remove a Git installation, use Omarchy.
 

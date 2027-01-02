@@ -62,6 +62,14 @@ fn cli() -> Command {
                 )
                 .arg(arg!(--data <JSON>).default_value("{}")),
         )
+        .subcommand(
+            Command::new("gateway")
+                .about("Run one local API for every app and inspect its choices")
+                .arg(arg!(<operation>).value_parser([
+                    "status", "key", "learned", "prefer", "avoid", "forget", "serve",
+                ]))
+                .arg(arg!(--data <JSON>).default_value("{}")),
+        )
         .subcommand(Command::new("init").about("Prepare private Compose files"))
         .subcommand(
             Command::new("adopt")
@@ -122,6 +130,7 @@ async fn execute(action: &str, args: &ArgMatches) -> Result<i32> {
     let get = |key: &str| optional(key).unwrap();
     match action {
         "studio" => kiln_core::studio::run(get("operation"), get("data")).await?,
+        "gateway" => kiln_core::gateway::run(get("operation"), get("data")).await?,
         "catalog" => kiln_core::acquire::run(get("operation"), get("data")).await?,
         "images" => {
             let name = optional("service").unwrap_or_default();

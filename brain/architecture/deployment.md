@@ -63,7 +63,7 @@ For managed Basalt and llama.cpp the frontend records the original unit ID even 
 
 ## Switching engines
 
-[Switching](../../crates/kiln-core/src/studio/switch.rs) records the running engine, its file identity and its linked clients in the review. A failed launch restores that record. [Reconnecting](../../crates/kiln-core/src/studio/front.rs) keeps the relay token, Compose project, secret and volumes, and replaces the relay target. Compose recreates a client only when its settings changed, such as the AnythingLLM token limit. Odysseus clients may use names from earlier switches, all mapped to the current model. A failed reconnection marks the client as pending so Disconnect can clean it up. See the [decision](../decisions/DEC-20270102-18f69a-engine-switching.md) and [tests](../../tests/test_studio.py).
+[Switching](../../crates/kiln-core/src/studio/switch.rs) records the running engine, its file identity and its linked clients in the review. A failed launch restores that record. [Reconnecting](../../crates/kiln-core/src/studio/front.rs) keeps the relay token, Compose project, secret and volumes, and replaces the relay target. Compose recreates a client only when its settings changed, such as the AnythingLLM token limit. Odysseus clients may use names from earlier switches, all mapped to the current model. A failed reconnection marks the client as pending so Disconnect can clean it up. See the [decision](../decisions/DEC-20270102-18f69a-engine-switching.md) and [tests](../../tests/test_studio.py). The [local gateway](../features/gateway.md) can use the same path when you allow it.
 
 ## Gaming mode
 

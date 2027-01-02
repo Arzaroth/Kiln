@@ -27,6 +27,7 @@ PY
         timeout 30 python3 -m qoverage instrument -q "$qmldom" -g '*.qml' -i -n \
             > "$work/instrument" 2>&1 || { cat "$work/instrument"; exit 1; }
         sed -i '/^pragma ComponentBehavior: Bound/d;1i pragma ComponentBehavior: Bound' Widget.qml Manager.qml AddModel.qml Studio.qml
+        sed -i '1i .pragma library\n.import QoverageSingleton 1.0 as QoverageSingleton' ./*.qoverage.js
     )
 fi
 

@@ -179,6 +179,8 @@ def simulate():
     elif program == "systemctl":
         if "show" in args:
             print("failed" if mode == "dead" or (home / "exited").exists() else "active" if "--property=ActiveState" in args else "loaded")
+        elif "gateway" in args[-1] or "daemon-reload" in args:
+            sys.exit(mode == "unit" and "restart" in args)
         elif "-link.service" in args[-1]:
             (home / "link").unlink(missing_ok=True)
         elif (home / "pid").exists():
