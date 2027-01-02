@@ -152,6 +152,37 @@ class Gateway(unittest.TestCase):
         self.assertEqual(proxy.seen, [])
         self.assertEqual(self.ask("hello", model="proxy/remote")[2], "requested")
 
+    def test_benchmarks_guide_the_first_choice(self):
+        store = self.root / "studio"
+        store.mkdir(parents=True)
+        runs = [dict(id="one/one", rate=5, prompt_rate=100), dict(id="two/two", rate=90, prompt_rate=4000)]
+        (store / "history").write_text(json.dumps(runs))
+        self.serve(one=self.runtime("one"), two=self.runtime("two"))
+        self.assertEqual(self.ask("hello")[1:], ("two/two", "fastest"))
+        status = json.loads(self.cli("gateway", "status"))
+        self.assertEqual((status["enabled"], status["last"]["model"]), (True, "two/two"))
+
+    def test_reads_requests_made_of_parts(self):
+        small, large = self.runtime("small"), self.runtime("large", 262144)
+        self.serve(small=small, large=large)
+        task = lambda: self.status()["gateway"]["last"]["task"]
+        part = lambda text: dict(type="text", text=text)
+        self.assertEqual(self.ask([part("word " * 40000)])[1:], ("large/large", "context"))
+        self.assertEqual(task(), "long")
+        self.ask([part("fix this"), part("def main(): pass")])
+        self.assertEqual(task(), "code")
+        self.ask([part("describe"), dict(type="image_url", image_url=dict(url="data:,"))])
+        self.assertEqual(task(), "vision")
+        self.assertEqual(self.ask(None)[0], 200)
+        self.assertEqual(task(), "chat")
+
+    def test_reports_refused_feedback(self):
+        self.serve(one=self.runtime("one"))
+        (self.folder / "key").write_text("outdated")
+        problem = self.cli("gateway", "prefer", "--data", json.dumps(dict(task="chat", model="one/one")), error=True)
+        self.assertIn("refused the feedback", problem)
+        self.assertEqual(self.learned()["tasks"], {})
+
     def test_learns_speed_and_preferences_without_content(self):
         one, two = self.runtime("one"), self.runtime("two")
         self.serve(one=one, two=two)
