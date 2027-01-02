@@ -7,12 +7,17 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use reqwest::multipart::{Form, Part};
+use reqwest::{
+    Body,
+    multipart::{Form, Part},
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 use tokio::{process::Command, sync::Semaphore};
+use tokio_util::io::ReaderStream;
 
+const LONGEST: u64 = 500_000_000;
 const VOICES: [&str; 10] = [
     "alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer",
 ];
@@ -94,7 +99,7 @@ impl Abilities {
         let (status, reply) = self
             .embedder
             .ask(installed("search")?, |client| {
-                client.post("http://kiln/v1/embeddings").json(body)
+                Ok(client.post("http://kiln/v1/embeddings").json(body))
             })
             .await?;
         Ok((status, serde_json::from_slice(&reply)?))
@@ -198,16 +203,22 @@ impl Recording {
         (known && !recording.audio.is_empty()).then_some(recording)
     }
 
-    async fn transcribe(&self, abilities: &Abilities) -> Result<(&'static str, String)> {
+    async fn transcribe(&self, abilities: &Abilities) -> Result<Option<(&'static str, String)>> {
         let folder = installed("listen")?;
         let work = tempfile::tempdir()?;
         let raw = work.path().join("recording");
         fs::write(&raw, &self.audio)?;
         let wav = work.path().join("recording.wav");
-        let audio = match convert(&raw, &wav, &["-vn", "-ac", "1", "-ar", "16000"]).await {
-            Ok(()) => Bytes::from(fs::read(wav)?),
-            Err(_) => self.audio.clone(),
+        let limit = LONGEST.to_string();
+        let options = ["-vn", "-ac", "1", "-ar", "16000", "-fs", &limit];
+        let audio = match convert(&raw, &wav, &options).await {
+            Ok(()) => wav,
+            Err(_) => raw,
         };
+        let size = fs::metadata(&audio)?.len();
+        if size >= LONGEST {
+            return Ok(None);
+        }
         let subtitles = matches!(self.format.as_str(), "srt" | "vtt");
         let format = if subtitles {
             self.format.as_str()
@@ -217,18 +228,23 @@ impl Recording {
         let (status, reply) = abilities
             .listener
             .ask(folder, |client| {
-                let file = Part::stream(audio.clone()).file_name("recording");
+                let file = tokio::fs::File::from_std(fs::File::open(&audio)?);
+                let body = Body::wrap_stream(ReaderStream::new(file));
+                let file = Part::stream_with_length(body, size).file_name("recording");
                 let form = Form::new()
                     .part("file", file)
                     .text("language", self.language.clone())
                     .text("prompt", self.prompt.clone())
                     .text("response_format", format.to_owned());
-                client.post("http://kiln/inference").multipart(form)
+                Ok(client.post("http://kiln/inference").multipart(form))
             })
             .await?;
         ensure!(status.is_success(), "The recording was refused");
         if subtitles {
-            return Ok(("text/plain; charset=utf-8", String::from_utf8(reply)?));
+            return Ok(Some((
+                "text/plain; charset=utf-8",
+                String::from_utf8(reply)?,
+            )));
         }
         let data: Value = serde_json::from_slice(&reply)?;
         let rows = data["segments"]
@@ -237,7 +253,7 @@ impl Recording {
         let text: String = rows.iter().filter_map(|row| row["text"].as_str()).collect();
         let text = text.trim();
         if self.format == "text" {
-            return Ok(("text/plain; charset=utf-8", format!("{text}\n")));
+            return Ok(Some(("text/plain; charset=utf-8", format!("{text}\n"))));
         }
         let mut reply = json!({"text":text});
         if self.format == "verbose_json" {
@@ -251,7 +267,7 @@ impl Recording {
                 })
                 .collect();
         }
-        Ok(("application/json", reply.to_string()))
+        Ok(Some(("application/json", reply.to_string())))
     }
 }
 
@@ -277,7 +293,11 @@ pub(super) async fn transcriptions(
                 StatusCode::BAD_REQUEST,
                 "Could not read this recording. Install ffmpeg for more formats.",
             )
-        })?;
+        })?
+        .ok_or((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Split recordings longer than four hours",
+        ))?;
     Ok(([("content-type", kind)], text).into_response())
 }
 

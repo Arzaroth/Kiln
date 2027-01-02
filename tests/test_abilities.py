@@ -84,6 +84,10 @@ def simulate():
         source, dest = Path(args[args.index("-i") + 1]), Path(args[-1])
         if not source.read_bytes().startswith((b"RIFF", b"webm")):
             sys.exit(1)
+        if source.read_bytes() == b"webm long":
+            with dest.open("wb") as file:
+                file.truncate(int(args[args.index("-fs") + 1]))
+            return
         dest.write_bytes(b"RIFF " + " ".join(args[args.index("-i") + 2:-1]).encode())
     else:
         assert program == "whisper-server" and "-nlp" in args
@@ -176,6 +180,7 @@ if Path(sys.argv[0]).name not in ("llama-server", "ffmpeg", "whisper-server"):
             (self.home / "ffmpeg").symlink_to(Path(__file__).resolve())
             self.assertEqual(self.upload(b"webm", response_format="text"), (200, "Hello world\n"))
             self.assertEqual(self.upload(b"junk")[0], 400)
+            self.assertEqual(self.upload(b"webm long")[0], 413)
             self.assertIn("-->", self.upload(response_format="srt")[1])
             self.assertEqual(self.upload(response_format="vtt")[1], "WEBVTT\n")
             full = json.loads(self.upload(response_format="verbose_json", language="fr")[1])

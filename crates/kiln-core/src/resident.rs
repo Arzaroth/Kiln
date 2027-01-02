@@ -55,9 +55,9 @@ impl Process {
 
     async fn ask(
         &mut self,
-        request: &impl Fn(&Client) -> RequestBuilder,
+        request: &impl Fn(&Client) -> Result<RequestBuilder>,
     ) -> Result<(StatusCode, Vec<u8>)> {
-        let reply = request(&self.client).send().await?;
+        let reply = request(&self.client)?.send().await?;
         self.used = Instant::now();
         Ok((reply.status(), reply.bytes().await?.into()))
     }
@@ -83,7 +83,7 @@ impl Resident {
     pub(crate) async fn ask(
         &self,
         folder: PathBuf,
-        request: impl Fn(&Client) -> RequestBuilder,
+        request: impl Fn(&Client) -> Result<RequestBuilder>,
     ) -> Result<(StatusCode, Vec<u8>)> {
         let mut slot = self.slot.lock().await;
         if let Some(process) = slot.as_mut()
