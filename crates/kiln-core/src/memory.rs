@@ -52,14 +52,28 @@ impl Host {
         }))
     }
 
-    pub(crate) fn group(&self, name: &str, marker: &str, pid: &str) -> Option<Value> {
-        let pid: u32 = pid.trim().parse().ok().filter(|n| *n > 0)?;
+    fn owner(&self, pid: u32, marker: &str) -> Option<String> {
         let text = fs::read_to_string(self.proc.join(pid.to_string()).join("cgroup")).ok()?;
         let path = text.lines().find_map(|line| line.strip_prefix("0::/"))?;
-        if !path.contains(marker) || path.split('/').any(|part| part == "..") {
-            return None;
+        (path.contains(marker) && !path.split('/').any(|part| part == "..")).then(|| path.into())
+    }
+
+    pub(crate) fn video(&self, marker: &str, apps: &str) -> Option<u64> {
+        let mut total = None;
+        for (pid, mib) in apps.lines().filter_map(|line| line.split_once(',')) {
+            let (Ok(pid), Ok(mib)) = (pid.trim().parse(), mib.trim().parse::<u64>()) else {
+                continue;
+            };
+            if self.owner(pid, marker).is_some() {
+                total = Some(total.unwrap_or(0) + mib);
+            }
         }
-        let dir = self.cgroup.join(path);
+        total
+    }
+
+    pub(crate) fn group(&self, name: &str, marker: &str, pid: &str, apps: &str) -> Option<Value> {
+        let pid: u32 = pid.trim().parse().ok().filter(|n| *n > 0)?;
+        let dir = self.cgroup.join(self.owner(pid, marker)?);
         let read = |file: &str| fs::read_to_string(dir.join(file)).ok();
         let bytes = |file: &str| read(file)?.trim().parse::<u64>().ok();
         let limit = dir
@@ -73,6 +87,7 @@ impl Host {
             "used": bytes("memory.current")? / MIB,
             "swapped": bytes("memory.swap.current").unwrap_or_default() / MIB,
             "limit": limit.map(|n| n / MIB),
+            "vram": self.video(marker, apps),
             "stall": read("memory.pressure").as_deref().and_then(stall)
         }))
     }
@@ -103,25 +118,42 @@ pub(crate) fn warnings(system: &Value, engines: &[Value]) -> Vec<Value> {
     found
 }
 
+async fn video_apps() -> String {
+    output(
+        Command::new("nvidia-smi").args([
+            "--query-compute-apps=pid,used_gpu_memory",
+            "--format=csv,noheader,nounits",
+        ]),
+        &[],
+        5,
+    )
+    .await
+    .unwrap_or_default()
+}
+
+pub(crate) async fn unit(name: &str, unit: &str, apps: &str) -> Option<Value> {
+    let pid = output(
+        Command::new("systemctl").args(["--user", "show", "--property=MainPID", "--value", unit]),
+        &[],
+        5,
+    )
+    .await
+    .unwrap_or_default();
+    Host::default().group(name, unit, &pid, apps)
+}
+
+pub(crate) async fn held(name: &str) -> Option<u64> {
+    let row = unit(name, name, &video_apps().await).await?;
+    Some((row["used"].as_u64()? + row["vram"].as_u64().unwrap_or_default()) * MIB)
+}
+
 pub(crate) async fn snapshot(managed: Option<(&str, String)>, current: &Services) -> Result<Value> {
     let host = Host::default();
     let system = host.system()?;
     let mut engines = vec![];
-    if let Some((name, unit)) = managed {
-        let pid = output(
-            Command::new("systemctl").args([
-                "--user",
-                "show",
-                "--property=MainPID",
-                "--value",
-                &unit,
-            ]),
-            &[],
-            5,
-        )
-        .await
-        .unwrap_or_default();
-        engines.extend(host.group(name, &unit, &pid));
+    let apps = video_apps().await;
+    if let Some((name, id)) = managed {
+        engines.extend(unit(name, &id, &apps).await);
     }
     for (name, service) in current {
         if !service.running || !crate::stack::GPU.contains(&name.as_str()) {
@@ -134,7 +166,7 @@ pub(crate) async fn snapshot(managed: Option<(&str, String)>, current: &Services
         )
         .await
         .unwrap_or_default();
-        engines.extend(host.group(name, &service.id, &pid));
+        engines.extend(host.group(name, &service.id, &pid, &apps));
     }
     let warnings = warnings(&system, &engines);
     Ok(json!({"system":system,"engines":engines,"warnings":warnings}))

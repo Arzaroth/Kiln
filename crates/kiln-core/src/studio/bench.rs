@@ -115,7 +115,7 @@ pub(super) async fn run(r: &Request, plan: &Value) -> Result<()> {
     Ok(())
 }
 
-async fn ready(server: &Endpoint, model: &str) -> Result<()> {
+async fn ready(server: &Endpoint, model: &str, size: u64) -> Result<()> {
     let name = unit(&read("active")?)?;
     loop {
         ensure!(
@@ -129,6 +129,10 @@ async fn ready(server: &Endpoint, model: &str) -> Result<()> {
         {
             return Ok(());
         }
+        if size > 0 {
+            let held = memory::held(&name).await.unwrap_or_default();
+            wire::progress("load", held.min(size / 100 * 99), size);
+        }
         sleep(Duration::from_secs(2)).await;
     }
 }
@@ -137,6 +141,10 @@ pub(super) async fn launch(r: Request, plan: &Value) -> Result<Request> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     let optimize = r.action == "optimize";
+    let size = plan["inventory"]["size"]
+        .as_u64()
+        .or(plan["identity"][2].as_u64())
+        .unwrap_or_default();
     let formats = if optimize {
         vec!["int8", "k8v4", "fp16"]
     } else {
@@ -153,7 +161,7 @@ pub(super) async fn launch(r: Request, plan: &Value) -> Result<Request> {
         }
         let server = start(&trial, plan).await?;
         let work = async {
-            timeout(Duration::from_secs(180), ready(&server, &r.model))
+            timeout(Duration::from_secs(180), ready(&server, &r.model, size))
                 .await
                 .context("Timed out loading engine")??;
             if !optimize {
