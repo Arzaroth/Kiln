@@ -242,7 +242,23 @@ fn pick(engine: &str, blobs: &[Blob], variant: &str) -> Result<Choice> {
         mtp: None,
     };
     let stem = model.base.trim_end_matches(".gguf");
-    let name = stem.split("-00001-of-").next().unwrap_or(stem).to_owned();
+    let stem = stem.split("-00001-of-").next().unwrap_or(stem);
+    let wanted = model.files();
+    let installed = load()?
+        .models
+        .into_iter()
+        .find(|(_, other)| other.files() == wanted);
+    let name = match installed {
+        Some((name, _)) => name,
+        None => {
+            let defined = llama::models()?;
+            free_name(stem, hash, |name| {
+                defined
+                    .get(name)
+                    .is_some_and(|other| other.files() != wanted)
+            })
+        }
+    };
     Ok(Choice {
         name,
         files,
@@ -401,21 +417,39 @@ fn similar(
         .map(|(_, run)| run))
 }
 
+struct Entry<'a> {
+    engine: &'a str,
+    name: String,
+    files: Vec<PathBuf>,
+}
+
+impl Drop for Entry<'_> {
+    fn drop(&mut self) {
+        if !self.files.is_empty() && !self.files.iter().any(|file| file.exists()) {
+            let _ = discard(self.engine, &self.name);
+        }
+    }
+}
+
 async fn plan(query: &Query<'_>) -> Result<(Choice, Value)> {
     let basalt = query.engine == endpoint_name("basalt");
     let suffix = if basalt { ".basalt" } else { ".gguf" };
     let blobs = files(query.repo, suffix).await?;
     let choice = pick(query.engine, &blobs, query.variant)?;
-    let mut download = 0;
+    let mut missing = 0;
     let mut reused = 0;
+    let mut damaged = vec![];
     let mut state = vec![];
     for (name, asset) in &choice.files {
         let identity = file_identity(&target(query.engine, name)?)?;
-        if identity.is_none() {
+        let wrong = identity.is_some_and(|id| id[2] != asset.1);
+        if wrong {
+            damaged.push(name.clone());
+        }
+        if identity.is_none() || wrong {
+            missing += asset.1;
             if local_copy(asset)?.is_some() {
                 reused += asset.1;
-            } else {
-                download += asset.1;
             }
         }
         state.push(identity);
@@ -435,7 +469,7 @@ async fn plan(query: &Query<'_>) -> Result<(Choice, Value)> {
         .unwrap_or_else(|_| json!({}))
     };
     item["size"] = json!(total as f64 / GIB);
-    item["disk"] = json!(download as f64 / GIB);
+    item["disk"] = json!(missing as f64 / GIB);
     let mut free = fit::capacity(query.engine, None).await?;
     free["disk"] = json!(free_space().await? as f64 / 1048576.);
     let mut summary = fit::estimate(&item, query.context, free);
@@ -452,6 +486,7 @@ async fn plan(query: &Query<'_>) -> Result<(Choice, Value)> {
         &card,
         &system
     )?);
+    summary["damaged"] = json!(damaged);
     summary["reused"] = json!(reused as f64 / GIB);
     summary["parts"] = json!(
         choice
@@ -490,7 +525,32 @@ pub(crate) async fn install(query: &Query<'_>, token: &str) -> Result<()> {
         .mode(0o700)
         .create(private_dir()?.join("studio"))?;
     fs::create_dir_all(llama::directory()?)?;
+    let damaged: Vec<String> = serde_json::from_value(summary["damaged"].clone())?;
+    let mut wanted = vec![];
+    for (name, asset) in &choice.files {
+        let file = target(query.engine, name)?;
+        if file.exists() && !damaged.contains(name) {
+            wire::progress("checking", 0, 0);
+            ensure!(
+                checksum(&file).await? == asset.2,
+                "{name} does not match its checksum. Move it aside, then add the model again."
+            );
+        } else {
+            wanted.push((file, asset));
+        }
+    }
     let mut library = load()?;
+    let known =
+        library.models.contains_key(&choice.name) || library.packs.contains_key(&choice.name);
+    let mut entry = Entry {
+        engine: query.engine,
+        name: choice.name.clone(),
+        files: if known {
+            vec![]
+        } else {
+            wanted.iter().map(|(file, _)| file.clone()).collect()
+        },
+    };
     if let Some(model) = choice.model {
         library.models.insert(choice.name, model);
         library.files.extend(choice.files.clone());
@@ -503,9 +563,10 @@ pub(crate) async fn install(query: &Query<'_>, token: &str) -> Result<()> {
         );
     }
     save("library", &json!(library))?;
-    for (name, asset) in &choice.files {
-        fetch(&target(query.engine, name)?, asset, false, false).await?;
+    for (file, asset) in &wanted {
+        fetch(file, asset, false, true).await?;
     }
+    entry.files.clear();
     wire::progress("complete", 0, 0);
     Ok(())
 }
@@ -540,14 +601,18 @@ pub(super) fn remove(r: &Request, plan: &Value) -> Result<()> {
     for file in plan["files"].as_object().context("Missing files")?.keys() {
         fs::remove_file(file)?;
     }
+    discard(endpoint_name(&r.engine), &r.model)
+}
+
+fn discard(engine: &str, name: &str) -> Result<()> {
     let mut library = load()?;
-    if r.engine == llama::ENGINE {
-        library.models.remove(&r.model);
+    if engine == endpoint_name(llama::ENGINE) {
+        library.models.remove(name);
         let used: std::collections::BTreeSet<_> =
             library.models.values().flat_map(|m| m.files()).collect();
         library.files.retain(|name, _| used.contains(name));
     } else {
-        library.packs.remove(&r.model);
+        library.packs.remove(name);
     }
     save("library", &json!(library))
 }

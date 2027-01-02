@@ -109,7 +109,7 @@ pub(super) fn exclusive(name: &str) -> Result<Vec<String>> {
         .collect())
 }
 
-fn models() -> Result<BTreeMap<String, Model>> {
+pub(super) fn models() -> Result<BTreeMap<String, Model>> {
     let mut models = CATALOG.models.clone();
     for (name, model) in catalog::additions::<Model>(ENGINE)? {
         ensure!(
@@ -203,6 +203,7 @@ pub(super) async fn plan(r: &Request, card: &Value) -> Result<Value> {
     } else {
         CATALOG.runtime.iter().map(|a| a.1).sum::<u64>()
     };
+    let mut space = download;
     if r.action == "install" {
         let assets = assets()?;
         for name in model.files() {
@@ -213,12 +214,15 @@ pub(super) async fn plan(r: &Request, card: &Value) -> Result<Value> {
                         file.is_file() && checksum(&file).await? == asset.2,
                         "Move the damaged GGUF component aside before installing"
                     );
-                } else if library::local_copy(asset)?.is_none() {
-                    download += asset.1;
+                } else {
+                    space += asset.1;
+                    if library::local_copy(asset)?.is_none() {
+                        download += asset.1;
+                    }
                 }
             }
         }
-        check_space(download).await?;
+        check_space(space).await?;
     } else {
         ensure!(
             matches!(r.action.as_str(), "start" | "switch") && ready && info["installed"] == true,
