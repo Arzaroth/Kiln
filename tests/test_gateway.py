@@ -34,7 +34,7 @@ class Runtime(BaseHTTPRequestHandler):
         if self.server.broken:
             return self.send_error(500)
         if not body.get("stream"):
-            return self.answer(dict(model=self.server.model))
+            return self.answer(dict(model=self.server.model, text="x" * self.server.padding))
         self.send_response(200)
         self.end_headers()
         for _ in range(20):
@@ -60,6 +60,7 @@ class Gateway(unittest.TestCase):
     def runtime(self, model, context=32768, loaded=True):
         server = ThreadingHTTPServer(("127.0.0.1", 0), Runtime)
         server.model, server.context, server.loaded, server.broken, server.seen = model, context, loaded, False, []
+        server.padding = 0
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -168,9 +169,30 @@ class Gateway(unittest.TestCase):
         self.cli("gateway", "prefer", "--data", json.dumps(dict(task="poetry", model="two/two")), error=True)
         self.cli("gateway", "prefer", "--data", json.dumps(dict(task="chat", model="two/two")))
         self.assertGreater(self.learned()["tasks"]["chat"]["two/two"]["liked"], 4)
+        self.ask("long question " * 200)
+        self.assertEqual(self.learned()["tasks"]["chat"]["two/two"]["ok"], 2)
         self.cli("gateway", "forget")
         self.assertEqual(self.learned()["tasks"], {})
+        chosen = self.ask("long question " * 200)[1]
+        self.assertEqual(self.learned()["tasks"]["chat"][chosen]["disliked"], 0)
+        one.padding = two.padding = 33 << 20
+        self.assertEqual(self.ask("hello again")[0], 502)
+        token = self.preview("ungateway")["token"]
+        one.padding = two.padding = 0
+        self.ask("write code", model="one/one")
+        self.cli("studio", "apply", "--data", json.dumps(dict(action="ungateway", token=token)))
         self.assertEqual(self.call("/kiln/feedback", operation="prefer", task="chat", model="../x")[0].status, 400)
+
+    def test_switch_candidates_keep_their_saved_context(self):
+        self.apply("install", **self.settings)
+        self.apply("start", **self.settings)
+        self.apply("stop")
+        self.serve(switch=True, roomy=self.runtime("roomy", 16384))
+        self.assertEqual(self.ask("word " * 9600), (200, "roomy/roomy", "context"))
+        self.assertIsNone(self.status()["active"])
+        self.assertEqual(self.ask("hello", model=f"kiln-basalt/{test_studio.PACK}")[0], 200)
+        self.assertEqual(self.status()["active"]["context"], self.settings["context"])
+        self.apply("stop")
 
     def test_switches_engines_when_allowed(self):
         settings = self.settings
