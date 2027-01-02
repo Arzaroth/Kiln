@@ -155,6 +155,8 @@ def simulate():
             identifier = "c" if mode == "daemon" and os.environ.get("DOCKER_HOST") == "unix:///test" else "a"
             for name, part in [("strata", "b"), ("litellm", identifier)]:
                 print(json.dumps(dict(Service=name, ID=part * 12, State="running", Health="healthy")))
+        elif args[0] == "inspect":
+            print(os.getppid())
         elif args[0] == "context":
             print("unix:///test")
         elif args[0] == "info":
@@ -293,6 +295,59 @@ class Studio(unittest.TestCase):
         self.assertFalse((self.root / "paused.json").exists())
         self.assertFalse((self.store / "resume").exists())
         self.assertEqual(self.status()["profiles"][f"GPU-1/{ENGINE}/{PACK}"]["profile"], "balanced")
+
+    def tune(self, error=False, **settings):
+        raw = self.cli("studio", "tune", "--data", json.dumps(settings), error=error)
+        return raw if error else json.loads(raw)
+
+    def test_tuning_uses_matching_measurements(self):
+        args = dict(engine=ENGINE, model=PACK)
+        for context, cache in [(0, "int8"), (131072, "int8-stream"), (1048576, "q4_0-stream")]:
+            result = self.tune(**args, context=context)
+            self.assertEqual((result["settings"]["kv"], result["measured"]), (cache, False))
+        plain = self.tune(engine="basalt-ada", model="Qwen3.8-FN-UD-IQ2_XS", context=1048576)["settings"]
+        self.assertEqual((plain["kv"], plain["context"]), ("k8v4", 262144))
+        self.tune(engine="other", model=PACK, error=True)
+        self.tune(**args, context=5000, error=True)
+        self.store.mkdir(parents=True)
+        run = dict(id=f"kiln-basalt/{PACK}", gpu_id="GPU-1", rate=90,
+                   settings=dict(self.settings, kv="q4_0", spec=8))
+        slower = dict(run, rate=50, settings=dict(self.settings, kv="fp16"))
+        other = dict(run, rate=900, gpu_id="GPU-2")
+        (self.store / "history").write_text(json.dumps([slower, other, run]))
+        result = self.tune(**args, context=8192)
+        self.assertTrue(result["measured"])
+        self.assertEqual((result["settings"]["kv"], result["settings"]["spec"]), ("q4_0", 8))
+        self.apply("install", **self.settings)
+        tuned = dict(result["settings"], port=self.settings["port"])
+        self.assertEqual(tuned.pop("action"), "start")
+        self.apply("start", **tuned)
+        self.assertEqual(self.status()["active"]["profile"], "auto")
+        self.apply("stop")
+
+    def test_tuning_fits_gguf_context_in_video_memory(self):
+        folder = self.store / "gguf"
+        folder.mkdir(parents=True)
+        fields = [("block_count", 32), ("attention.head_count", 32), ("attention.head_count_kv", 16),
+                  ("embedding_length", 4096), ("context_length", 131072)]
+        header = b"GGUF" + b"".join(b"test." + name.encode() + b"\x04\0\0\0" + value.to_bytes(4, "little")
+                                     for name, value in fields)
+        with (folder / "large.gguf").open("wb") as file:
+            file.write(header)
+            file.truncate(6 << 30)
+        for asked, expected in [(0, 16384), (262144, 16384), (8192, 8192)]:
+            settings = self.tune(engine="llama.cpp", model="large", context=asked)["settings"]
+            self.assertEqual(settings["context"], expected)
+        self.tune(engine="llama.cpp", model="missing", error=True)
+
+    def test_memory_status(self):
+        self.stack.mkdir(parents=True)
+        status = self.status()
+        self.assertGreater(status["memory"]["system"]["total"], 0)
+        self.assertEqual(status["memory"]["engines"], [])
+        self.assertTrue(all(row["fit"] in ("gpu", "split", "tight", "disk") for row in status["packs"]))
+        self.assertEqual(status["gguf"][0]["fit"], "gpu")
+        self.assertNotIn("fit", self.status(MODE="cpu")["packs"][0])
 
     def test_local_pack_refresh_and_confirmation(self):
         self.store.mkdir(parents=True)
