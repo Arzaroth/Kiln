@@ -398,6 +398,7 @@ Item {
                     ]
                     if (r.diskUpperBound && Number.isFinite(r.free.disk) && r.free.disk < r.disk + 0.5) lines.push(root.t("diskWarning"))
                     if (r.limit) lines.push(root.t("contextLimit") + "  " + r.limit)
+                    if (r.damaged && r.damaged.length) lines.push(root.t("damagedFiles") + "  " + r.damaged.join(", "))
                     if (r.reused) lines.push(root.t("reused") + "  " + root.gib(r.reused))
                     if (r.fit) lines.push(root.t("placement") + "  " + root.t("studio.fit." + r.fit))
                     if (r.parts && r.parts.length) lines.push(root.t("includes") + "  " + r.parts.map(p => root.t("part." + p)).join(", "))
