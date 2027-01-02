@@ -1,5 +1,5 @@
 use crate::{
-    config, private_dir, runtime, stack, studio,
+    config, knowledge, private_dir, runtime, stack, studio,
     wire::{self, Payload, Reply},
 };
 use anyhow::{Context, Result, ensure};
@@ -32,11 +32,13 @@ use tokio::{
 };
 use tokio_util::io::ReaderStream;
 
-mod abilities;
+pub(crate) mod abilities;
 pub(crate) mod learn;
 mod voice;
 
 pub const AUTO: &str = "kiln/auto";
+const KNOWLEDGE: &str = "kiln/knowledge";
+const STALE: Duration = Duration::from_secs(600);
 const UNIT: &str = "kiln-gateway.service";
 const FRESH: Duration = Duration::from_secs(5);
 const LIMIT: u64 = 32 << 20;
@@ -170,6 +172,8 @@ struct Gateway {
     memory: Mutex<Memory>,
     slot: Arc<RwLock<()>>,
     abilities: abilities::Abilities,
+    reader: knowledge::Reader,
+    checked: Mutex<Option<Instant>>,
 }
 
 type Shared = Arc<Gateway>;
@@ -221,6 +225,8 @@ impl Gateway {
             }),
             slot: Default::default(),
             abilities: Default::default(),
+            reader: Default::default(),
+            checked: Default::default(),
         })
     }
 
@@ -255,6 +261,17 @@ impl Gateway {
         let mut memory = self.memory();
         update(&mut memory.learned);
         let _ = save("learned", &memory.learned);
+    }
+
+    fn freshen(self: &Arc<Self>) {
+        let mut checked = self.checked.lock().unwrap_or_else(|e| e.into_inner());
+        if checked.is_none_or(|at| at.elapsed() > STALE) {
+            *checked = Some(Instant::now());
+            let gateway = self.clone();
+            tokio::spawn(async move {
+                let _ = knowledge::refresh(&gateway.abilities).await;
+            });
+        }
     }
 
     async fn prepare(&self, row: &Value) -> Result<Option<OwnedRwLockReadGuard<()>>> {
@@ -375,7 +392,7 @@ async fn complete(
     body: Bytes,
 ) -> Result<Response, Failure> {
     gateway.admit(&headers)?;
-    let data: Value = serde_json::from_slice(&body)
+    let mut data: Value = serde_json::from_slice(&body)
         .ok()
         .filter(|data: &Value| data["messages"].is_array())
         .ok_or((
@@ -389,7 +406,14 @@ async fn complete(
         .map_err(|_| (StatusCode::BAD_GATEWAY, "No local runtime answered"))?;
     let task = learn::task(&data);
     let talk = talk(&data);
-    let choices = if asked == AUTO {
+    let informed = asked == KNOWLEDGE;
+    let automatic = informed || asked == AUTO;
+    let mut passages = 0;
+    if informed {
+        passages = gateway.reader.inform(&gateway.abilities, &mut data).await;
+        gateway.freshen();
+    }
+    let choices = if automatic {
         let candidates: Vec<_> = rows
             .iter()
             .filter(|row| row["kind"] != "openai")
@@ -451,7 +475,7 @@ async fn complete(
             }
             memory.talks.insert(
                 talk.thread.clone(),
-                (talk.turn.clone(), choice.id.clone(), asked == AUTO),
+                (talk.turn.clone(), choice.id.clone(), automatic),
             );
             if row["loaded"] == false {
                 memory.rows = None;
@@ -464,6 +488,7 @@ async fn complete(
         let named = [
             ("x-kiln-model", choice.id),
             ("x-kiln-reason", choice.reason.into()),
+            ("x-kiln-passages", passages.to_string()),
         ];
         if !streaming {
             let mut bytes = vec![];
@@ -512,6 +537,7 @@ async fn models(State(gateway): State<Shared>, headers: HeaderMap) -> Result<Res
     gateway.admit(&headers)?;
     let rows = gateway.rows().await.unwrap_or_default();
     let data: Vec<_> = std::iter::once(json!(AUTO))
+        .chain((!knowledge::empty()).then(|| json!(KNOWLEDGE)))
         .chain(rows.iter().map(|row| row["id"].clone()))
         .map(|id| json!({"id":id,"object":"model","owned_by":"kiln"}))
         .collect();

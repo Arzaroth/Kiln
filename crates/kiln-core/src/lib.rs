@@ -29,6 +29,7 @@ mod catalog;
 pub mod clients;
 mod fit;
 pub mod gateway;
+pub mod knowledge;
 mod memory;
 mod reconfigure;
 mod resident;

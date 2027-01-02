@@ -36,8 +36,8 @@ class Kiln(unittest.TestCase):
             (self.home / cmd).symlink_to(Path(__file__).with_name("fake.py").resolve())
         (self.home / "python3").symlink_to(sys.executable)
 
-    def cli(self, *args, error=False, **env):
-        result = subprocess.run([BIN, *args], env={**self.env, **env}, capture_output=True, text=True, timeout=15)
+    def cli(self, *args, error=False, stdin=None, **env):
+        result = subprocess.run([BIN, *args], input=stdin, env={**self.env, **env}, capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode != 0, error, (args, result.stderr, result.stdout))
         self.assertNotIn("private", result.stderr)
         return result.stderr if error else result.stdout

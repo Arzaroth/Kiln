@@ -1,5 +1,5 @@
 use crate::{
-    config, gateway, memory, private_dir,
+    config, gateway, knowledge, memory, private_dir,
     runtime::{self, Endpoint},
     stack::{self, output},
     wire,
@@ -57,6 +57,8 @@ struct Request {
     unload: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     switch: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    text: String,
 }
 fn root() -> Result<PathBuf> {
     Ok(config()?.join("studio"))
@@ -230,7 +232,7 @@ async fn status() -> Result<Value> {
     }
     let history = read("history")?;
     Ok(
-        json!({"gateway":gateway::status()?,"abilities":abilities::list(),"gpu":card,"packs":packs,"gguf":gguf,"problem":problem,"installed":installed,"active":active["request"],"memory":usage,
+        json!({"gateway":gateway::status()?,"abilities":abilities::list(),"knowledge":knowledge::status()?,"gpu":card,"packs":packs,"gguf":gguf,"problem":problem,"installed":installed,"active":active["request"],"memory":usage,
         "profiles":read("profiles")?,"history":history,"frontends":links}),
     )
 }
@@ -636,6 +638,12 @@ impl Request {
                 json!({"enabled":state["enabled"],"port":state["port"],"switch":state["switch"]}),
             );
         }
+        if matches!(
+            self.action.as_str(),
+            "index" | "unindex" | "remember" | "forget"
+        ) {
+            return knowledge::plan(&self.action, &self.text).await;
+        }
         if matches!(self.action.as_str(), "enable" | "disable") {
             return abilities::plan(self).await;
         }
@@ -780,7 +788,7 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
     if operation == "preview" {
         println!(
             "{}",
-            json!({"token":expected,"download":plan["download"],"build":plan["build"],"router":plan["router"],"replace":plan["replace"],
+            json!({"token":expected,"download":plan["download"],"build":plan["build"],"router":plan["router"],"replace":plan["replace"],"path":plan["path"],"files":plan["files"],
                 "loaded":plan["loaded"],"size":plan["size"],"links":plan["previous"]["links"]})
         );
         return Ok(());
@@ -803,6 +811,9 @@ pub async fn run(operation: &str, data: &str) -> Result<()> {
             .await?
         }
         "ungateway" => gateway::disable().await?,
+        "index" | "unindex" | "remember" | "forget" => {
+            knowledge::apply(&r.action, &r.text, &plan).await?
+        }
         "enable" => abilities::enable(&r).await?,
         "disable" => abilities::disable(&r)?,
         "start" | "switch" | "optimize" => {

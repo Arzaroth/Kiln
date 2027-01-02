@@ -21,4 +21,5 @@ futures-util = "0.3"
 urlencoding = "2"
 whatlang = "0.18"
 libloading = "0.9"
+base64 = "0.22"
 rustix = { version = "1", features = ["process"] }

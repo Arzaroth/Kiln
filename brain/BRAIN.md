@@ -17,6 +17,7 @@
 | How do I adopt or deploy a stack? | [Deployment](architecture/deployment.md) |
 | How do all my apps share one local API? | [Local gateway](features/gateway.md) |
 | How do apps search by meaning, transcribe or speak? | [Local abilities](features/abilities.md) |
+| How does a model answer from my files or remember things? | [Documents and memories](features/knowledge.md) |
 | How do I open OpenCode, manage weights or pause the GPU? | [Runtimes](features/runtimes.md) |
 | Which component starts commands? | [Runtime](architecture/overview.md) |
 | Why is a model missing or Start unavailable? | [Models](features/models.md) |

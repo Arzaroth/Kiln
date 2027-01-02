@@ -70,6 +70,14 @@ fn cli() -> Command {
                 ]))
                 .arg(arg!(--data <JSON>).default_value("{}")),
         )
+        .subcommand(
+            Command::new("knowledge")
+                .about("Search your documents and manage what local models remember")
+                .arg(arg!(<operation>).value_parser([
+                    "status", "index", "unindex", "refresh", "search", "remember", "forget",
+                ]))
+                .arg(arg!(--data <JSON>).default_value("{}")),
+        )
         .subcommand(Command::new("init").about("Prepare private Compose files"))
         .subcommand(
             Command::new("adopt")
@@ -128,9 +136,14 @@ async fn execute(action: &str, args: &ArgMatches) -> Result<i32> {
             .map(String::as_str)
     };
     let get = |key: &str| optional(key).unwrap();
+    let data = match optional("data") {
+        Some("-") => std::io::read_to_string(std::io::stdin())?,
+        other => other.unwrap_or_default().into(),
+    };
     match action {
-        "studio" => kiln_core::studio::run(get("operation"), get("data")).await?,
-        "gateway" => kiln_core::gateway::run(get("operation"), get("data")).await?,
+        "studio" => kiln_core::studio::run(get("operation"), &data).await?,
+        "gateway" => kiln_core::gateway::run(get("operation"), &data).await?,
+        "knowledge" => kiln_core::knowledge::run(get("operation"), &data).await?,
         "catalog" => kiln_core::acquire::run(get("operation"), get("data")).await?,
         "images" => {
             let name = optional("service").unwrap_or_default();

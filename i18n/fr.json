@@ -368,5 +368,20 @@
   "studio.noGpu": "Aucun GPU NVIDIA compatible détecté pour installer le moteur.",
   "studio.done": "Terminé",
   "studio.stopFirst": "Arrêtez le moteur actif avant d’installer celui-ci.",
-  "studio.inUse": "Déconnectez cette interface avant de changer de modèle."
+  "studio.inUse": "Déconnectez cette interface avant de changer de modèle.",
+  "studio.knowledge": "Documents et souvenirs",
+  "studio.knowledge.hint": "Choisissez le modèle kiln/knowledge dans une application pour les utiliser. Les autres modèles ne les voient jamais.",
+  "studio.knowledge.add": "Chemin d'un dossier, ou une chose à retenir",
+  "studio.files": "%1 fichiers",
+  "studio.unread": "%1 illisibles",
+  "studio.memory": "Souvenir",
+  "studio.index": "Ajouter ce dossier",
+  "studio.unindex": "Retirer ce dossier",
+  "studio.remember": "Retenir",
+  "studio.forget": "Oublier",
+  "studio.stage.index": "Lecture des documents",
+  "studio.review.index": "Kiln lit les fichiers texte, Markdown, HTML et PDF de ce dossier et garde une copie privée de leurs passages sur cet ordinateur. Vos fichiers ne sont pas modifiés.",
+  "studio.review.unindex": "Kiln supprime sa copie de ces passages. Vos fichiers restent en place.",
+  "studio.review.remember": "Chaque requête à kiln/knowledge contiendra cette ligne.",
+  "studio.review.forget": "kiln/knowledge ne recevra plus cette ligne."
 }

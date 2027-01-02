@@ -28,6 +28,9 @@
     "ProgressTrack.qml",
     "crates/kiln-core/src/services/images.rs"
   ],
+  "brain/features/knowledge.md": [
+    "crates/kiln-core/src/knowledge.rs"
+  ],
   "brain/features/models.md": [
     "Manager.qml",
     "Models.js",
