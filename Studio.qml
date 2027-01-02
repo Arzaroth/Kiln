@@ -88,12 +88,13 @@ PanelKeyCatcher {
     readonly property bool linked: !!link && !link.pending && link.model === modelId
     readonly property bool busy: process.running || !!backend.pending
     readonly property string prompt: reviewed ? reviewed.action : ""
+    readonly property var crowd: reviewed && reviewed.loaded || []
     readonly property var routes: ["engine", "model", "frontend"]
     readonly property var choices: menu(page)
-    readonly property string primary: downloaded ? "replace" : managed ? (!ready ? "install" : "start")
+    readonly property string primary: downloaded ? "replace" : managed ? (!ready ? "install" : active ? "switch" : "start")
         : client === "custom" ? (link && link.port === Number(port.text) ? "open" : "bookmark")
         : ports[client] ? (linked ? "open" : "connect") : "open"
-    readonly property bool canRun: downloaded || (managed ? !!pack && !active : client === "custom" || (!!row && (!link || linked)))
+    readonly property bool canRun: downloaded || (managed ? !!pack && (!active || ready) : client === "custom" || (!!row && (!link || linked)))
     readonly property var gateway: backend.services.find(s => s.service === "litellm")
     readonly property bool needsRouter: shared || (!source && backend.services.some(s => ["ollama","strata"].includes(s.service)))
     readonly property bool offline: needsRouter && (!gateway || ["stopped","failed"].includes(gateway.state))
@@ -233,6 +234,7 @@ PanelKeyCatcher {
                 : id === "kv" ? cacheName(tuning.kv) : String(tuning[id]) + (["reserve","ram"].includes(id) ? " MiB" : ""))))
         }
         if (key === "review") return [option("cancel",labels.t("cancel")), option("apply", tr(prompt))]
+            .concat(crowd.length ? [option("unload", tr("unloadFirst"), crowd.join(", "))] : [])
         return []
     }
     function go(key) {
@@ -302,9 +304,11 @@ PanelKeyCatcher {
         if (!item) return
         if (page === "tune") return change(item.id)
         if (page === "review") {
-            const request = reviewed
+            const request = Object.assign({}, reviewed)
+            delete request.loaded
             reviewed = null
             if (item.id === "apply") run("apply", request)
+            else if (item.id === "unload") run("apply", Object.assign({}, request, {unload:true}))
         } else if (page === "engine") {
             if (item.id === "services") return setup(true)
             if (item.id === "@auto") chooseModel(winner || recommended[0])
@@ -398,11 +402,11 @@ PanelKeyCatcher {
                     root.note = root.tr(response.measured ? "tuned.measured" : "tuned.estimated")
                 }
             } else if (mode === "preview" && response.token) {
-                root.reviewed = Object.assign({}, request, {token:response.token})
+                root.reviewed = Object.assign({}, request, {token:response.token, loaded:(response.loaded || []).map(id => Models.clean(id, 80))})
                 root.go("review")
             } else if (applied) {
                 if (request.action === "install") root.pendingTuning = Object.assign({}, root.tuning, {engine:request.engine, model:request.model})
-                if (request.action === "start") {
+                if (["start","switch"].includes(request.action)) {
                     root.source = Models.managedRuntime(request.engine)
                     root.modelId = root.source + "/" + request.model
                 } else if (request.action === "stop" && root.active && root.source === root.running) {
@@ -427,6 +431,8 @@ PanelKeyCatcher {
         }
         if (prompt === "benchmark") return modelId
         const plan = process.response
+        if (prompt === "switch") return name(active.engine) + " · " + active.model + "\n→ " + name(engine) + " · " + modelId + "\n" + describe(tuning)
+            + (plan.links && plan.links.length ? "\n" + tr("relinks").arg(plan.links.map(clientName).join(", ")) : "")
         return name(engine) + " · " + modelId + "\n" + (prompt === "install"
             ? (plan.replace ? tr("damaged") + "\n" : "") + size(plan.download) + (llama ? "\n" : " + uv\n") + plan.build.split("/").pop() : describe(tuning) + " · 127.0.0.1:" + tuning.port)
     }
@@ -604,7 +610,7 @@ PanelKeyCatcher {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             maximumLineCount: 5
-            text: root.reviewed ? root.tr(root.llama && ["start","install"].includes(root.prompt) ? "review.llama." + root.prompt
+            text: root.reviewed ? root.tr(root.llama && ["start","switch","install"].includes(root.prompt) ? "review.llama." + root.prompt
                 : root.prompt === "install" && root.pack && !root.pack.downloadable ? "review.engineOnly" : "review." + root.prompt)
                 : root.page === "tune" ? root.describe(root.tuning) : root.page === "history" ? root.tr(root.history.length ? "measured" : "noRuns")
                 : root.page === "engine" && !root.builds.length ? root.tr("noGpu")
@@ -775,7 +781,7 @@ PanelKeyCatcher {
             color: root.problem ? Commons.Color.urgent : root.quiet
             text: root.problem || (!root.page && root.active && root.source === root.running && !root.row && !root.busy ? root.tr("starting") : root.note) || (root.busy ? root.labels.t("loading")
                 : root.page ? "" : root.link && root.link.pending ? root.tr("cleanup") : root.link && root.link.model && !root.linked ? root.tr("inUse") + " · " + root.link.model
-                : root.managed && root.active ? root.tr("stopFirst") : "")
+                : root.managed && root.active && !root.ready ? root.tr("stopFirst") : "")
         }
     }
 }

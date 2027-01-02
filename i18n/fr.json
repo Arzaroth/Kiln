@@ -263,6 +263,11 @@
   "studio.install": "Installer le moteur et le modèle",
   "studio.start": "Démarrer le moteur",
   "studio.stop": "Arrêter le moteur",
+  "studio.switch": "Changer de moteur",
+  "studio.unloadFirst": "Décharger d’abord les autres modèles",
+  "studio.relinks": "Reconnecte %1 et garde ses conversations",
+  "studio.review.switch": "Arrête le moteur actuel et charge celui-ci. Les requêtes en cours s’arrêtent. En cas d’échec, Kiln restaure le moteur actuel.",
+  "studio.review.llama.switch": "Arrête le moteur actuel et charge ce modèle dans llama.cpp. Les requêtes en cours s’arrêtent. En cas d’échec, Kiln restaure le moteur actuel.",
   "studio.console": "Console du moteur",
   "studio.bookmark": "Enregistrer l’adresse locale",
   "studio.connect": "Configurer l’interface",
@@ -295,6 +300,6 @@
   "studio.noRuns": "Lancez une mesure pour comparer les résultats locaux ici.",
   "studio.noGpu": "Aucun GPU NVIDIA compatible détecté pour installer le moteur.",
   "studio.done": "Terminé",
-  "studio.stopFirst": "Arrêtez le moteur actif avant de modifier ses paramètres.",
+  "studio.stopFirst": "Arrêtez le moteur actif avant d’installer celui-ci.",
   "studio.inUse": "Déconnectez cette interface avant de changer de modèle."
 }

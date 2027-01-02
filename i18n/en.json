@@ -263,6 +263,11 @@
   "studio.install": "Install engine and model",
   "studio.start": "Start engine",
   "studio.stop": "Stop engine",
+  "studio.switch": "Switch engine",
+  "studio.unloadFirst": "Unload other models first",
+  "studio.relinks": "Reconnects %1 and keeps its conversations",
+  "studio.review.switch": "Stop the current engine and load this one. Open requests end. If it does not load, Kiln restores the current engine.",
+  "studio.review.llama.switch": "Stop the current engine and load this model in llama.cpp. Open requests end. If it does not load, Kiln restores the current engine.",
   "studio.console": "Engine console",
   "studio.bookmark": "Save local address",
   "studio.connect": "Set up frontend",
@@ -295,6 +300,6 @@
   "studio.noRuns": "Run a benchmark to compare local results here.",
   "studio.noGpu": "No supported NVIDIA GPU detected for engine setup.",
   "studio.done": "Done",
-  "studio.stopFirst": "Stop the current engine before changing its settings.",
+  "studio.stopFirst": "Stop the current engine before installing this one.",
   "studio.inUse": "Disconnect this frontend before switching models."
 }
