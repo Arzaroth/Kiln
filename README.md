@@ -256,7 +256,9 @@ installing. The pinned archives and packs are verified before use.
 Use **Verify installed pack** with Basalt stopped to check a local copy.
 Review the replacement download if the checksum has changed.
 Allow extra space for Python dependencies and temporary files.
-**Performance** offers speed, balance, quality and long-context presets.
+**Performance** offers automatic, speed, balance, quality and long-context
+settings. **Auto** reuses your fastest benchmark at the chosen context. With
+no matching run it picks a cache format and reserves from your hardware.
 Select a setting repeatedly to change it. Context is an allocation
 limit. A large value can exhaust memory before your first prompt.
 
@@ -273,6 +275,22 @@ three formats and saves the fastest measured setting. Throughput depends
 on prompt length, buffering and memory pressure. These tests do not
 measure long-context performance or answer quality. See the
 [measurement protocol](brain/features/runtimes.md#managed-basalt).
+
+### Check memory before you launch
+
+Launcher shows free VRAM and RAM, and how much RAM each local engine uses.
+Every download says where it fits:
+
+| Label | Meaning |
+|---|---|
+| Fits in VRAM | The whole file fits on the GPU |
+| VRAM + RAM | Fits in VRAM and half of your RAM |
+| Tight fit | Needs most of your RAM |
+| Reads from disk | Larger than your memory, so expect slow replies |
+
+A warning appears if an engine reaches its container RAM limit, keeps
+waiting for memory or has been moved to swap. Kiln reads these figures
+when you open or refresh Launcher. `kiln studio status` prints them.
 
 ### Change models without a Kiln release
 
@@ -333,7 +351,8 @@ Kiln uses the stock Basalt executable. For a comparison, benchmark
 Before playing, disconnect dedicated engine clients and use
 `kiln gaming on`. This stops managed Basalt or llama.cpp and pauses Compose
 Ollama and Strata services. `kiln gaming off` restores the same Compose
-containers. Start the engine again in Launcher when needed. External servers
+containers and restarts the managed engine with its last settings. If its
+model files changed, start it again in Launcher. External servers
 remain under your control. Kiln leaves graphics drivers and clocks alone.
 
 ### Add a model from the bar

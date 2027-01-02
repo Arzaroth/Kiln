@@ -23,6 +23,8 @@
   ],
   "brain/features/runtimes.md": [
     "crates/kiln-core/src/runtime.rs",
+    "crates/kiln-core/src/memory.rs",
+    "crates/kiln-core/src/studio/tune.rs",
     "crates/kiln-core/src/studio.rs",
     "crates/kiln-core/src/studio/bench.rs",
     "crates/kiln-core/src/studio/llama.rs",
