@@ -8,7 +8,7 @@
 
 **When** 2027-01-02
 
-**What** A `switch` action replaces the running managed engine after one review. The review token binds the current engine, its model files, its linked apps and the other loaded models. Other models are unloaded only through a separate choice in that review. If the new engine does not load, Kiln reloads what it unloaded and restarts the previous engine with its saved request. Linked apps keep their token, project, secret and volumes. Only their private relay restarts. Odysseus may keep sending an earlier model name, which the relay maps to the current model. Gaming mode uses the same path, so a linked app no longer blocks it. An explicit stop still needs linked apps disconnected.
+**What** A `switch` action replaces the running managed engine after one review. The review token binds the current engine, its model files, its linked apps and the other loaded models. Other models are unloaded only through a separate choice in that review. If the new engine does not load, Kiln tries to reload each model it unloaded and separately restarts the previous engine with its saved request. One failure does not skip the other, and the error names both. Linked apps keep their token, project, secret and volumes. Only their private relay restarts, and only on the Docker daemon that hosts the app. Odysseus may keep sending an earlier model name, which the relay maps to the current model. Gaming mode uses the same path, so a linked app no longer blocks it. An explicit stop still needs linked apps disconnected.
 
 **Why** Stopping, choosing, starting and reconnecting by hand lost the app link each time. Frontends store conversations in their volumes and address one alias, so replacing the relay target keeps them usable.
 
