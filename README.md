@@ -276,6 +276,17 @@ on prompt length, buffering and memory pressure. These tests do not
 measure long-context performance or answer quality. See the
 [measurement protocol](brain/features/runtimes.md#managed-basalt).
 
+### Switch engines
+
+With an engine running, choose another installed model and select
+**Switch engine**. The review names both engines and the apps that will
+reconnect. Chat apps keep their conversations, address and account.
+If other models are loaded, choose **Unload other models first** to free
+their memory. If the new model does not load, Kiln starts the previous
+engine again and reloads what it unloaded.
+
+Open requests end during a switch. Reopen OpenCode and Pi sessions after it.
+
 ### Check memory before you launch
 
 Launcher shows free VRAM and RAM, and how much RAM each local engine uses.
