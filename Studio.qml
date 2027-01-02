@@ -102,6 +102,7 @@ PanelKeyCatcher {
         : client === "custom" ? (link && link.port === Number(port.text) ? "open" : "bookmark")
         : ports[client] ? (linked ? "open" : "connect") : "open"
     readonly property bool canRun: downloaded || (managed ? !!pack && (!active || ready) : client === "custom" || (!!row && (!link || linked)))
+    readonly property var router: (snapshot.abilities || []).find(a => a.name === "route") || null
     readonly property var knowledge: snapshot.knowledge || {}
     readonly property var notes: ["index","unindex","remember","forget"]
     readonly property var gateway: backend.services.find(s => s.service === "litellm")
@@ -328,6 +329,7 @@ PanelKeyCatcher {
         if (row && !downloaded) items.push("benchmark")
         items.push("history")
         items.push("gateway")
+        if (router && client === "odysseus" && /(^|\/)ajax[^/]*$/i.test(modelId)) items.push("route")
         if (link && client !== "custom") items.push("disconnect")
         if (active) items.push("stop")
         if (managed && pack && pack.installed && !(active && active.model === modelId)) items.push("delete")
@@ -340,6 +342,7 @@ PanelKeyCatcher {
             if (!key || (key === primary && !canRun)) return
             if (routes.includes(key) || key === "history" || key === "tune" || key === "gateway") return go(key)
             if (key === "replace") return replaceModel(row)
+            if (key === "route") return run("preview", {action:router.installed ? "disable" : "enable", engine:"route"})
             if (key === "open") {
                 used()
                 if (!link && client !== "console") return backend.launch(modelId, client)
@@ -522,7 +525,7 @@ PanelKeyCatcher {
         if (prompt === "connect") {
             const router = process.response.router
             return clientName(client) + extra(client) + " · 127.0.0.1:" + reviewed.port + "\n" + modelId
-                + (router ? " · " + router.model + " :" + router.port : "")
+                + (router ? " · " + router.model + (router.port ? " :" + router.port : "") : "")
         }
         if (prompt === "benchmark") return modelId
         if (prompt === "ungateway") return "kiln/auto"
@@ -540,6 +543,7 @@ PanelKeyCatcher {
     }
     function routeTitle(key) {
         if (key === "replace") return labels.t("replace")
+        if (key === "route") return tr("ability.route")
         if (key === "engine") return active && source === running ? name(active.engine) : engine ? name(engine) : tr("choose")
         if (key === "model") return managed ? modelId : row ? row.name : active && source === running ? active.model : tr("choose")
         if (key === "install" && pack && !pack.downloadable && (!llama || pack.installed)) return tr("engineOnly")
@@ -559,6 +563,7 @@ PanelKeyCatcher {
         if (key === "frontend") return client === "console" && row ? ":" + row.console : link ? ":" + link.port : ""
         if (key === "stop" && active) return active.model
         if (key === "disconnect") return clientName(client)
+        if (key === "route") return router.installed ? tr("on") : size(router.size)
         if (key === "gateway") return api.enabled ? ":" + api.port : tr("off")
         if (key === "history") return history.length ? history[0].rate.toFixed(1) + " tok/s" : ""
         return ""
@@ -714,6 +719,7 @@ PanelKeyCatcher {
             wrapMode: Text.Wrap
             maximumLineCount: 5
             text: root.reviewed ? root.tr(root.llama && ["start","switch","install"].includes(root.prompt) ? "review.llama." + root.prompt
+                : root.prompt === "enable" && root.reviewed.engine === "route" ? "review.route"
                 : root.prompt === "delete" && root.pack && !root.pack.downloadable ? "review.deleteLocal"
                 : root.prompt === "install" && root.pack && !root.pack.downloadable ? "review.engineOnly" : "review." + root.prompt)
                 : root.page === "gateway" ? root.lastChoice() : root.page === "knowledge" ? root.tr("knowledge.hint") : root.page === "tune" ? root.describe(root.tuning) : root.page === "history" ? root.tr(root.history.length ? "measured" : "noRuns")
