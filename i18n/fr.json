@@ -373,6 +373,7 @@
   "studio.knowledge.hint": "Choisissez le modèle kiln/knowledge dans une application pour les utiliser. Les autres modèles ne les voient jamais.",
   "studio.knowledge.add": "Chemin d'un dossier, ou une chose à retenir",
   "studio.files": "%1 fichiers",
+  "studio.unread": "%1 illisibles",
   "studio.memory": "Souvenir",
   "studio.index": "Ajouter ce dossier",
   "studio.unindex": "Retirer ce dossier",

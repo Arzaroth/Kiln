@@ -282,7 +282,7 @@ PanelKeyCatcher {
                     [option("knowledge", tr("knowledge"), String((knowledge.folders || []).length + (knowledge.memories || []).length)), option("off", tr("gateway.off"))])
         }
         if (key === "knowledge") {
-            return (knowledge.folders || []).map(f => option("unindex:" + f.path, Models.clean(f.path, 200), tr("files").arg(f.files)))
+            return (knowledge.folders || []).map(f => option("unindex:" + f.path, Models.clean(f.path, 200), tr("files").arg(f.files) + (f.unread ? " · " + tr("unread").arg(f.unread) : "")))
                 .concat((knowledge.memories || []).map(m => option("forget:" + m, Models.clean(m, 200), tr("memory"))))
         }
         if (key === "review") return [option("cancel",labels.t("cancel")), option("apply", tr(prompt))]

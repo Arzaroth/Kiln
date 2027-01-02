@@ -373,6 +373,7 @@
   "studio.knowledge.hint": "Choose the model kiln/knowledge in an app to use these. Other models never see them.",
   "studio.knowledge.add": "Folder path, or something to remember",
   "studio.files": "%1 files",
+  "studio.unread": "%1 unreadable",
   "studio.memory": "Memory",
   "studio.index": "Add this folder",
   "studio.unindex": "Remove this folder",
