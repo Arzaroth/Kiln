@@ -18,6 +18,7 @@ import test_binary
 ASSETS = json.loads((Path(__file__).resolve().parents[1] / "crates/kiln-core/src/studio/assets.json").read_text())
 LLAMA = json.loads((Path(__file__).resolve().parents[1] / "crates/kiln-core/src/studio/llama.json").read_text())
 ABILITIES = json.loads((Path(__file__).resolve().parents[1] / "crates/kiln-core/src/studio/abilities.json").read_text())
+ROUTER = ABILITIES["route"]["x86_64"][2]
 PACK = os.environ.get("TEST_PACK", "Qwen4-35B-A3B-NVFP4")
 EXTRA = ["https://huggingface.co/example/weights/resolve/main/new-model.basalt", 1234, "a" * 64]
 ENGINE = "basalt-rtx40"
@@ -102,7 +103,7 @@ def simulate():
     ASSETS.update({str(i): a for i, a in enumerate(LLAMA["runtime"])})
     for name, ability in ABILITIES.items():
         ASSETS.update({f"{name}/{part}": asset for part, asset in
-                       dict(ability["parts"], x86_64=ability["x86_64"], aarch64=ability["aarch64"]).items()})
+                       (ability["parts"] | {k: v for k, v in ability.items() if k != "parts"}).items()})
     for repo, files in REPOS.items():
         for item in (f for f in files if "lfs" in f):
             ASSETS[repo + item["rfilename"]] = [f"{HUB}/{repo}/resolve/{COMMIT}/{item['rfilename']}", item["size"], item["lfs"]["sha256"]]
@@ -126,7 +127,7 @@ def simulate():
     if program == "nvidia-smi" and "compute-apps" in args[0] and (home / "stuck").exists():
         time.sleep(10)
     if program == "nvidia-smi":
-        print(f"RTX 4080 SUPER, {os.getenv('CAP', '8.9')}, GPU-1, 16384, 15000")
+        print(f"RTX 4080 SUPER, {os.getenv('CAP', '8.9')}, GPU-1, 16384, {os.getenv('FREE', '15000')}")
     elif program == "df":
         print("fs 1 1", 42 if mode == "full" else 123456789, "1% /")
     elif program == "curl" and args[-1].startswith(HUB + "/api/models"):
@@ -143,11 +144,17 @@ def simulate():
         size = next(v[1] for v in ASSETS.values() if v[0] == args[-1])
         with open(args[args.index("--output") + 1], "wb") as file:
             file.truncate(size)
+            digests = home / "digests"
+            digests.mkdir(exist_ok=True)
+            (digests / str(os.fstat(file.fileno()).st_ino)).write_text(next(v[2] for v in ASSETS.values() if v[0] == args[-1]))
     elif program == "sha256sum":
         size = Path(args[0]).stat().st_size
         with Path(args[0]).open("rb") as file:
             damaged = file.read(1) != bytes(1)
-        print("wrong" if mode == "checksum" or damaged else next(v[2] for v in ASSETS.values() if v[1] == size))
+        known = [v[2] for v in ASSETS.values() if v[1] == size]
+        if len(known) > 1:
+            known = [(home / "digests" / str(Path(args[0]).stat().st_ino)).read_text()]
+        print("wrong" if mode == "checksum" or damaged else known[0])
     elif program == "tar" and "-xf" in args:
         if mode == "unpack":
             sys.exit(1)
@@ -166,6 +173,16 @@ def simulate():
         (root / "bin").mkdir(parents=True)
         (root / "bin/basalt").symlink_to(Path(__file__).resolve())
         (root / "pyproject.toml").touch()
+    elif program == "git":
+        assert args[:2] == ["-c", "core.hooksPath=/dev/null"]
+        if args[2] == "fetch":
+            assert args[-2:] == ["https://github.com/firelex/jeff", ROUTER]
+        elif args[2] == "rev-parse":
+            print("f" * 40 if mode == "moved" else ROUTER)
+    elif program == "uv" and "--no-editable" in args:
+        assert args[:2] == ["sync", "--frozen"] and args[-4:] == ["--extra", "lora", "--extra", "cuda"]
+        Path(".venv/bin").mkdir(parents=True)
+        Path(".venv/bin/python").symlink_to(Path(__file__).resolve().with_name("test_abilities.py"))
     elif program == "uv":
         assert args == ["sync", "--frozen"]
     elif program == "basalt":
@@ -262,7 +279,7 @@ class Studio(unittest.TestCase):
     def setUp(self):
         test_binary.Kiln.setUp(self)
         self.addCleanup(self.cleanup)
-        for cmd in "opencode df curl sha256sum tar uv systemd-run systemctl nvidia-smi docker".split():
+        for cmd in "opencode df curl sha256sum tar uv git systemd-run systemctl nvidia-smi docker".split():
             path = self.home / cmd
             path.unlink(missing_ok=True)
             path.symlink_to(Path(__file__).resolve())
@@ -941,6 +958,35 @@ class Studio(unittest.TestCase):
             self.apply("connect", **settings)
             self.check_relay("odysseus", PACK, True)
             self.preview("stop", error=True)
+            self.apply("disconnect", client="odysseus")
+            for router in (dict(model="ajax-router", think="other"), dict(model="ajax-router", think="ajax-think-router")):
+                config.write_text(json.dumps({"routers": {model: router}}))
+                self.preview("connect", error=True, **settings)
+            self.apply("enable", engine="route")
+            (self.home / "starts").unlink()
+            self.apply("connect", **settings)
+            self.assertNotIn("port", json.loads((self.store / "frontends").read_text())["odysseus"]["router"])
+            self.check_relay("odysseus", PACK, True)
+            self.assertEqual((self.home / "starts").read_text(), "x")
+            (self.root / "paused.json").write_text("{}")
+            self.check_relay("odysseus", PACK, True, decided=b"502")
+            (self.root / "paused.json").unlink()
+            self.assertEqual((self.home / "starts").read_text(), "x")
+
+            def stops(change):
+                def after(children):
+                    self.assertTrue(children.read_text().strip())
+                    change()
+                    for _ in range(100):
+                        if not children.read_text().strip():
+                            return
+                        time.sleep(0.1)
+                    self.fail("the router kept running")
+                return after
+
+            self.check_relay("odysseus", PACK, True, after=stops((self.root / "paused.json").touch))
+            (self.root / "paused.json").unlink()
+            self.check_relay("odysseus", PACK, True, after=stops(lambda: self.apply("disable", engine="route")))
             config.unlink()
             self.apply("disconnect", client="odysseus")
             self.apply("stop")
@@ -1096,7 +1142,7 @@ class Studio(unittest.TestCase):
             self.assertIsNone(self.status()["active"])
             self.assertFalse((self.home / "pid").exists())
 
-    def check_relay(self, client="webui", alias="selected", router=False, listed=None):
+    def check_relay(self, client="webui", alias="selected", router=False, listed=None, decided=b'"answers"', after=None):
         folder = self.store / client
         key = json.loads((folder / "session").read_text())["key"]
         with subprocess.Popen([test_binary.BIN, "studio", "relay", "--data", client], env=self.env) as proc:
@@ -1115,7 +1161,7 @@ class Studio(unittest.TestCase):
                     requests.extend([
                         ("POST", "systemone", "wrong", "{}", b"401"),
                         ("POST", "systemone", key, "{}", b"400"),
-                        ("POST", "systemone", key, '{"model":"ajax-router"}', b'"answers"')])
+                        ("POST", "systemone", key, '{"model":"ajax-router"}', decided)])
                 else:
                     requests.append(("POST", "systemone", key, "{}", b"404"))
                 for method, route, token, body, expected in requests:
@@ -1125,6 +1171,8 @@ class Studio(unittest.TestCase):
                         sock.sendall((f"{method} /v1/{route} HTTP/1.0\r\nAuthorization: Bearer {token}\r\n"
                                       f"Content-Length: {len(body)}\r\n\r\n{body}").encode())
                         self.assertIn(expected, sock.makefile("rb").read())
+                if after:
+                    after(Path(f"/proc/{proc.pid}/task/{proc.pid}/children"))
             finally:
                 proc.terminate()
             self.assertEqual(proc.wait(timeout=5), 0)
