@@ -296,6 +296,16 @@ class Studio(unittest.TestCase):
         self.assertFalse((self.store / "resume").exists())
         self.assertEqual(self.status()["profiles"][f"GPU-1/{ENGINE}/{PACK}"]["profile"], "balanced")
 
+    def test_gaming_leaves_an_exited_engine_stopped(self):
+        self.apply("install", **self.settings)
+        self.apply("start", **self.settings)
+        self.cli("gaming", "on", MODE="dead")
+        self.assertFalse((self.store / "resume").exists())
+        self.assertIsNone(self.status()["active"])
+        (self.home / "launch").unlink()
+        self.cli("gaming", "off")
+        self.assertFalse((self.home / "launch").exists())
+
     def tune(self, error=False, **settings):
         raw = self.cli("studio", "tune", "--data", json.dumps(settings), error=error)
         return raw if error else json.loads(raw)
@@ -339,6 +349,9 @@ class Studio(unittest.TestCase):
             settings = self.tune(engine="llama.cpp", model="large", context=asked)["settings"]
             self.assertEqual(settings["context"], expected)
         self.tune(engine="llama.cpp", model="missing", error=True)
+        small = header.replace((131072).to_bytes(4, "little"), (4096).to_bytes(4, "little"))
+        (folder / "small.gguf").write_bytes(small)
+        self.assertIn("8192", self.tune(engine="llama.cpp", model="small", context=0, error=True))
 
     def test_memory_status(self):
         self.stack.mkdir(parents=True)
