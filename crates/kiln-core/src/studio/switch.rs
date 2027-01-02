@@ -38,14 +38,25 @@ pub(super) async fn loaded() -> Vec<Value> {
         .collect()
 }
 
-async fn residency(action: &str, models: &[String]) -> Result<()> {
+async fn unload(models: &[String]) -> Result<()> {
     for id in models {
-        wire::progress(action, 0, 0);
-        runtime::manage(action, id, None, None)
+        wire::progress("unload", 0, 0);
+        runtime::manage("unload", id, None, None)
             .await
-            .with_context(|| format!("Could not {action} {id}"))?;
+            .with_context(|| format!("Could not unload {id}"))?;
     }
     Ok(())
+}
+
+async fn reload(models: &[String]) -> Vec<&str> {
+    let mut failed = vec![];
+    for id in models {
+        wire::progress("load", 0, 0);
+        if runtime::manage("load", id, None, None).await.is_err() {
+            failed.push(id.as_str());
+        }
+    }
+    failed
 }
 
 async fn reconnect(links: &Value, r: &Request) -> Result<()> {
@@ -87,7 +98,7 @@ pub(super) async fn launch(r: Request, plan: &Value, unload: bool) -> Result<Req
     };
     let revive = !previous.is_null() && unit_running(&unit(previous)?).await?;
     let attempt = async {
-        residency("unload", &freed).await?;
+        self::unload(&freed).await?;
         if !previous.is_null() {
             stop().await?;
         }
@@ -101,14 +112,16 @@ pub(super) async fn launch(r: Request, plan: &Value, unload: bool) -> Result<Req
         Err(error) => error,
     };
     wire::progress("restore", 0, 0);
-    residency("load", &freed)
-        .await
-        .with_context(|| format!("{error:#}"))?;
-    if !revive || !read("active")?.is_null() {
-        return Err(error);
+    let mut report = format!("{error:#}");
+    let failed = reload(&freed).await;
+    if !failed.is_empty() {
+        report += &format!(". Could not reload {}", failed.join(", "));
     }
-    restore(previous)
-        .await
-        .with_context(|| format!("{error:#}. The previous engine did not restart"))?;
-    Err(anyhow::anyhow!("{error:#}. Restored the previous engine"))
+    if revive && read("active")?.is_null() {
+        report += &match restore(previous).await {
+            Ok(()) => ". Restored the previous engine".into(),
+            Err(error) => format!(". The previous engine did not restart: {error:#}"),
+        };
+    }
+    Err(anyhow::anyhow!(report))
 }

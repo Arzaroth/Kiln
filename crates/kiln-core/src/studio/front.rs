@@ -405,6 +405,8 @@ pub(super) async fn reconnect(client: &str, model: &str) -> Result<()> {
     let Some(id) = old["model"].as_str() else {
         return Ok(());
     };
+    let daemon = local_daemon().await?;
+    ensure!(old["daemon"] == daemon.id, "Docker daemon changed");
     current[client]["pending"] = json!(true);
     save("frontends", &current)?;
     let session: Value = serde_json::from_slice(&fs::read(folder(client)?.join("session"))?)?;
@@ -416,7 +418,7 @@ pub(super) async fn reconnect(client: &str, model: &str) -> Result<()> {
         router = None;
     }
     let port = serde_json::from_value(old["port"].clone())?;
-    let mut plan = describe(model, port, router, &local_daemon().await?).await?;
+    let mut plan = describe(model, port, router, &daemon).await?;
     let mut aliases = old["aliases"].as_array().cloned().unwrap_or_default();
     let name = json!(id.split_once('/').map_or(id, |(_, name)| name));
     if client == "odysseus" && !aliases.contains(&name) {
