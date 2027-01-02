@@ -33,6 +33,7 @@ REPOS = {
     "two/Tiny-GGUF": [blob("Q4/tiny-00001-of-00002.gguf", 6001, "3"), blob("Q4/tiny-00002-of-00002.gguf", 6002, "4"),
                       blob("Q8/half-00001-of-00002.gguf", 6003, "5"), blob("mmproj-BF16.gguf", 6005, "6"),
                       blob("mmproj-F16.gguf", 6004, "7"), blob("imatrix.gguf", 6006, "8"), blob("../evil.gguf", 6007, "9")],
+    "four/Plain-GGUF": [blob("tiny.gguf", 8001, "c")],
     "three/Other-GGUF": [blob("other.gguf", 7001, "a"), blob("mmproj-other.gguf", 6004, "7"), blob("lora.gguf", 7002, "b")],
 }
 ROWS = [dict(id=name, gated=False) for name in REPOS] + [dict(id="locked/model", gated="manual"), dict(id="bad name")]
@@ -411,10 +412,22 @@ class Studio(unittest.TestCase):
         token = self.catalog("preview", **choice)["token"]
         self.catalog("install", token=token, error=True, **dict(choice, context=16384))
         self.assertIn("disk space", self.catalog("install", token=token, error=True, mode="full", **choice))
+        self.assertIn("checksum", self.catalog("install", token=token, error=True, mode="checksum", **choice))
+        self.assertNotIn("Tiny-NVFP4", (self.store / "library").read_text())
         self.acquire(**choice)
         pack = self.store / "Tiny-NVFP4.basalt"
         self.assertEqual(pack.stat().st_size, 5001)
         self.assertEqual(self.catalog("preview", **choice)["disk"], 0)
+        pack.write_bytes(b"x")
+        self.assertEqual(self.acquire(**choice)["damaged"], ["Tiny-NVFP4.basalt"])
+        self.assertEqual(pack.stat().st_size, 5001)
+        with pack.open("r+b") as file:
+            file.write(b"x")
+        plan = self.catalog("preview", **choice)
+        self.assertIn("does not match", self.catalog("install", token=plan["token"], error=True, **choice))
+        self.assertEqual(pack.read_bytes()[:1], b"x")
+        pack.unlink()
+        self.acquire(**choice)
         row = next(p for p in self.status()["packs"] if p["name"] == "Tiny-NVFP4")
         self.assertTrue(row["installed"] and row["downloadable"])
         self.assertEqual(self.catalog("preview", variant=PACK + ".basalt", **kind)["model"], "22222222-" + PACK)
@@ -438,10 +451,15 @@ class Studio(unittest.TestCase):
         self.assertEqual(plan["fit"], "gpu")
         self.assertFalse(plan["heuristic"])
         self.assertAlmostEqual(plan["reused"] * 2**30, 6002, 3)
+        self.assertAlmostEqual(plan["disk"] * 2**30, 6001 + 6002 + 6004, 3)
         projector = "mmproj-" + "7" * 12 + ".gguf"
         folder = self.store / "gguf"
         files = {"tiny-00001-of-00002.gguf", "tiny-00002-of-00002.gguf", projector}
         self.assertEqual({f.name for f in folder.iterdir()}, files)
+        plain = self.acquire(**dict(tiny, name="four/Plain-GGUF", variant="tiny.gguf"))
+        self.assertEqual(plain["model"], "cccccccc-tiny")
+        self.assertEqual(self.acquire(variant="Q4/tiny-00001-of-00002.gguf", **tiny)["model"], "tiny")
+        self.apply("delete", engine="llama.cpp", model="cccccccc-tiny")
         (folder / "other.gguf").write_bytes(b"mine")
         other = dict(tiny, name="three/Other-GGUF", variant="other.gguf")
         plan = self.acquire(**other)
