@@ -81,6 +81,7 @@ PanelKeyCatcher {
     readonly property var history: snapshot.history || []
     readonly property var links: snapshot.frontends || {}
     readonly property var api: snapshot.gateway || {}
+    readonly property var abilities: (snapshot.abilities || []).filter(a => ["listen","search","speak"].includes(a.name))
     readonly property var link: links[client] || null
     readonly property var active: snapshot.active || null
     readonly property bool managed: source.startsWith("+")
@@ -274,7 +275,8 @@ PanelKeyCatcher {
         if (key === "gateway") {
             if (!api.enabled) return [option("on", tr("gateway.on"), "127.0.0.1:" + (api.port || 18100))]
             return [option("address", tr("gateway.address"), "http://127.0.0.1:" + api.port + "/v1"), option("key", tr("gateway.key"), "••••"),
-                option("switch", tr("gateway.switch"), tr(api.switch ? "on" : "off")), option("off", tr("gateway.off"))]
+                option("switch", tr("gateway.switch"), tr(api.switch ? "on" : "off"))]
+                .concat(abilities.map(a => option(a.name, tr("ability." + a.name), a.installed ? tr("on") : size(a.size))), [option("off", tr("gateway.off"))])
         }
         if (key === "review") return [option("cancel",labels.t("cancel")), option("apply", tr(prompt))]
             .concat(crowd.length ? [option("unload", tr("unloadFirst"), crowd.join(", "))] : [])
@@ -379,6 +381,8 @@ PanelKeyCatcher {
         go("")
     }
     function manageApi(id) {
+        const ability = abilities.find(a => a.name === id)
+        if (ability) return run("preview", {action:ability.installed ? "disable" : "enable", engine:id})
         if (id === "address") Util.execArgv(["wl-copy", "--", "http://127.0.0.1:" + api.port + "/v1"])
         else if (id === "key") Util.execArgv(["sh", "-c", "\"$1\" gateway key | wl-copy --sensitive --trim-newline", "kiln", backend.cli])
         else return run("preview", id === "off" ? {action:"ungateway"}
@@ -499,6 +503,8 @@ PanelKeyCatcher {
         if (prompt === "ungateway") return "kiln/auto"
         if (prompt === "gateway") return "kiln/auto · http://127.0.0.1:" + reviewed.port + "/v1\n" + tr("gateway.switch") + " · " + tr(reviewed.switch ? "on" : "off")
         const plan = process.response
+        if (prompt === "enable" || prompt === "disable")
+            return tr("ability." + reviewed.engine) + " · " + size(plan.download || plan.size) + "\n" + tr("about." + reviewed.engine)
         if (prompt === "delete") return modelId + "\n" + size(plan.size)
         if (prompt === "switch") return name(active.engine) + " · " + active.model + "\n→ " + name(engine) + " · " + modelId + "\n" + [describe(tuning), firstToken()].filter(Boolean).join("\n")
             + (plan.links && plan.links.length ? "\n" + tr("relinks").arg(plan.links.map(clientName).join(", ")) : "")
