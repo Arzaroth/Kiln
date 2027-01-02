@@ -12,6 +12,8 @@
 - Kiln reuses matching files from your Hugging Face cache, Ollama or other models instead of downloading them again.
 - **Delete model files** in Launcher frees disk space and keeps files that another model uses.
 
+- **API for apps** gives every app one local address and the model `kiln/auto`. Kiln picks a model for each request from its speed here, its context and your past choices, and explains the last choice.
+
 ### Changed
 
 - `kiln gaming off` restarts the managed engine that `kiln gaming on` stopped and reconnects its chat apps. You no longer need to disconnect them first. An engine that had already exited stays stopped.
