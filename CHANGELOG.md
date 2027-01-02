@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- Launcher shows free RAM next to VRAM, labels each download by where it fits and warns when an engine hits its RAM limit, stalls on memory or is swapped out.
+- **Auto** under Performance picks settings from your fastest matching benchmark or your hardware. New installs start with it.
+
+### Changed
+
+- `kiln gaming off` restarts the managed engine that `kiln gaming on` stopped. An engine that had already exited stays stopped.
+- Auto now prefers the largest download that leaves enough memory free.
+
 ## [1.13.0] - 2027-01-02
 
 ### Added

@@ -1,5 +1,8 @@
 use super::*;
-use crate::catalog;
+use crate::{
+    catalog,
+    fit::{self, GIB},
+};
 use regex::Regex;
 use std::collections::BTreeSet;
 
@@ -131,6 +134,33 @@ pub(super) fn list() -> Result<Vec<Value>> {
         }
     }
     Ok(rows)
+}
+
+pub(super) fn identity(name: &str) -> Result<Value> {
+    models()?.remove(name).context("Unknown GGUF")?.inventory()
+}
+
+pub(super) fn fitting(name: &str, limit: u64, vram: u64) -> Result<(u64, Option<u8>)> {
+    let model = models()?.remove(name).context("Unknown GGUF")?;
+    let size = model.inventory()?["size"].as_u64().unwrap_or_default() as f64 / GIB;
+    let base = directory()?.join(&model.base);
+    let header = fs::File::open(base)
+        .map_err(anyhow::Error::from)
+        .and_then(|mut file| fit::gguf(&mut file))
+        .unwrap_or_default();
+    let supported = header["limit"].as_u64().filter(|n| *n > 0);
+    ensure!(
+        supported.is_none_or(|n| n >= 8192),
+        "This model supports less than the 8192 tokens Kiln needs"
+    );
+    let rate = header["kv"].as_f64().unwrap_or_default();
+    let free = vram as f64 / 1024.;
+    let mut context = limit.min(supported.unwrap_or(limit)).clamp(8192, 262144);
+    context = 1 << context.ilog2();
+    while context > 8192 && size * 1.08 + rate * context as f64 / GIB + 0.75 > free {
+        context /= 2;
+    }
+    Ok((context, model.mtp))
 }
 
 pub(super) async fn plan(r: &Request, card: &Value) -> Result<Value> {

@@ -411,6 +411,17 @@ test("Auto matches exact endpoint and Basalt build on this GPU, with pins and in
     assert.equal(best({"future-9b":"+basalt-ada/" + name}).source, "kiln-basalt")
 })
 
+test("Auto downloads the largest variant that leaves memory to spare", () => {
+    const sizes = {"Future-9B-NVFP4":["split", 30], "Future-9B-MXFP4":["split", 20], "Future-9B-MXFP8":["tight", 60], "Future-9B-FP16":["disk", 90]}
+    const pick = names => {
+        const packs = names.map(name => ({name, fit:sizes[name][0], size:sizes[name][1], installed:false}))
+        return models.automaticModels(models.engineChoices([], {packs, gpu:{engines:["basalt-ada"]}}, {}))[0].id
+    }
+    assert.equal(pick(Object.keys(sizes)), "Future-9B-NVFP4")
+    assert.equal(pick(["Future-9B-FP16", "Future-9B-MXFP8"]), "Future-9B-MXFP8")
+    assert.equal(pick(["Future-9B-FP16"]), "Future-9B-FP16")
+})
+
 test("GGUF setup and the running model share a pin without offering Basalt for an adapter", () => {
     const snapshot = {gpu:{engines:["basalt"]}, packs:[], installed:["llama.cpp"], gguf:[{name:"Next-9B",installed:true}]}
     const pins = {"next-9b":"+llama.cpp/Next-9B"}
