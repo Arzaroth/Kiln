@@ -505,6 +505,25 @@ Tasks are `chat`, `code`, `tools`, `long` and `vision`. The service answers
 only on this computer and stores no messages. See the
 [gateway guide](brain/features/gateway.md) for how it learns and its limits.
 
+The same page adds three abilities for apps. Each is a separate download,
+runs on the processor and leaves your GPU free.
+
+| Ability | Endpoint |
+| --- | --- |
+| Semantic search | `/v1/embeddings` |
+| Speech to text | `/v1/audio/transcriptions` |
+| Text to speech, 30 languages | `/v1/audio/speech` |
+
+```sh
+curl "http://127.0.0.1:18100/v1/audio/speech" \
+  -H "Authorization: Bearer $(kiln gateway key)" \
+  -d '{"input":"Your model is ready."}' -o ready.mp3
+```
+
+They need tar and bzip2. Install FFmpeg for MP3 output and for recordings
+from phones and browsers. The voices have an OpenRAIL-M license. See
+[local abilities](brain/features/abilities.md) for formats and limits.
+
 ## Omarchy catalog
 
 Select a row to see its recipe ID and available actions. Installed models

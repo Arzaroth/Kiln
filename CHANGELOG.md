@@ -13,6 +13,7 @@
 - **Delete model files** in Launcher frees disk space and keeps files that another model uses.
 
 - **API for apps** gives every app one local address and the model `kiln/auto`. Kiln picks a model for each request from its speed here, its context and your past choices, and explains the last choice.
+- **API for apps** can also search by meaning, transcribe recordings and read text aloud in 30 languages. These run on the processor only while an app needs them.
 
 - Launcher shows VRAM per engine, loading progress, an estimated time to the first token from your benchmarks, and why Auto chose an engine.
 - Mark favorite models with **F**. Favorites and recent models lead the model list. Performance profiles are one click away.
