@@ -9,7 +9,7 @@
 
 ### Changed
 
-- `kiln gaming off` restarts the managed engine that `kiln gaming on` stopped.
+- `kiln gaming off` restarts the managed engine that `kiln gaming on` stopped. An engine that had already exited stays stopped.
 - Auto now prefers the largest download that leaves enough memory free.
 
 ## [1.13.0] - 2027-01-02
