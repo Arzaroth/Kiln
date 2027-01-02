@@ -258,12 +258,15 @@ async fn update(abilities: &Abilities) -> Result<()> {
     let found = scan(sources.folders).await?;
     let mut index: Index = load("index")?;
     let before = index.len();
-    index.retain(|file, _| found.contains_key(file));
+    index.retain(|file, doc| found.get(file) == Some(&doc.stamp));
     let stale: Vec<_> = found
         .into_iter()
-        .filter(|(file, stamp)| index.get(file).is_none_or(|doc| doc.stamp != *stamp))
+        .filter(|(file, _)| !index.contains_key(file))
         .collect();
-    if stale.is_empty() && index.len() == before {
+    if index.len() < before {
+        save("index", &index)?;
+    }
+    if stale.is_empty() {
         return Ok(());
     }
     let total = stale.len() as u64;
@@ -272,15 +275,12 @@ async fn update(abilities: &Abilities) -> Result<()> {
         studio::installed("search")?;
         let Ok(text) = contents(&file).await else {
             if direct(&file) {
-                let doc = index.entry(file).or_insert(Document {
+                let doc = Document {
                     stamp: [0; 3],
                     passages: vec![],
                     unread: true,
-                });
-                doc.stamp = [0; 3];
-                doc.unread = true;
-            } else {
-                index.remove(&file);
+                };
+                index.insert(file, doc);
             }
             continue;
         };

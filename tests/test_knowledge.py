@@ -79,8 +79,10 @@ class Knowledge(unittest.TestCase):
         self.assertEqual(self.search("boil the pasta eleven minutes"), [])
         (self.home / "broken").touch()
         self.write("later.md", "fold the paper crane wings downwards")
+        self.write("garden.md", "prune the apple tree in late winter")
         self.cli("knowledge", "refresh", error=True)
         (self.home / "broken").unlink()
+        self.assertEqual(self.search("sharpen knives with a whetstone"), [])
         self.cli("knowledge", "refresh")
         self.assertEqual(self.search("fold the paper crane wings"), ["later.md"])
 
@@ -96,7 +98,7 @@ class Knowledge(unittest.TestCase):
         self.assertEqual(self.search("water the tomato plants every evening"), [])
         self.assertEqual(self.known()["folders"], [dict(path=str(self.docs), files=0, unread=0)])
 
-    def test_unreadable_pdfs_are_reported_and_keep_their_passages(self):
+    def test_unreadable_pdfs_are_reported_without_their_old_text(self):
         self.apply("enable", engine="search")
         (self.docs / "garden.md").unlink()
         self.write("lease.pdf", "the lease ends on the last day of march")
@@ -110,7 +112,7 @@ class Knowledge(unittest.TestCase):
         self.write("lease.pdf", "the lease ends on the first day of april this year")
         self.write("new.pdf", "the boiler is serviced every autumn")
         self.cli("knowledge", "refresh")
-        self.assertEqual(self.search("when the lease ends"), ["lease.pdf"])
+        self.assertEqual(self.search("when the lease ends"), [])
         self.assertEqual(self.known()["folders"][0]["unread"], 2)
         reader.write_text('#!/bin/sh\nexec /usr/bin/cat "$4"\n')
         reader.chmod(0o755)
